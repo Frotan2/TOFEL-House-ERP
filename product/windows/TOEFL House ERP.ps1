@@ -697,6 +697,20 @@ function Complete-InstituteStep {
     }
 }
 
+# Drive letters are not physical disks: C: and D: may be partitions of
+# the same device. Resolve the disk without writing anything. The backup
+# worker independently enforces its own separate-disk check.
+function Get-WizardPhysicalDisk([string]$letter) {
+    if ($letter -notmatch '^[A-Za-z]:$') { return $null }
+    try {
+        $partition = @(Get-Partition -DriveLetter $letter.Substring(0, 1) -ErrorAction Stop)
+        if ($partition.Count -ne 1 -or $null -eq $partition[0].DiskNumber) { return $null }
+        $disk = Get-Disk -Number $partition[0].DiskNumber -ErrorAction Stop
+        if ([string]$disk.BusType -in @("Unknown", "Virtual", "File Backed Virtual", "FileBackedVirtual", "Storage Spaces", "Spaces", "iSCSI")) { return $null }
+        return $disk
+    } catch { return $null }
+}
+
 function Save-RecoveryKit([byte[]]$kit) {
     $systemDrive = [System.IO.Path]::GetPathRoot($productRoot).TrimEnd('\')
     while ($true) {
@@ -716,8 +730,11 @@ function Save-RecoveryKit([byte[]]$kit) {
                 continue
             }
             $drive = [System.IO.Path]::GetPathRoot($save.FileName).TrimEnd('\')
-            if ($drive -notmatch '^[A-Za-z]:$' -or $drive -ieq $systemDrive) {
-                Show-WizardMessage "Save the recovery kit on a USB flash drive, not on this computer's own disk or a network folder." "Choose the USB flash drive" $true
+            $sourceDisk = Get-WizardPhysicalDisk $systemDrive
+            $kitDisk = Get-WizardPhysicalDisk $drive
+            if ($null -eq $sourceDisk -or $null -eq $kitDisk -or
+                $kitDisk.Number -eq $sourceDisk.Number -or [string]$kitDisk.BusType -ne 'USB') {
+                Show-WizardMessage "Choose a USB flash drive on a different physical disk from the ERP. A second partition or a network folder is not a safe recovery location." "Choose the USB flash drive" $true
                 continue
             }
             [System.IO.File]::WriteAllBytes($save.FileName, $kit)
@@ -816,12 +833,18 @@ function Complete-RecoveryStep([bool]$recoveryConfigured) {
 function Get-BackupDriveChoices {
     $systemDrive = [System.IO.Path]::GetPathRoot($productRoot).TrimEnd('\')
     $choices = @()
+    $sourceDisk = Get-WizardPhysicalDisk $systemDrive
+    $kitDisk = if ($script:wizardKitDrive) { Get-WizardPhysicalDisk $script:wizardKitDrive } else { $null }
+    if ($null -eq $sourceDisk) { return ,$choices }
     foreach ($drive in [System.IO.DriveInfo]::GetDrives()) {
         try {
             if (-not $drive.IsReady) { continue }
             if ($drive.DriveType -ne [System.IO.DriveType]::Fixed -and $drive.DriveType -ne [System.IO.DriveType]::Removable) { continue }
             $letter = $drive.Name.TrimEnd('\').ToUpperInvariant()
             if ($letter -ieq $systemDrive -or $letter -notmatch '^[A-Z]:$') { continue }
+            $candidateDisk = Get-WizardPhysicalDisk $letter
+            if ($null -eq $candidateDisk -or $candidateDisk.Number -eq $sourceDisk.Number) { continue }
+            if ($null -ne $kitDisk -and $candidateDisk.Number -eq $kitDisk.Number) { continue }
             $label = if ($drive.VolumeLabel) { $drive.VolumeLabel } else { "Disk" }
             $free = [math]::Floor($drive.AvailableFreeSpace / 1GB)
             $choices += ("{0}  {1} ({2} GB free)" -f $letter, $label, $free)
@@ -872,7 +895,18 @@ function Complete-BackupStep {
             continue
         }
         $drive = $selected.Substring(0, 2)
-        if ($script:wizardKitDrive -and $drive -ieq $script:wizardKitDrive) {
+        # Refresh the disk identities after the dialog closes; a USB device
+        # might have been unplugged or assigned another letter.
+        $sourceDisk = Get-WizardPhysicalDisk ([System.IO.Path]::GetPathRoot($productRoot).TrimEnd('\'))
+        $destinationDisk = Get-WizardPhysicalDisk $drive
+        $kitDisk = if ($script:wizardKitDrive) { Get-WizardPhysicalDisk $script:wizardKitDrive } else { $null }
+        if ($null -eq $sourceDisk -or $null -eq $destinationDisk -or
+            $destinationDisk.Number -eq $sourceDisk.Number) {
+            $message = "Choose a connected backup disk separate from the ERP's physical disk."
+            continue
+        }
+        if ($script:wizardKitDrive -and ($drive -ieq $script:wizardKitDrive -or
+            ($null -ne $kitDisk -and $destinationDisk.Number -eq $kitDisk.Number))) {
             $message = "Use a different disk from the USB flash drive that holds the recovery kit."
             continue
         }
@@ -1281,7 +1315,7 @@ if ($SmokeTest) {
     # The first-run wizard pages and its read-only helpers load without
     # starting Docker, the ERP or any setup step.
     foreach ($page in @("Start-FirstRunWizard", "Complete-InstituteStep", "Complete-RecoveryStep",
-                        "Save-RecoveryKit", "Complete-BackupStep", "Invoke-SetupStep")) {
+                        "Save-RecoveryKit", "Complete-BackupStep", "Invoke-SetupStep", "Get-WizardPhysicalDisk")) {
         if (-not (Get-Command $page -CommandType Function -ErrorAction SilentlyContinue)) {
             throw "The first-run wizard is incomplete: $page"
         }
