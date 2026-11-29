@@ -1,276 +1,87 @@
 TOEFL HOUSE ERP - OWNER HANDBOOK
 ================================
-Engineering release candidate handbook - English edition
 
-READ THIS FIRST
----------------
-Release status: TEST PACKAGE - NO REAL DATA
-Production authorization: REJECT / NO-GO
+PURPOSE
+-------
+Operate the institute using ordinary graphical screens. No developer
+tools or commands are required. Use the current verified installer.
+Before successful Owner activation this installation is NO-GO for real
+records. A green build or a successful sign-in is not activation.
 
-This handbook is for a normal computer user. You do not need GitHub knowledge,
-Git, Python, PowerShell commands, database commands, or programming.
+1. INSTALL AND SET UP
+---------------------
+On a new Windows PC, open the verified Setup EXE and follow the prompts.
+Setup manages required WSL, Docker and application components. Accept
+necessary Windows and Docker prompts. Connect a separate USB recovery
+drive and a separate physical backup disk.
 
-Automated tests and a green GitHub page are not approval for live operation.
-Until the Owner receives a separate written production approval, use only
-invented practice people, practice books, practice fees, and practice money.
-Never enter real student, guardian, staff, salary, payment, or financial data
-into this engineering candidate.
+Complete the four graphical steps:
+  1. Institute and Owner - enter institute details and create your account.
+  2. Recovery kit - choose and protect the passphrase, save the kit to USB.
+  3. Backup disk - choose the disk and complete the encrypted backup.
+  4. Activate for Daily Use - sign in as Course Owner and confirm activation.
 
-The current candidate does not provide public student/guardian portals,
-automatic notification delivery, production-qualified academic assessment
-or progression, or an approved automatic updater. Do not ask staff to imitate those functions in spreadsheets
-or unofficial records.
+Resume an interrupted wizard using Open / Start or Activate for Daily Use.
+Do not bypass a failed check or reinstall over an existing database.
+A single PC is supported; private staff network access is optional.
 
-1. DELIVERY: FINAL TARGET VERSUS ENGINEERING TEST KIT
---------------------------------------------------
-The accepted customer delivery target is ONE offline, independently verified,
-provider-signed Windows Setup EXE. It must contain the application and verified
-prerequisites. An end customer must not download Docker or WSL separately,
-unpack nested ZIP files, build an image, run scripts or edit code.
+2. CONFIGURE THE INSTITUTE
+-------------------------
+Use the Owner, Configuration and Academic Setup pages. Configure only
+approved programs, courses, terms, timetable, classrooms, capacities,
+fees, placement and assessment policies, staff accounts and financial
+controls. Do not invent business rules or missing values.
 
-This target has NOT yet passed real clean-Windows acceptance. A source checkout,
-older GitHub Actions ZIP, folder-based kit or VBS launcher is an ENGINEERING
-FALLBACK, not a production installer. Do not mistake a file with an EXE
-extension, green CI check or successful test-machine login for approval.
+Each employee uses their own account and authorized role. Give only the
+permissions required for their duties. Assign branch access as appropriate.
+Never share Administrator credentials with routine staff.
 
-A legitimate release must provide a verified version, complete source
-revision, trusted publisher identity, package digest, release manifest and
-the matching exact-head test evidence. Do not accept an unidentified archive,
-a forwarded attachment or a separately distributed image and script.
+3. DAILY OPERATION
+------------------
+Open / Start launches the ERP. Reception records applicants; academic
+staff manage placement, admission, classes, attendance and results through
+authorized desks. Finance records tuition, receipts, books and expenses
+using native records. HRMS remains the payroll authority.
+Use the How to Use guide for the everyday workflows. Do not bypass
+approval, permission, ledger or academic controls when an action is refused.
+For missing policies, ask the Owner rather than entering fictitious values.
 
-2. BEFORE ANY INSTALLATION
---------------------------
-Testing is permitted only on a clean, disposable 64-bit Windows 10/11 PC
-using invented records. Confirm virtualization, free space and Windows
-prerequisites with the provider; the provider is responsible for packaging
-them for a finished customer release.
+4. BACKUPS AND DATA PROTECTION
+------------------------------
+The guided first-run policy configures scheduled encrypted backups at 02:30
+Kabul time. Keep the correct separate backup disk connected, the Windows
+user signed in and Docker available. Check Verify Backup each morning.
+If verification fails, correct the problem and run Back Up Now.
+Do not assume a scheduled backup ran merely because the computer was on.
 
-If this PC has EVER stored TOEFL House application data, STOP. Do not run
-Install, Repair, Restore, Update or Deactivate, reset passwords or remove data.
-Use the existing launcher only for "Check This PC" and "Copy Safe Support
-Status" where those actions are available, then contact trusted support.
+Keep the recovery kit and its passphrase securely away from the ERP PC and
+backup disk. Never delete product/data, Docker volumes or existing backups.
+Only the Course Owner manages backup policy. Never restore over live data
+as a test. Emergency restoration is a separate support-guided operation
+with its own authorization and verified recovery procedure.
 
-Never delete, rename, move or replace product/data, database volumes,
-private secrets, recovery keys or backups. Never restore over a live site.
-Do not expose the ERP through public ports, tunnels or websites.
+5. REPAIR, UPDATES AND SUPPORT
+------------------------------
+Use Stop and Open / Start for normal operation. Repair is not a data reset
+or recovery tool. Use it only after trusted support assesses the existing
+installation. Repair must not overwrite a later authenticated release.
 
-3. GRAPHICAL INSTALLATION: DISPOSABLE TEST MACHINE ONLY
--------------------------------------------------------
-[ ] Obtain the complete, publisher-verified, version-matched test deliverable
-    from an authorized provider; do not use a GitHub source ZIP.
-[ ] If a qualified Setup EXE exists, double-click it and follow the ordinary
-    on-screen steps. Do not run a second installer over existing data.
-[ ] Until the EXE is qualified, the provider may use the complete folder-based
-    engineering test kit and its existing "TOEFL House ERP.vbs" GUI on a
-    disposable PC only. This is NOT the accepted customer delivery.
-[ ] Choose "Check This PC"; refuse installation if integrity, runtime or
-    preservation checks cannot be verified.
-[ ] On a confirmed new disposable site only, select "Install". The provider
-    records startup, restart, role and recovery evidence.
-[ ] Open the local browser login, normally http://127.0.0.1:8000/.
-[ ] View initial Administrator credentials privately, change the password,
-    and configure a separate least-privilege Course Owner role account.
-[ ] Never share, photograph or email passwords, secrets, financial records
-    or unredacted support logs.
+Use Check for Updates and Install Update only through the protected updater.
+The release channel is currently disabled. When enabled, the updater
+checks signed metadata, release identity, the existing site, verified
+backup, required recovery approval and rollback protection. Single-Owner
+first-use activation does not remove these separate safeguards.
+If an operation fails, preserve all data and follow the displayed guidance.
 
-4. OWNER CONFIGURATION - INSIDE THE APPLICATION
------------------------------------------------
-Use the authorized Owner, Configuration, and Academic Setup Desk pages.
-Configure only real policy choices that the Owner has approved. The software
-must not invent missing tuition, discounts, passing bands, salary rates,
-refund rules, notification thresholds, or privacy rules.
+Choose Check This PC and Copy Safe Support Status for help. Share only
+the safe summary and redacted screenshots. Never share passwords,
+private keys, student details, financial documents, raw logs or backups.
 
-Set up, as applicable to practice:
-  * Company, branch, currency, academic year and terms.
-  * Programs, courses, catalogs, instructors, rooms and capacities.
-  * Placement and admission policies.
-  * Enrollment and teaching policies.
-  * Tuition/placement fee Items, Price Lists and effective billing policy.
-  * Instructor contracts and native HRMS Salary Components for practice.
-  * Native book Item Group, stock-enabled Items, Warehouse and stock receipt.
-  * Staff accounts and least-privilege roles.
-
-A setting marked configured is not production approval. If a required choice
-is missing or rejected, stop that process and ask the Owner/provider for an
-authorized policy. Never choose a temporary value merely to bypass a stop.
-
-5. PRACTICE ACADEMIC JOURNEY
-----------------------------
-Use clearly synthetic names and values. Follow the role desks; do not share
-accounts or use another employee's role.
-
-Reception / Applicant:
-[ ] Search for an existing person before creating a duplicate.
-[ ] Create a practice Applicant/intake and confirm its program/branch.
-[ ] Hand the applicant to the authorized placement process.
-
-Placement:
-[ ] Authorized staff allocate the placement case and deliver the attempt.
-[ ] The assessor marks only the permitted sealed attempt.
-[ ] The reviewer and decision-maker complete their separate steps.
-[ ] Confirm the published placement decision references the same applicant.
-
-Admission:
-[ ] Create/review the practice Admission Application from the eligible case.
-[ ] Satisfy every explicit condition; an offer alone is not conversion.
-[ ] Approve/accept through the authorized roles and convert to native Student.
-[ ] Repeating the same action must not create a duplicate Student.
-
-Enrollment:
-[ ] Confirm intake/catalog linkage and eligibility again.
-[ ] Enroll the practice Student in the intended Program/Course.
-[ ] For a returning Student, confirm history is reused rather than replaced.
-
-Repeat, transfer and withdrawal policy is deferred under D5. Do not use an
-exit/transfer mechanism unless a later explicit Owner decision authorizes it.
-
-Schedule / Attendance:
-[ ] Assign an eligible teacher and create the practice teaching schedule.
-[ ] Add/move only authorized roster members.
-[ ] Record attendance through the Teacher/Academic process.
-[ ] Test an allowed correction only with the configured authority, PIN and
-    time window. A denied correction must remain denied.
-
-Assessment / Progression:
-  STOP at this boundary in the current candidate. Custom grading, pass bands,
-  next-level progression, credits and guardian grade views are deferred under
-  Owner decision D1/D4. Existing native historical results must not be changed.
-  Do not invent results in a spreadsheet and call them ERP outcomes.
-
-6. PRACTICE BILLING AND PAYMENT
--------------------------------
-Finance staff use native ERPNext records through the Finance desk.
-[ ] Confirm the eligible enrollment and effective fee policy.
-[ ] Create the tuition or placement Sales Invoice using the configured native
-    Item and Price List. Check branch/company, currency, amount and Student.
-[ ] Confirm the submitted native invoice and its General Ledger result.
-[ ] Receive a practice Payment Entry against that actual invoice.
-[ ] Confirm outstanding becomes zero and the payment is visible in native
-    financial records. A TH link or on-screen success message alone is not
-    payment evidence.
-[ ] If a correction is needed, use the authorized correction request and
-    separation-of-duties process. Never cancel/amend through an unofficial
-    shortcut or rewrite history.
-
-Do not mix tuition/placement service charges with book stock in the book-sale
-invoice path. No tax setup is inferred (D6a), and no online payment gateway is
-selected or enabled (D6b). Never use real money in this candidate.
-
-7. PRACTICE BOOK SALE, RETURN AND CASH REFUND
----------------------------------------------
-Authorized administrator/master-data staff first configure the native Books
-Item Group, stock-enabled selling Item, Item Price, Company currency, Price
-List, Warehouse and practice stock receipt.
-
-Finance/cashier staff then:
-[ ] Create a native Sales Invoice containing only practice Books items.
-[ ] Select the stocked Warehouse and enable Update Stock.
-[ ] Verify currency, quantity, price and total; submit the invoice.
-[ ] Confirm stock quantity/value decreased and native GL entries exist.
-[ ] Receive the practice payment through native Payment Entry and confirm the
-    invoice outstanding amount is zero.
-[ ] Create the native Sales Return / Credit Note against the original sale.
-[ ] Confirm the books return to stock and the financial reversal is correct.
-[ ] If money is returned, create the separate native cash-refund payment.
-    A Credit Note by itself is NOT a cash refund.
-[ ] Confirm a user without Finance Officer permission cannot sell.
-[ ] Confirm a mixed Books + tuition/placement invoice is refused.
-
-These are real Windows cashier/stock acceptance steps only when performed by
-the authorized staff on the actual designated PC with synthetic data. Hosted
-CI cannot complete them for you.
-
-8. TEACHER COMPENSATION AND PAYROLL BOUNDARY
---------------------------------------------
-Instructor Contract and Teaching Assignment are input facts, not proof of pay.
-Practice calculation may create native Additional Salary inputs only when the
-contract, sessions, Employee linkage, Salary Components, dates and adjustment
-policy are explicitly configured.
-
-Before any future real payroll, the Owner must separately approve real rates,
-tax/statutory treatment, payable terms, payroll period and native HRMS review.
-Salary Slip, Payroll Entry and payment remain native HRMS/ERPNext authority.
-Do not run real payroll from this engineering candidate and never invent a
-missing salary or statutory value.
-
-9. REPORTS AND NOTIFICATIONS
-----------------------------
-Use native role-authorized reports/registers and note their source, date,
-branch/company and document status. Do not treat an invented derived risk,
-ranking, next-level, tax or reconciliation formula as approved reporting.
-Owner-defined derived reporting remains deferred under D7.
-
-TH Alerting Policy is a configuration carrier only in the current candidate.
-It does not prove an email/SMS was sent or received. Student/guardian portals
-and delivery providers are not included. Do not record passwords, API keys or
-real guardian consent in practice records.
-
-10. STOP, RESTART, REPAIR AND UPDATES
--------------------------------------
-[ ] Choose Stop, then Open / Start, and check practice records still exist.
-[ ] Restart Windows on the disposable practice PC, open the app, and check
-    the same records again. Restart persistence is not disaster recovery.
-[ ] Use Repair only when trusted support directs it after existing data has
-    been assessed. Repair is not a reset button.
-
-Updates use only the launcher's separate "Check for Updates" and
-"Install Update" buttons. "Check for Updates" downloads the provider's
-signed release information, asks the safety engine whether this computer
-may update, and changes nothing. "Install Update" asks for confirmation,
-repeats every check, and only then installs the update. Every message is
-shown in English with the version number. No terminal, Git,
-Docker command or database command is ever needed.
-  The updater refuses before the first change unless the provider
-signature, exact version and upgrade path, existing site and database,
-free disk space, a verified encrypted backup on a separate drive, a
-signed Owner recovery authorization and the downloaded image identity
-all pass. The channel is currently disabled until the provider
-completes the release and Owner acceptance gates: "Check for Updates"
-explains that the provider has paused updates and changes nothing.
-  If an update stops, read the on-screen recovery steps: do not
-reinstall, do not delete data, do not reset Docker and do not restore
-over the live site. Keep the folder, copy the safe support status and
-contact trusted support. A failed update never restarts services
-automatically; recovery is directed by support from the retained
-previous image and the verified backup. Never replace Docker volumes,
-import an unknown image, or copy a newer package over an existing
-installation. This gated updater does not authorize live student or
-financial data; the release decision below stays NO-GO.
-
-11. BACKUP AND RECOVERY HOLD
-----------------------------
-The Configuration desk has a Course Owner-only Backup On / Off switch.
-Its default is Off, including on upgraded sites. Off prevents new TOEFL
-House packaged backup runs without removing old backup files; selecting
-On later still requires full policy, encryption, separate disk and a new
-verified backup. The switch is not production authorization. During the
-current preservation/restore HOLD do not change it on the Owner machine.
-
-The Owner backup-drive, key-custody and authorized isolated-restore gates are
-still HOLD. Do not create/delete Owner keys, change backup policy, run retention
-or cleanup, or rehearse restore on the Owner machine under this handbook.
-
-A backup file existing is not proof of recovery. A hosted Linux restore test is
-not Owner recovery approval. Real recovery requires a separately authorized
-procedure, preserved source data, isolated target, correct keys, verification,
-and the Owner's explicit acceptance.
-
-12. SAFE SUPPORT AND ACCEPTANCE RECORD
---------------------------------------
-Choose "Check This PC" and then "Copy Safe Support Status". Share only that
-safe summary with trusted support. For each practice test, record:
-  * Package version and exact source revision from the release manifest.
-  * Date, PC, Windows version and the person performing the test.
-  * Step number, expected result, actual result and PASS/FAIL/BLOCKED.
-  * Redacted screen evidence that contains no passwords or personal data.
-
-Never send Administrator credentials, db.env, private keys, raw backups,
-unredacted logs, real student/guardian/staff records, salary or bank details.
-
-FINAL DECISION
---------------
-A successful login, persistent practice record, green CI run, or downloadable
-ZIP does not authorize production. Keep the decision at NO-GO until the real
-Owner Windows installation, recovery, staff-device, cashier/stock, configuration,
-payroll and package acceptance gates are completed and the Owner gives explicit
-written approval.
+6. READINESS
+------------
+The Owner Readiness Guide explains the current installation sequence.
+The exact installed build must complete its checks and activation before
+real records are entered. Historical test reports are engineering evidence,
+not staff instructions. The new graphical setup still requires its real
+Windows installation check. Full graphical disaster recovery and uninstall
+are not certified in this release.
