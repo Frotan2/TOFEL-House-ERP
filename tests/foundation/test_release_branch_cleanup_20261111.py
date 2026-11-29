@@ -19,7 +19,7 @@ class ReleaseRetirementTests(unittest.TestCase):
                     "object": {"sha": self.sha}}
 
     def test_current_known_candidates_unique_and_exact(self):
-        self.assertEqual(len(cleanup.CANDIDATES), 10)
+        self.assertEqual(len(cleanup.CANDIDATES), 9)
         names = [b for _, b, _ in cleanup.CANDIDATES]
         self.assertEqual(len(set(names)), len(names))
         self.assertNotIn("main", names)
