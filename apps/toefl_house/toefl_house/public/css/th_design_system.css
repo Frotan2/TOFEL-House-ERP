@@ -135,6 +135,27 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
+.th-desk-toolbar {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--th-space-2);
+	margin-block: var(--th-space-3);
+}
+.th-desk-toolbar .th-desk-refresh,
+.th-desk-toolbar .th-sign-out {
+	min-block-size: 36px;
+}
+.th-desk-toolbar .th-sign-out {
+	margin-inline-start: auto;
+}
+.th-desk-freshness {
+	color: var(--th-ink-muted);
+	font-size: var(--th-fs-meta);
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
 .th-page-header {
 	margin-bottom: var(--th-space-5);
 	padding-bottom: var(--th-space-4);
