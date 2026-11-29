@@ -179,6 +179,62 @@ class ActivationFlow(unittest.TestCase):
                 self.act.activate_internal(SITE, log=lambda *_: None)
             self.assertEqual(self.fake_probe(SITE)["mode"], "REFUSED")
 
+    def test_single_owner_activation_requires_authenticated_owner_and_backup(self):
+        # Owner decision 2026-11-28: one authenticated Course Owner replaces
+        # the two-person signed approval on the internal Setup EXE install.
+        self.act.ACTIVATION_DIR = self.receipt_path.parent
+        (self.act.ACTIVATION_DIR).mkdir(parents=True, exist_ok=True)
+        (self.act.ACTIVATION_DIR / "installed-image-identity.json").write_text(json.dumps({
+            "schema_version": 1,
+            "document_type": "toefl-house-erp-installed-image",
+            "provenance": "factory",
+            "source_revision": "a" * 40,
+            "image_id": "sha256:" + "b" * 64,
+            "internal_setup_sha256": "c" * 64,
+            "internal_installation_id": "d" * 32,
+        }))
+        credentials = json.dumps({"user": "owner@example.test", "password": "x"}).encode()
+        with patch.object(self.act, "authenticate_owner", return_value="owner@example.test") as auth:
+            with self.assertRaises(self.act.Refused):
+                self.act.activate_owner(SITE, credentials, log=lambda *_: None)
+            auth.assert_not_called()
+            self.assertNotIn(self.act.ACTIVE_KEY, self.config())
+            self.fresh_backup()
+            self.act.activate_owner(SITE, credentials, log=lambda *_: None)
+        self.assertEqual(self.fake_probe(SITE)["mode"], "PRODUCTION")
+        self.assertEqual(self.config()[self.act.INTERNAL_CATALOG_SITE_KEY], SITE)
+        records = list((self.site_dir / "private").glob("owner-activation-*.json"))
+        self.assertEqual(len(records), 1)
+        record = json.loads(records[0].read_text())
+        self.assertEqual(record["owner"], "owner@example.test")
+        self.assertEqual(record["installation"]["internal_installation_id"], "d" * 32)
+        self.assertEqual(self.act.PRODUCTION_AUTHORIZATION, "REJECT")
+
+    def test_single_owner_activation_refuses_wrong_credentials(self):
+        self.fresh_backup()
+        self.act.ACTIVATION_DIR = self.receipt_path.parent
+        (self.act.ACTIVATION_DIR / "installed-image-identity.json").write_text(json.dumps({
+            "schema_version": 1, "document_type": "toefl-house-erp-installed-image",
+            "provenance": "factory", "source_revision": "a" * 40,
+            "image_id": "sha256:" + "b" * 64, "internal_setup_sha256": "c" * 64,
+            "internal_installation_id": "d" * 32,
+        }))
+        refused = self.act.Refused("the email or password is not correct")
+        with patch.object(self.act, "authenticate_owner", side_effect=refused):
+            with self.assertRaisesRegex(self.act.Refused, "not correct"):
+                self.act.activate_owner(SITE, b"{}", log=lambda *_: None)
+        self.assertNotIn(self.act.ACTIVE_KEY, self.config())
+        self.assertEqual(list((self.site_dir / "private").glob("owner-activation-*.json")), [])
+
+    def test_single_owner_activation_requires_internal_setup_identity(self):
+        self.fresh_backup()
+        self.act.ACTIVATION_DIR = self.receipt_path.parent
+        with patch.object(self.act, "authenticate_owner", return_value="owner@example.test") as auth:
+            with self.assertRaises(Exception):
+                self.act.activate_owner(SITE, b"{}", log=lambda *_: None)
+            auth.assert_not_called()
+        self.assertNotIn(self.act.ACTIVE_KEY, self.config())
+
     def test_general_activation_does_not_issue_catalog_authority(self):
         self.fresh_backup()
         self.act.activate(SITE, log=lambda *_: None)

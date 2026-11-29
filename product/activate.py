@@ -21,6 +21,8 @@ Commands:
   internal-enrollment --confirm SITE validate two public key records on stdin
   internal-activate --confirm SITE apply independent approvals and run the activation gates
   customer-activate --confirm SITE apply a developer-authorized factory release after verified backup
+  owner-activate --confirm SITE   single-Owner activation of the internal Setup EXE installation
+                                  (Owner credentials as JSON on stdin; Owner decision 2026-11-28)
   deactivate --confirm SITE       runbook step 8 (rollback to REFUSED)
   fee-item --confirm SITE CODE    runbook step 7 (existing native Item only)
 """
@@ -657,6 +659,115 @@ def activate_customer(site: str, log=print) -> None:
     log(f"Factory release {release_id} activated after verified Owner backup.")
 
 
+OWNER_AUTHENTICATION = r"""
+import json, sys
+import frappe
+raw = sys.stdin.read(8193)
+frappe.init(site=sys.argv[1], sites_path=".")
+frappe.connect()
+try:
+    from frappe.utils.password import check_password
+    try:
+        data = json.loads(raw) if len(raw) <= 8192 else {}
+    except ValueError:
+        data = {}
+    login = data.get("user") if isinstance(data, dict) else None
+    password = data.get("password") if isinstance(data, dict) else None
+    user = None
+    if (isinstance(login, str) and isinstance(password, str) and 0 < len(password) <= 512
+            and login.strip() and login.strip() not in ("Administrator", "Guest")):
+        login = login.strip()
+        user = (frappe.db.get_value("User", {"name": login, "enabled": 1}, "name")
+                or frappe.db.get_value("User", {"email": login, "enabled": 1}, "name"))
+    if user and user not in ("Administrator", "Guest") and frappe.db.exists(
+            "Has Role", {"parenttype": "User", "parent": user, "role": "Course Owner"}):
+        try:
+            check_password(user, password)
+        except frappe.AuthenticationError:
+            user = None
+    else:
+        user = None
+    if user:
+        context = json.loads(sys.argv[2])
+        frappe.get_doc({
+            "doctype": "Activity Log",
+            "subject": ("Course Owner authorized single-Owner activation of TOEFL House ERP "
+                        "installation " + context["internal_installation_id"]
+                        + " (backup receipt " + context["backup_receipt_sha256"][:16] + ")"),
+            "user": user,
+            "full_name": frappe.db.get_value("User", user, "full_name") or user,
+            "status": "Success",
+            "reference_doctype": "User",
+            "reference_name": user,
+        }).insert(ignore_permissions=True)
+        frappe.db.commit()
+        print("OWNER" + json.dumps({"user": user}))
+finally:
+    frappe.destroy()
+"""
+
+
+def authenticate_owner(site: str, credentials: bytes, context: dict) -> str:
+    """Return the enabled Course Owner whose ERP password matches, after auditing it."""
+    audit_context = json.dumps({
+        "internal_installation_id": context["installation"]["internal_installation_id"],
+        "backup_receipt_sha256": context["backup_receipt_sha256"],
+    })
+    try:
+        completed = subprocess.run(
+            [str(ENV_PYTHON), "-c", OWNER_AUTHENTICATION, site, audit_context], cwd=SITES_DIR,
+            input=credentials.decode("utf-8", "replace"), text=True, capture_output=True,
+            check=False, timeout=120)
+    except Exception:
+        raise Refused("the Owner sign-in could not be checked; sensitive diagnostics were withheld") from None
+    if completed.returncode:
+        raise Refused("the Owner sign-in could not be checked; sensitive diagnostics were withheld")
+    for line in completed.stdout.splitlines():
+        if line.startswith("OWNER"):
+            try:
+                user = json.loads(line[len("OWNER"):]).get("user")
+            except (json.JSONDecodeError, AttributeError):
+                user = None
+            if isinstance(user, str) and user:
+                return user
+    raise Refused("the email or password is not correct, or the account is not the Course Owner")
+
+
+def activate_owner(site: str, credentials: bytes, log=print) -> None:
+    """Owner decision (2026-11-28): single-Owner activation for the internal deployment.
+
+    Replaces the two-person signed approval on installations made by the
+    institute's own Setup EXE. Every safeguard that protects data stays:
+    the verified installation identity, a fresh verified encrypted backup bound
+    to the Owner backup policy, the authenticated Course Owner, an audit record,
+    and the full activation gate sequence with automatic rollback.
+    """
+    now = datetime.now(timezone.utc)
+    context = internal_activation_context(site, now)
+    if probe(site)["mode"] != "REFUSED":
+        raise Refused("activation requires a site that is not yet in daily use")
+    user = authenticate_owner(site, credentials, context)
+    state = config_path(site).parent / "private"
+    record = {
+        "document_type": "toefl-house-erp-owner-activation",
+        "owner": user,
+        "activated_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "installation": context["installation"],
+        "backup_receipt_sha256": context["backup_receipt_sha256"],
+    }
+    try:
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target = state / f"owner-activation-{now.strftime('%Y%m%dT%H%M%SZ')}-{time.time_ns() % 1_000_000:06d}.json"
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            json.dump(record, output, sort_keys=True)
+    except OSError as exc:
+        raise Refused("the Owner activation record could not be saved") from exc
+    activate(site, log, expected_backup_sha256=context["backup_receipt_sha256"],
+             verified_internal_catalog=True)
+    log(f"Activated for daily use by Course Owner {user}.")
+
+
 def validate_internal_enrollment(raw: bytes, now: datetime) -> tuple[bytes, list[dict]]:
     """Validate purpose-bound public records and produce the combined trust bytes."""
     from update_engine import load_json_file, load_trust_store, select_key
@@ -773,7 +884,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("status", "activate", "deactivate", "fee-item",
                                             "internal-context", "internal-enrollment",
-                                            "internal-activate", "customer-activate"))
+                                            "internal-activate", "customer-activate",
+                                            "owner-activate"))
     parser.add_argument("--confirm")
     parser.add_argument("code", nargs="?")
     args = parser.parse_args(argv)
@@ -799,6 +911,11 @@ def main(argv=None) -> int:
             activate_internal(site)
         elif args.command == "customer-activate":
             activate_customer(site)
+        elif args.command == "owner-activate":
+            credentials = sys.stdin.buffer.read(8193)
+            if not credentials or len(credentials) > 8192:
+                raise Refused("enter the Course Owner email and password")
+            activate_owner(site, credentials)
         elif args.command == "activate":
             identity = ACTIVATION_DIR / "installed-image-identity.json"
             if identity.exists() or identity.is_symlink():

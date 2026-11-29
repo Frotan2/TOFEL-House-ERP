@@ -21,7 +21,7 @@ from toefl_house.configuration import rules as foundation
 from toefl_house.enrollment.exits import governing_exit_terms
 from toefl_house.operations.owner_configuration import (backup_switch_state,
                                                      current_backup_policy)
-from toefl_house.setup_presets.provider_release import has_verified_factory_release
+from toefl_house.setup_presets.provider_release import guided_first_use
 from toefl_house.desk import (
     LIMIT_QUEUES,
     project_count,
@@ -398,7 +398,7 @@ def _backup_switch_item():
 def _backup_policy_item(today, title, body):
     backup = current_backup_policy(today)
     configured = backup.get("configured") is True
-    guided_recovery = has_verified_factory_release()
+    guided_recovery = guided_first_use()
     saved_public_key = None
     if guided_recovery:
         from toefl_house.operations.owner_configuration import _validated_backup_terms

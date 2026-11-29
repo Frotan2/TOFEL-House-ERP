@@ -128,17 +128,20 @@ $internalTools = Test-Path -LiteralPath (Join-Path $productRoot 'prerequisites\v
 $customerDelivery = $internalTools -and
     (Test-Path -LiteralPath (Join-Path $productRoot 'release\customer-release.json') -PathType Leaf) -and
     (Test-Path -LiteralPath (Join-Path $productRoot 'release\customer-release.sig.json') -PathType Leaf)
-$prepareActivation = New-LauncherButton "Activation Request" 30 559 159
-$applyActivation = New-LauncherButton "Apply Approvals" 199 559 149
+# Owner decision (2026-11-28): one authenticated Course Owner activates the
+# institute's own installation for daily use. It replaces the two-person
+# Activation Request / Apply Approvals forms in this launcher.
+$ownerActivation = New-LauncherButton "Activate for Daily Use" 30 559 318
 $privateHttps = New-LauncherButton "Private HTTPS" 358 559 142
 $dariGuide = New-LauncherButton "Owner Guide - Dari" 510 559 172
-foreach ($button in @($prepareActivation, $applyActivation, $privateHttps, $dariGuide)) {
+foreach ($button in @($ownerActivation, $privateHttps, $dariGuide)) {
     $button.Visible = $internalTools
 }
 if ($customerDelivery) {
-    $prepareActivation.Visible = $false
-    $applyActivation.Visible = $false
+    $ownerActivation.Visible = $false
 }
+$script:outputTask = $null
+$script:errorTask = $null
 if ($internalTools) { $form.ClientSize = New-Object System.Drawing.Size(720, 703) }
 
 $disclaimer = New-Object System.Windows.Forms.Label
@@ -149,7 +152,7 @@ $disclaimer.Location = if ($internalTools) {
     New-Object System.Drawing.Point(30, 629)
 } else { New-Object System.Drawing.Point(30, 583) }
 if ($internalTools) {
-    $disclaimer.Text = "Setup verifies Microsoft and Docker prerequisites. Use synthetic records until guarded activation is complete."
+    $disclaimer.Text = "Setup verifies Windows prerequisites. Use practice records only until the Course Owner selects Activate for Daily Use."
 }
 $disclaimer.Size = New-Object System.Drawing.Size(655, 47)
 $form.Controls.Add($disclaimer)
@@ -252,8 +255,7 @@ function Set-Busy([bool]$busy) {
     $receiptPresent = Test-Path -LiteralPath (Join-Path $productRoot 'data\activation\backup-receipt.json') -PathType Leaf
     $backupButton.Enabled = (-not $busy) -and $siteConfigured
     $verifyBackupButton.Enabled = (-not $busy) -and $siteConfigured -and $receiptPresent
-    $prepareActivation.Enabled = (-not $customerDelivery) -and $verifyBackupButton.Enabled
-    $applyActivation.Enabled = $prepareActivation.Enabled
+    $ownerActivation.Enabled = (-not $customerDelivery) -and $verifyBackupButton.Enabled
     $privateHttps.Enabled = (-not $busy) -and $siteConfigured
     $dariGuide.Enabled = -not $busy
     $credentials.Enabled = (-not $busy) -and (Test-Path -LiteralPath $credentialFile -PathType Leaf)
@@ -350,8 +352,121 @@ function Start-InternalSetupForm([string]$FileName) {
     )
 }
 
-$prepareActivation.Add_Click({ Start-InternalSetupForm 'Owner Activation Request.ps1' })
-$applyActivation.Add_Click({ Start-InternalSetupForm 'Apply Internal Activation.ps1' })
+function Show-OwnerActivationDialog {
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = "Activate TOEFL House ERP for daily use"
+    $dialog.StartPosition = "CenterParent"
+    $dialog.ClientSize = New-Object System.Drawing.Size(520, 330)
+    $dialog.FormBorderStyle = "FixedDialog"
+    $dialog.MaximizeBox = $false
+    $dialog.MinimizeBox = $false
+    if ($script:brandIconLoaded) { $dialog.Icon = $form.Icon }
+    $intro = New-Object System.Windows.Forms.Label
+    $intro.Text = "After activation this computer holds the institute's real records. Using the ERP on this one computer is fully supported; other computers are optional. A verified backup from today is required. Sign in with the Course Owner account."
+    $intro.Font = New-Object System.Drawing.Font("Segoe UI", 10)
+    $intro.Location = New-Object System.Drawing.Point(20, 16)
+    $intro.Size = New-Object System.Drawing.Size(480, 82)
+    $dialog.Controls.Add($intro)
+    $userLabel = New-Object System.Windows.Forms.Label
+    $userLabel.Text = "Course Owner email"
+    $userLabel.Location = New-Object System.Drawing.Point(20, 108)
+    $userLabel.Size = New-Object System.Drawing.Size(480, 20)
+    $dialog.Controls.Add($userLabel)
+    $userBox = New-Object System.Windows.Forms.TextBox
+    $userBox.Location = New-Object System.Drawing.Point(20, 130)
+    $userBox.Size = New-Object System.Drawing.Size(480, 24)
+    $userBox.MaxLength = 140
+    $dialog.Controls.Add($userBox)
+    $passwordLabel = New-Object System.Windows.Forms.Label
+    $passwordLabel.Text = "Password"
+    $passwordLabel.Location = New-Object System.Drawing.Point(20, 164)
+    $passwordLabel.Size = New-Object System.Drawing.Size(480, 20)
+    $dialog.Controls.Add($passwordLabel)
+    $passwordBox = New-Object System.Windows.Forms.TextBox
+    $passwordBox.Location = New-Object System.Drawing.Point(20, 186)
+    $passwordBox.Size = New-Object System.Drawing.Size(480, 24)
+    $passwordBox.UseSystemPasswordChar = $true
+    $passwordBox.MaxLength = 256
+    $dialog.Controls.Add($passwordBox)
+    $confirm = New-Object System.Windows.Forms.CheckBox
+    $confirm.Text = "I am the Course Owner and I approve real use of this ERP."
+    $confirm.Location = New-Object System.Drawing.Point(20, 224)
+    $confirm.Size = New-Object System.Drawing.Size(480, 24)
+    $dialog.Controls.Add($confirm)
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = "Activate"
+    $ok.Location = New-Object System.Drawing.Point(290, 276)
+    $ok.Size = New-Object System.Drawing.Size(100, 34)
+    $ok.Enabled = $false
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $dialog.Controls.Add($ok)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = "Cancel"
+    $cancel.Location = New-Object System.Drawing.Point(400, 276)
+    $cancel.Size = New-Object System.Drawing.Size(100, 34)
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $dialog.Controls.Add($cancel)
+    $dialog.AcceptButton = $ok
+    $dialog.CancelButton = $cancel
+    $refresh = { $ok.Enabled = $confirm.Checked -and $userBox.Text.Trim() -and $passwordBox.Text }
+    $confirm.Add_CheckedChanged($refresh)
+    $userBox.Add_TextChanged($refresh)
+    $passwordBox.Add_TextChanged($refresh)
+    try {
+        if ($dialog.ShowDialog($form) -ne [System.Windows.Forms.DialogResult]::OK) { return $null }
+        if (-not ($confirm.Checked -and $userBox.Text.Trim() -and $passwordBox.Text)) { return $null }
+        return (@{ user = $userBox.Text.Trim(); password = $passwordBox.Text } | ConvertTo-Json -Compress)
+    } finally {
+        $passwordBox.Text = ""
+        $dialog.Dispose()
+    }
+}
+
+function Start-OwnerActivation {
+    if ($null -ne $script:process -or $customerDelivery) { return }
+    if (-not (Test-DockerClient)) {
+        $status.Text = "TOEFL House ERP is not running yet. Select Open / Start first."
+        return
+    }
+    $request = Show-OwnerActivationDialog
+    if (-not $request) {
+        $status.Text = "Activation cancelled. Nothing was changed."
+        return
+    }
+    try {
+        [System.IO.Directory]::CreateDirectory($logDirectory) | Out-Null
+        $runId = [guid]::NewGuid().ToString("N")
+        $script:stdoutPath = Join-Path $logDirectory "$runId.out.txt"
+        $script:stderrPath = Join-Path $logDirectory "$runId.err.txt"
+        $script:lastCheckPath = ""
+        $script:activeAction = "OwnerActivate"
+        $start = New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName = $powershellExe
+        $start.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $worker + '" -Action OwnerActivate'
+        $start.WorkingDirectory = $productRoot
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $script:process = [System.Diagnostics.Process]::Start($start)
+        $script:outputTask = $script:process.StandardOutput.ReadToEndAsync()
+        $script:errorTask = $script:process.StandardError.ReadToEndAsync()
+        # The sign-in travels only through the private input pipe, as base64
+        # of UTF-8 text, and is never written to disk or a command line.
+        $script:process.StandardInput.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($request)))
+        $script:process.StandardInput.Close()
+        $request = $null
+        $status.Text = "Checking the Course Owner sign-in, the installation and today's backup. Please wait..."
+        Set-Busy $true
+    } catch {
+        $script:process = $null
+        Set-Busy $false
+        $status.Text = "Activation could not start. Nothing was changed."
+    }
+}
+
+$ownerActivation.Add_Click({ Start-OwnerActivation })
 $privateHttps.Add_Click({ Start-InternalSetupForm 'Private HTTPS Setup.ps1' })
 $dariGuide.Add_Click({
     $guide = Join-Path $PSScriptRoot 'Owner Guide - Dari.md'
@@ -551,6 +666,13 @@ $timer.Add_Tick({
         }
         $script:process.Refresh()
         if (-not $script:process.HasExited) { return }
+        if ($null -ne $script:outputTask) {
+            [System.IO.File]::WriteAllText($script:stdoutPath, $script:outputTask.Result)
+            [System.IO.File]::WriteAllText($script:stderrPath, $script:errorTask.Result)
+            $tail = @(Get-Content -LiteralPath $script:stdoutPath -Tail 100 -ErrorAction SilentlyContinue)
+            $script:outputTask = $null
+            $script:errorTask = $null
+        }
         $exitCode = $script:process.ExitCode
         $completedAction = $script:activeAction
         $script:process.Dispose()
@@ -562,11 +684,11 @@ $timer.Add_Tick({
                 -not (Test-Path -LiteralPath (Join-Path $productRoot 'data\.installation-claim')) -and
                 (Test-Path -LiteralPath (Join-Path $productRoot '..\.setup-sha256') -PathType Leaf)) {
                 # A prerequisite reboot happens before the database is
-                # claimed. Resume once under this same user's normal policy.
+                # claimed. Resume once for this same user, automatically.
                 $resumeKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
                 $resumeName = 'TOEFLHouseERPSetup'
                 $launcherPath = Join-Path $PSScriptRoot 'TOEFL House ERP.ps1'
-                $resume = '"' + $powershellExe + '" -NoLogo -NoProfile -STA -WindowStyle Hidden -File "' + $launcherPath + '" -AutoInstall'
+                $resume = '"' + $powershellExe + '" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $launcherPath + '" -AutoInstall'
                 try {
                     if (-not (Test-Path -LiteralPath $resumeKey)) {
                         $null = New-Item -Path $resumeKey -Force
@@ -586,6 +708,12 @@ $timer.Add_Tick({
                 $status.Text = "Windows prerequisites are prepared. Select Install to continue."
             } elseif ($completedAction -eq "Stop") {
                 $status.Text = "TOEFL House ERP has stopped safely. Your data remains stored."
+            } elseif ($completedAction -eq "OwnerActivate") {
+                $status.Text = "TOEFL House ERP is activated for daily use on this computer. Opening in your browser."
+                [System.Windows.Forms.MessageBox]::Show(
+                    "TOEFL House ERP is now ready for the institute's real records. Keep Back Up Now on the separate backup disk as scheduled.",
+                    "Activated for daily use") | Out-Null
+                [System.Diagnostics.Process]::Start("http://127.0.0.1:8000/") | Out-Null
             } elseif ($completedAction -in @("Backup", "VerifyBackup")) {
                 $status.Text = "The current encrypted backup and its separate disk verified. Open View Details."
             } elseif ($completedAction -eq "Check") {
@@ -615,6 +743,13 @@ $timer.Add_Tick({
             if ($completedAction -eq "UpdateCheck" -or $completedAction -eq "UpdateInstall") {
                 $summary = Show-UpdateResult
                 if ($summary) { $status.Text = $summary } else { $status.Text = "The update stopped safely. Select View Details, or contact your support provider." }
+            } elseif ($completedAction -eq "OwnerActivate") {
+                $reason = @($tail | Where-Object { $_ -match '^\[TH_STAGE\]\s+(.+)$' } | Select-Object -Last 1)
+                $message = if ($reason.Count) { $reason[0] -replace '^\[TH_STAGE\]\s+', '' } else { "Activation did not finish. Nothing was changed." }
+                $status.Text = $message
+                [System.Windows.Forms.MessageBox]::Show($message, "Not activated",
+                    [System.Windows.Forms.MessageBoxButtons]::OK,
+                    [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
             } else {
                 $status.Text = "$completedAction could not finish safely. Nothing has been reset. Select View Details, or contact your support provider."
             }
@@ -640,8 +775,7 @@ if ($SmokeTest) {
     if ($install.Text -ne "Install" -or $open.Text -ne "Open / Start" -or
         $repair.Text -ne "Repair" -or $stop.Text -ne "Stop" -or
         $backupButton.Text -ne "Back Up Now" -or $verifyBackupButton.Text -ne "Verify Backup" -or
-        $prepareActivation.Text -ne "Activation Request" -or
-        $applyActivation.Text -ne "Apply Approvals" -or $privateHttps.Text -ne "Private HTTPS" -or
+        $ownerActivation.Text -ne "Activate for Daily Use" -or $privateHttps.Text -ne "Private HTTPS" -or
         $checkButton.Text -ne "Check This PC" -or
         $updateButton.Text -ne "Check for Updates" -or
         $installUpdateButton.Text -ne "Install Update" -or

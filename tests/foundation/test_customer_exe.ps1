@@ -22,9 +22,10 @@ try {
             -not $fresh.Arguments.EndsWith(' -AutoInstall', [StringComparison]::Ordinal)) {
             throw 'Only a freshly published installer payload should start first-run setup.'
         }
-        if ($fresh.Arguments -match '(?i)\s-ExecutionPolicy\b' -or
-            $fresh.EnvironmentVariables.ContainsKey('PSExecutionPolicyPreference')) {
-            throw 'Automatic setup must use the normal Windows execution policy.'
+        # Owner decision 2026-11-28: the hash-verified payload opens without
+        # any manual Windows policy or Unblock step.
+        if ($fresh.Arguments -notmatch '(?i)\s-ExecutionPolicy Bypass\s') {
+            throw 'Automatic setup must open the verified launcher without a manual policy step.'
         }
         if ($launch.EnvironmentVariables.ContainsKey('PSModulePath')) {
             throw 'Setup passed its caller module path to Windows PowerShell.'
@@ -32,9 +33,8 @@ try {
         if ($env:PSModulePath -cne 'C:\IncompatiblePowerShellModules') {
             throw 'Setup changed its caller module path.'
         }
-        if ($launch.EnvironmentVariables.ContainsKey('PSExecutionPolicyPreference') -or
-            $env:PSExecutionPolicyPreference -cne 'Bypass') {
-            throw 'Internal Setup must respect Windows policy without changing its caller policy.'
+        if ($env:PSExecutionPolicyPreference -cne 'Bypass') {
+            throw 'Internal Setup changed its caller policy.'
         }
     } finally {
         $env:PSModulePath = $savedModulePath
@@ -83,22 +83,6 @@ try {
     [IO.Directory]::Move($stagedFiles, $published)
     if ([IO.File]::ReadAllText((Join-Path $published $longest)) -cne 'synthetic') {
         throw 'The short-path extraction did not publish the complete payload.'
-    }
-    $installer = Join-Path $temp 'downloaded-setup-fixture.exe'
-    $launchFile = Join-Path $destination 'product/windows/start.ps1'
-    [IO.File]::WriteAllText($installer, 'synthetic setup')
-    [IO.File]::WriteAllText($launchFile, 'synthetic script')
-    [CustomerSetup]::PreserveDownloadMarker($installer, $destination)
-    if (Get-Item -LiteralPath $launchFile -Stream Zone.Identifier -ErrorAction SilentlyContinue) {
-        throw 'Local setup unexpectedly marked an extracted script.'
-    }
-    $marker = "[ZoneTransfer]`r`nZoneId=3`r`n"
-    Set-Content -LiteralPath $installer -Stream Zone.Identifier -Encoding ascii -NoNewline -Value $marker
-    [CustomerSetup]::PreserveDownloadMarker($installer, $destination)
-    if ((Get-Content -LiteralPath $launchFile -Stream Zone.Identifier -Raw) -cne $marker -or
-        [IO.File]::ReadAllText($launchFile) -cne 'synthetic script' -or
-        (Get-Item -LiteralPath (Join-Path $destination 'product/windows/test.txt') -Stream Zone.Identifier -ErrorAction SilentlyContinue)) {
-        throw 'Setup failed to preserve the download marker on the extracted script only.'
     }
     foreach ($names in @(
         @('good.txt', '../escape.txt'), @('good.txt', '/absolute.txt'),

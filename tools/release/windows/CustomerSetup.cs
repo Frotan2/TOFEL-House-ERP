@@ -96,9 +96,10 @@ public class CustomerSetup {
                 // The Windows prerequisite check needs the post-extraction disk
                 // budget. Release the duplicate ZIP before the launcher starts.
                 File.Delete(payload);
-#if INTERNAL_UNSIGNED_SETUP
-                PreserveDownloadMarker(exe, extracted);
-#endif
+                // Every extracted file came from the payload whose SHA-256 was
+                // just verified against this Setup EXE, so the internal kit no
+                // longer copies the browser download marker onto them. The Owner
+                // (2026-11-28) removed the manual Windows policy/Unblock step.
                 if (!File.Exists(Path.Combine(extracted, "product", "windows", "TOEFL House ERP.ps1")))
                     throw new Exception("Installer application is missing.");
                 if (existing) {
@@ -310,78 +311,16 @@ public class CustomerSetup {
             return true;
         return false;
     }
-    public static void PreserveDownloadMarker(string installer, string extracted) {
-        byte[] marker = ReadDownloadMarker(installer);
-        if (marker == null) return;
-        foreach (string file in Directory.EnumerateFiles(extracted, "*", SearchOption.AllDirectories)) {
-            string extension = Path.GetExtension(file).ToLowerInvariant();
-            if (extension == ".ps1" || extension == ".cmd" || extension == ".vbs")
-                WriteDownloadMarker(file, marker);
-        }
-    }
-
-    // .NET Framework rejects ADS paths before reaching the filesystem API.
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "CreateFileW",
-        CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
-    private static extern Microsoft.Win32.SafeHandles.SafeFileHandle OpenStream(
-        string name, uint access, uint share, IntPtr security, uint creation,
-        uint flags, IntPtr template);
-
-    public static byte[] ReadDownloadMarker(string path) {
-        var handle = OpenStream(path + ":Zone.Identifier", 0x80000000u, 7,
-            IntPtr.Zero, 3, 0, IntPtr.Zero);
-        if (handle.IsInvalid) {
-            int error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
-            handle.Dispose();
-            if (error == 2) return null;
-            if (error == 50 || error == 123) {
-                string format = new DriveInfo(Path.GetPathRoot(path)).DriveFormat;
-                if (format == "FAT" || format == "FAT32" || format == "exFAT") return null;
-            }
-            throw new System.ComponentModel.Win32Exception(error, "Could not read the Windows download marker.");
-        }
-        using (handle)
-        using (var stream = new FileStream(handle, FileAccess.Read)) {
-            if (stream.Length > 65536) throw new IOException("The Windows download marker is too large.");
-            using (var data = new MemoryStream()) {
-                stream.CopyTo(data);
-                return data.ToArray();
-            }
-        }
-    }
-
-    public static void WriteDownloadMarker(string path, byte[] marker) {
-        var handle = OpenStream(path + ":Zone.Identifier", 0x40000000u, 0,
-            IntPtr.Zero, 2, 0, IntPtr.Zero);
-        if (handle.IsInvalid) {
-            int error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
-            handle.Dispose();
-            throw new System.ComponentModel.Win32Exception(error, "Could not preserve the Windows download marker.");
-        }
-        using (handle)
-        using (var stream = new FileStream(handle, FileAccess.Write)) {
-            stream.Write(marker, 0, marker.Length);
-        }
-    }
-
     public static ProcessStartInfo CreateLauncherStartInfo(string target, bool install) {
         string script = Path.Combine(target, "product", "windows", "TOEFL House ERP.ps1");
         ProcessStartInfo start = new ProcessStartInfo();
         start.FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
-#if INTERNAL_UNSIGNED_SETUP
-        start.Arguments = "-NoLogo -NoProfile -STA -WindowStyle Hidden -File \"" + script + "\"" + (install ? " -AutoInstall" : "");
-#else
+        // The launcher files are the integrity-verified payload of this EXE.
         start.Arguments = "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"" + (install ? " -AutoInstall" : "");
-#endif
         start.WorkingDirectory = target; start.UseShellExecute = false; start.CreateNoWindow = true;
         // Let Windows PowerShell build its own module search path. A caller
         // running PowerShell 7 can otherwise supply incompatible modules.
         start.EnvironmentVariables.Remove("PSModulePath");
-#if INTERNAL_UNSIGNED_SETUP
-        // Honor the installed Windows policy, even when a developer shell
-        // launches Setup with a transient process policy.
-        start.EnvironmentVariables.Remove("PSExecutionPolicyPreference");
-#endif
         return start;
     }
 
@@ -391,7 +330,7 @@ public class CustomerSetup {
         // leave the operator with an extracted package and no visible launcher.
         using (Process launcher = Process.Start(CreateLauncherStartInfo(target, install))) {
             if (launcher == null || (launcher.WaitForExit(3000) && launcher.ExitCode != 0))
-                throw new Exception("Windows could not open the ERP launcher. The verified files are in place. Ask the institute administrator to check the approved Windows policy for this internal installer, then reopen Setup.");
+                throw new Exception("Windows could not open the ERP launcher. The verified files are in place. Restart this computer, then open TOEFL House ERP Setup again.");
         }
 #else
         Process.Start(CreateLauncherStartInfo(target, install));

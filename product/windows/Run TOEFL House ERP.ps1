@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet("Install", "Start", "Repair", "Stop", "Check", "UpdateCheck", "UpdateInstall", "Prepare", "Backup", "VerifyBackup")]
+    [ValidateSet("Install", "Start", "Repair", "Stop", "Check", "UpdateCheck", "UpdateInstall", "Prepare", "Backup", "VerifyBackup", "OwnerActivate")]
     [string]$Action,
     [ValidatePattern("^[A-Za-z]:$")][string]$BackupDrive
 )
@@ -141,6 +141,84 @@ if ($Action -eq 'Install' -or $Action -eq 'Prepare') {
         }
     }
     if ($Action -eq 'Prepare') { exit 0 }
+}
+if ($Action -eq 'OwnerActivate') {
+    # Owner decision (2026-11-28): single-Owner activation of the institute's
+    # own Setup EXE installation. The Course Owner sign-in arrives only on the
+    # private input pipe. The application checks the password, the verified
+    # installation identity and today's verified encrypted backup, writes the
+    # audit record and runs every activation gate with automatic rollback.
+    $encoded = [Console]::In.ReadLine()
+    $request = $null
+    try {
+        if ($encoded -and $encoded.Length -le 12000) {
+            $request = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded.Trim()))
+        }
+    } catch { $request = $null }
+    $encoded = $null
+    if (-not $request) {
+        Write-Output '[TH_STAGE] Enter the Course Owner email and password, then try again.'
+        exit 1
+    }
+    . (Join-Path $PSScriptRoot 'Test Local Docker.ps1')
+    $activationLock = [System.Threading.Mutex]::new($false, 'Local\TOEFLHouseERP.InternalActivation')
+    $held = $false
+    try {
+        try { $held = $activationLock.WaitOne(0) }
+        catch [System.Threading.AbandonedMutexException] { $held = $true }
+        if (-not $held) {
+            Write-Output '[TH_STAGE] Another setup step is still running. Wait for it to finish, then try again.'
+            exit 1
+        }
+        Assert-LocalDockerEngine
+        $identityVerifier = Join-Path $PSScriptRoot 'Verify Package Image.ps1'
+        $web = @(& (Join-Path $PSHOME 'powershell.exe') -NoLogo -NoProfile -NonInteractive -File $identityVerifier -VerifyLoadedImage -GetVerifiedWebContainer)
+        if ($LASTEXITCODE -ne 0 -or $web.Count -ne 1 -or $web[0] -cnotmatch '^[a-f0-9]{64}$') {
+            Write-Output '[TH_STAGE] TOEFL House ERP is not running or its installation could not be verified. Select Open / Start, then try again.'
+            exit 1
+        }
+        Assert-LocalDockerEngine
+        $siteStatus = @(& docker.exe exec --user frappe $web[0] /product/activate.py status)
+        if ($LASTEXITCODE -ne 0) {
+            Write-Output '[TH_STAGE] The ERP status could not be checked. Select Open / Start, then try again.'
+            exit 1
+        }
+        if ($siteStatus -ccontains 'Site operational mode: PRODUCTION') {
+            Write-Output '[TH_STAGE] TOEFL House ERP is already activated for daily use. Nothing was changed.'
+            exit 0
+        }
+        $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        Write-Output '[TH_STAGE] Checking the Course Owner sign-in, the installation and today''s backup...'
+        $result = @($request | & docker.exe exec -i --user frappe $web[0] /product/activate.py owner-activate --confirm toeflhouse.localhost)
+        $code = $LASTEXITCODE
+        $request = $null
+        $result | Where-Object { $_ -notmatch '^\[TH_STAGE\]' } | ForEach-Object { Write-Output $_ }
+        if ($code -eq 0) {
+            Write-Output '[TH_STAGE] TOEFL House ERP is activated for daily use on this computer.'
+            exit 0
+        }
+        $refusal = @($result | Where-Object { $_ -like 'REFUSED: *' } | Select-Object -Last 1)
+        $reason = if (-not $refusal.Count) {
+            'Activation did not finish. Nothing was changed. Select View Details for support.'
+        } elseif ($refusal[0] -match 'email or password') {
+            'The email or password is not correct, or the account is not the Course Owner. Nothing was changed.'
+        } elseif ($refusal[0] -match '(?i)backup') {
+            'A verified backup from today is needed first. Select Back Up Now, then Activate for Daily Use again. Nothing was changed.'
+        } elseif ($refusal[0] -match '(?i)install|identity') {
+            'This installation could not be verified. Install with the TOEFL House ERP Setup program, then try again. Nothing was changed.'
+        } else {
+            'Activation stopped safely: ' + $refusal[0].Substring(9) + ' Nothing was changed.'
+        }
+        Write-Output ('[TH_STAGE] ' + $reason)
+        exit 1
+    } catch {
+        Write-Output '[TH_STAGE] Activation stopped safely. Nothing was changed. Select View Details for support.'
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 1
+    } finally {
+        if ($held) { $activationLock.ReleaseMutex() }
+        $activationLock.Dispose()
+    }
 }
 if ($Action -in @('Backup', 'VerifyBackup')) {
     $backupPath = Join-Path $PSScriptRoot 'Backup TOEFL House ERP.ps1'

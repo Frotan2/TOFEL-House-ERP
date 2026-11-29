@@ -63,7 +63,10 @@ if (-not $startup -or -not (Test-Path -LiteralPath $startup -PathType Container)
     throw 'The current Windows sign-in shortcut location is unavailable.'
 }
 $startupLink = Join-Path $startup 'TOEFL House ERP - Start at sign-in.lnk'
-$startArguments = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $worker + '" -Action Start'
+# The worker is part of the integrity-verified installation; sign-in start
+# needs no manual Windows policy step.
+$startArguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $worker + '" -Action Start'
+$previousStartArguments = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $worker + '" -Action Start'
 $product = Join-Path $customer 'product'
 if (Test-Path -LiteralPath $startupLink) {
     $existing = Get-Item -LiteralPath $startupLink -Force
@@ -71,9 +74,13 @@ if (Test-Path -LiteralPath $startupLink) {
         throw 'The ERP startup shortcut path is already occupied.'
     }
     $saved = $shell.CreateShortcut($startupLink)
-    if ($saved.TargetPath -ine $windowsPowerShell -or $saved.Arguments -cne $startArguments -or
-        $saved.WorkingDirectory -ine $product) {
+    if ($saved.TargetPath -ine $windowsPowerShell -or $saved.WorkingDirectory -ine $product -or
+        ($saved.Arguments -cne $startArguments -and $saved.Arguments -cne $previousStartArguments)) {
         throw 'A different ERP startup shortcut already exists. It was preserved.'
+    }
+    if ($saved.Arguments -ceq $previousStartArguments) {
+        $saved.Arguments = $startArguments
+        $saved.Save()
     }
 } else {
     $signIn = $shell.CreateShortcut($startupLink)

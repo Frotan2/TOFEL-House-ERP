@@ -877,6 +877,41 @@ jobs:
           act deactivate --confirm toeflhouse.localhost
           act status | grep -q 'Site operational mode: REFUSED'
           echo "::notice title=Owner site-mode lifecycle::REFUSED -> verified backup/restore -> PRODUCTION mode; production authorization remains REJECT -> REFUSED"
+
+          checkpoint="single-Owner activation of an internal Setup installation"
+          # Owner decision 2026-11-28: the internal Setup EXE installation is
+          # activated by the authenticated Course Owner after a verified backup.
+          python3 - <<'PY'
+          import json, secrets
+          identity = {"schema_version": 1, "document_type": "toefl-house-erp-installed-image",
+                      "provenance": "factory", "source_revision": "0" * 40,
+                      "image_id": "sha256:" + "0" * 64, "internal_setup_sha256": "0" * 64,
+                      "internal_installation_id": secrets.token_hex(16)}
+          with open("data/activation/installed-image-identity.json", "w", encoding="utf-8") as stream:
+              json.dump(identity, stream)
+          PY
+          chmod 644 data/activation/installed-image-identity.json
+          set +e
+          printf '%s' '{"user":"backup-owner@toeflhouse.localhost","password":"not-the-owner-password"}' \
+            | act owner-activate --confirm toeflhouse.localhost > owner-wrong.txt; rc=$?
+          set -e
+          cat owner-wrong.txt
+          test "$rc" = 2
+          grep -q 'REFUSED: the email or password is not correct' owner-wrong.txt
+          act status | grep -q 'Site operational mode: REFUSED'
+          # The disposable password is hexadecimal, so it needs no JSON escaping.
+          printf '{"user":"backup-owner@toeflhouse.localhost","password":"%s"}' "$CI_OWNER_PASSWORD" \
+            | act owner-activate --confirm toeflhouse.localhost | tee owner-activate.txt
+          grep -q 'All gates passed' owner-activate.txt
+          grep -q 'Activated for daily use by Course Owner backup-owner@toeflhouse.localhost' owner-activate.txt
+          act status | grep -q 'Site operational mode: PRODUCTION'
+          docker compose exec -T web /build/tools/bin/bench --site toeflhouse.localhost execute frappe.client.get_count \
+            --kwargs '{"doctype": "Activity Log", "filters": {"subject": ["like", "%single-Owner activation%"]}}' | tee owner-audit.txt
+          grep -q '^1$' owner-audit.txt
+          act deactivate --confirm toeflhouse.localhost
+          act status | grep -q 'Site operational mode: REFUSED'
+          rm -f data/activation/installed-image-identity.json
+          echo "::notice title=Single-Owner activation::wrong password refused; authenticated Course Owner activated after verified backup; audit record written; deactivated"
           TOEFL_FIRST_BOOT
       - name: Independently observe real hosted Docker identity without exposing its API to the engine
         run: |
