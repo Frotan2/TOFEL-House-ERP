@@ -894,6 +894,13 @@ const hostileItem = {
 	assert(serialize(scenario.body).includes("Up to date"), "successful refresh confirms current snapshot");
 	assert.strictEqual(findAll(scenario.body, "th-queue-action").length, initialActionCount, "current actions restored");
 	assert.strictEqual(findAll(scenario.body, "th-desk-toolbar").length, 1, "no duplicate toolbar");
+	const shortcuts = findAll(scenario.body, "th-work-jump");
+	assert.deepStrictEqual(shortcuts.map(item => item.text()), ["Applicant funnel", "People in the funnel", "Ready for admission intake"], "only current authorized section labels appear");
+	assert.strictEqual(findAll(scenario.body, "th-work-index").length, 1, "no duplicate section index on refresh");
+	button.click();
+	assert.strictEqual(findAll(scenario.body, "th-work-jump").length, 0, "old shortcuts cannot survive a new request");
+	scenario.pendingWorks[3].callback({ message: { sections: [payloadWith([], "1").sections[0]] } });
+	assert.strictEqual(findAll(scenario.body, "th-work-index").length, 0, "short desks do not get unnecessary navigation");
 }
 
 {
