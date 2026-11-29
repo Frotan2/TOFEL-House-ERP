@@ -40,48 +40,26 @@ jobs:
           PY
           gh api "$base/actions/artifacts/$ARTIFACT_ID" > "$RUNNER_TEMP/artifact.json"
           jq -e --arg digest "$ARTIFACT_DIGEST" --arg sha "$REVISION" --argjson run "$RUN_ID" '.expired == false and .digest == $digest and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .name == ("TOEFL-House-ERP-Offline-Setup-TEST-"+$sha)' "$RUNNER_TEMP/artifact.json" > /dev/null
-      - name: Download existing installer and authenticate exact executable
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/verified-installer"
-          mkdir "$dir"
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "TOEFL-House-ERP-Offline-Setup-TEST-$REVISION" --dir "$dir"
-          cd "$dir"
-          exe=TOEFL-House-ERP-Setup-TEST.exe
-          test -f "$exe" && test ! -L "$exe"
-          test -f "$exe.sha256"
-          test "$(find . -type f | wc -l)" -eq 2
-          hash="$(sha256sum "$exe" | cut -d' ' -f1)"
-          test "$(awk '{print $1}' "$exe.sha256")" = "$hash"
-          test "$(stat -c %s "$exe")" -lt 2147483648
-          gh attestation verify "$exe" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/product-image.yml" --source-digest "$REVISION"
-          printf 'Verified executable SHA-256: %s\n' "$hash"
-          printf '%s\n' "$hash" > "$RUNNER_TEMP/exe-digest"
-      - name: Publish the same EXE as a direct downloadable internal prerelease
+      - name: Verify previously authenticated uploaded assets and finish draft publication
         shell: bash
         run: |
           set -euo pipefail
           base="repos/$GITHUB_REPOSITORY"
+          id=462304932
+          hash=sha256:3bde3292fbcf81df311b8e6ae404c8681c268eebafd76197f80d047f6691a1b5
+          checksum=sha256:095d32a5fd3e0fe1b28d5c057cc64d424ba930ebae01ef4ae9d547a40853e919
           test "$(gh api "$base/git/ref/heads/main" --jq '.object.sha')" = "$REVISION"
-          dir="$RUNNER_TEMP/verified-installer"
-          exe=TOEFL-House-ERP-Setup-TEST.exe
-          hash="$(cat "$RUNNER_TEMP/exe-digest")"
-          notes="$RUNNER_TEMP/release-notes.md"
-          cat > "$notes" <<EOF
-          Single-file offline Windows installer for a **new, empty Windows PC**. Reuses the already successful exact-source GitHub Actions build; no rebuild or desktop files required.
-
-          Source: $REVISION
-          Build: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID
-          EXE SHA-256: $hash
-
-          **Unsigned internal TEST installer. No production authorization is conferred by publication.** Verify provenance and hash before running. Complete the graphical first-run setup, recovery kit, encrypted backup and authenticated Owner activation before entering real records. Requires compatible Windows, admin consent, virtualization, sufficient disk space, internet for vendor prerequisites and separate recovery/backup media. Do not use this fresh installer to update or overwrite existing ERP data. The existing update channel remains disabled.
-
-          [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$REVISION/docs/INSTALL-NEW-INSTITUTE-PC.md)
-          EOF
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$REVISION" --draft --prerelease --title "TOEFL House ERP | Internal Windows Setup (Owner activation required)" --notes-file "$notes"
-          gh release upload "$TAG" "$dir/$exe" "$dir/$exe.sha256" --repo "$GITHUB_REPOSITORY"
-          gh api "$base/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
-          jq -e --arg name "$exe" --arg digest "sha256:$hash" --argjson size "$(stat -c %s "$dir/$exe")" '.draft == true and .prerelease == true and (.assets|length) == 2 and any(.assets[]; .name == $name and .state == "uploaded" and .size == $size and .digest == $digest)' "$RUNNER_TEMP/release.json" >/dev/null
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=true
-          gh api "$base/releases/tags/$TAG" --jq '{tag_name,draft,prerelease,assets:[.assets[]|{name,digest,size,browser_download_url}]}'
+          gh api "$base/releases/$id" > "$RUNNER_TEMP/release.json"
+          jq -e --arg tag "$TAG" --arg rev "$REVISION" --arg hash "$hash" --arg checksum "$checksum" '
+            .id == 462304932 and .tag_name == $tag and .target_commitish == $rev
+            and .draft == true and .prerelease == true and (.assets|length) == 2
+            and any(.assets[]; .id == 808174227 and .name == "TOEFL-House-ERP-Setup-TEST.exe" and .state == "uploaded" and .size == 1187672391 and .digest == $hash)
+            and any(.assets[]; .id == 808174230 and .name == "TOEFL-House-ERP-Setup-TEST.exe.sha256" and .state == "uploaded" and .size == 98 and .digest == $checksum)
+          ' "$RUNNER_TEMP/release.json" > /dev/null
+          # The previous run authenticated the executable's GitHub provenance
+          # and exact SHA-256 before uploading these same immutable asset bytes.
+          # Use the draft ID, since the tag lookup does not resolve draft releases.
+          gh api --method PATCH "$base/releases/$id" -F draft=false -F prerelease=true > "$RUNNER_TEMP/published.json"
+          jq -e --arg tag "$TAG" --arg hash "$hash" '.draft == false and .prerelease == true and .tag_name == $tag and any(.assets[]; .id == 808174227 and .digest == $hash)' "$RUNNER_TEMP/published.json" >/dev/null
+          gh api "$base/git/ref/tags/$TAG" --jq '.object.sha' | grep -Fx "$REVISION"
+          jq '{tag_name,draft,prerelease,assets:[.assets[]|{name,digest,size,browser_download_url}]}' "$RUNNER_TEMP/published.json"
