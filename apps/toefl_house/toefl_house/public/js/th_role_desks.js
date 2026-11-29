@@ -210,7 +210,7 @@ frappe.provide("toefl_house.role_desks");
 		$("<h1 class='th-page-title'></h1>").text(text(surface.title)).appendTo(header);
 		$("<p class='th-page-purpose'></p>").text(text(surface.description)).appendTo(header);
 		$("<p class='th-page-assurance'></p>")
-			.text(text("Review your work and choose an available action. Each action opens a form; your account's permissions apply when you save."))
+			.text(text("Choose a task to continue. Review the details before saving."))
 			.appendTo(header);
 		const toolbar = $("<div class='th-desk-toolbar'></div>").appendTo(header);
 		$("<button type='button' class='btn btn-secondary btn-sm th-desk-refresh'></button>")
@@ -2303,8 +2303,29 @@ frappe.provide("toefl_house.role_desks");
 
 	function loadSections(container, payload) {
 		container.empty();
-		(payload.sections || []).forEach((sectionPayload) => {
+		const sections = Array.isArray(payload.sections) ? payload.sections : [];
+		// Website-inspired section shortcuts, built exclusively from the
+		// current authorized response. No new endpoints, records or privileges.
+		let index = null;
+		if (sections.length > 2) {
+			index = $("<nav class='th-work-index' aria-label='On this desk'></nav>").appendTo(container);
+			$("<p class='th-work-index-label'></p>").text(text("On this desk")).appendTo(index);
+			index = $("<div class='th-work-index-links'></div>").appendTo(index);
+		}
+		sections.forEach((sectionPayload) => {
 			const body = sectionShell(container, sectionPayload.title, sectionPayload.kind);
+			if (index) {
+				const heading = body.parent().find(".th-section-title").attr("tabindex", "-1");
+				$("<button type='button' class='btn btn-secondary btn-sm th-work-jump'></button>")
+					.text(text(sectionPayload.title))
+					.on("click", () => {
+						const target = heading[0];
+						if (!target || !target.isConnected) return;
+						target.focus({ preventScroll: true });
+						target.scrollIntoView({ block: "start", behavior: "instant" });
+					})
+					.appendTo(index);
+			}
 			const items = sectionPayload.items || sectionPayload.facts || [];
 			// Analytics sections may carry hero/groups even with no flat items
 			const hasAnalytics = sectionPayload.kind === "analytics" && (sectionPayload.hero || sectionPayload.groups);
