@@ -7,19 +7,22 @@ USB hard disk or SSD.
 The computer needs 64-bit Windows 10 version 22H2 or Windows 11 version 23H2 or
 newer, on an Intel or AMD processor with virtualization turned on, at least
 8 GB RAM, 30 GB free on C:, an administrator account and internet during
-installation. Setup checks all of
-this first and explains anything missing. Nothing else is needed: no command
-window, keys, signing laptops or second person.
+installation. Setup checks hardware and required software and explains
+anything missing. Set the Windows time zone to Kabul (UTC+04:30) in
+Settings > Time & language > Date & time before the first backup. No
+command window, separate dependency installation or signing laptops are needed.
 
 Use practice records only until the last setup step is finished. Until then
 the ERP refuses real business use.
 
 ## 1. Install
 
+Obtain the Setup EXE from the institute's trusted GitHub build and confirm
+the EXE's SHA-256 against its trusted build record before opening it.
 Double-click **TOEFL-House-ERP-Setup-TEST.exe**.
-- If Windows shows "Windows protected your PC", click **More info → Run anyway**.
-  This internal build has no paid publisher certificate. Setup checks the
-  integrity of every file itself before it installs anything.
+- If Windows shows "Windows protected your PC", use **More info → Run anyway**
+  only after confirming the file's origin and integrity. This internal build
+  has no publisher certificate. Setup separately checks its embedded payload.
 - Approve the Windows prompts and accept the Docker licence. Skip any Docker sign-in.
 - If Windows asks to restart, restart and sign in. Setup continues by itself.
 
@@ -54,11 +57,17 @@ them up later with **Private HTTPS**.
 
 - Double-click **TOEFL House ERP → Open / Start**. Each person signs in with
   their own account. **How to Use** opens the daily guide.
-- Backups run automatically every night. Leave the computer on or asleep, with
-  the backup disk connected. Each morning click **Verify Backup**.
+- Backups are scheduled for 02:30 Kabul time. Leave the Windows user signed
+  in, with the computer on or able to wake, Docker available and the backup
+  disk connected. Each morning click **Verify Backup**. If verification fails,
+  correct the reported problem and run **Back Up Now**.
 - **Stop** shuts the ERP down safely. Your data stays.
 - If something goes wrong, click **Check This PC → Copy Safe Support Status**
   and send that text to support.
 
-**Never** run Setup again over a working installation, and never delete the
-ERP's data. Keep the recovery kit and passwords off email and chat.
+If installation was interrupted before creating any local ERP data, opening
+the same Setup again can resume the guarded installation. If there is existing
+or partial site data, it opens the existing launcher or refuses safely.
+Never reinstall over a working installation or delete ERP data. Use the
+authenticated update procedure for an existing installation. Keep the
+recovery kit and passwords off email and chat.
