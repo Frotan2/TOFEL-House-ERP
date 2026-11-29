@@ -345,7 +345,18 @@ class CustomerInstallerContract(unittest.TestCase):
         self.assertIn("$destinationDisk.Number -eq $kitDisk.Number", GUI)
         save = GUI.split("function Save-RecoveryKit", 1)[1].split("function Complete-RecoveryStep", 1)[0]
         self.assertLess(save.index("$kitDisk.Number -eq $sourceDisk.Number"),
-                        save.index("[System.IO.File]::WriteAllBytes"))
+                        save.index("[System.IO.FileMode]::CreateNew"))
+
+    def test_first_run_preserves_recovery_kits_and_reverifies_backup(self):
+        self.assertIn("[System.IO.FileMode]::CreateNew", GUI)
+        self.assertIn("Keep the earlier recovery kit", GUI)
+        self.assertIn("$drive.AvailableFreeSpace -le 1GB", GUI)
+        wizard = GUI.split("function Start-FirstRunWizard", 1)[1].split("$ownerActivation.Add_Click", 1)[0]
+        self.assertIn("Invoke-WizardTask '-Action VerifyBackup'", wizard)
+        self.assertIn("$verifiedBackup = $verification.Code -eq 0", wizard)
+        self.assertNotIn("LastWriteTimeUtc", wizard)
+        self.assertLess(wizard.index("'-Action VerifyBackup'"),
+                        wizard.index("Start-OwnerActivation"))
 
     def test_first_run_wizard_uses_the_erp_commands_through_the_private_pipe(self):
         # Owner directive 2026-11-29: one graphical first-run sequence.
