@@ -12,13 +12,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ReleaseHoldContract(unittest.TestCase):
-    def test_readme_prominently_states_the_active_hold(self):
+    def test_readme_distinguishes_fresh_activation_from_existing_hold(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("NOT APPROVED FOR PRODUCTION", text)
-        self.assertIn("Production authorization: REJECT / NO-GO", text)
-        self.assertIn("TEST PACKAGE — NO REAL DATA", text)
-        self.assertIn("Preserve the existing Frappe site", text)
-        self.assertIn("activate production on that computer", text)
+        self.assertIn("TEST PACKAGE", text)
+        self.assertIn("authorized local activation", text)
+        self.assertIn("verified encrypted backup", text)
+        self.assertIn("preserve the existing Frappe site", text)
+        self.assertIn("separate preservation/restore hold", text)
+        self.assertIn("do not activate or change", text)
+        self.assertIn("Do not reinstall or reset", text)
 
     def test_handover_does_not_authorize_policy_mutation_during_hold(self):
         text = (ROOT / "docs/engineering/HANDOVER-2026-10-20.md").read_text(
