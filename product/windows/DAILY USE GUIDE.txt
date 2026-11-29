@@ -2,11 +2,12 @@ TOEFL HOUSE ERP - HOW TO USE
 ============================
 For the course owner and staff. No developer or programming work is required.
 
-IMPORTANT: RELEASE STATUS = NO-GO
-This software has passed many automated tests, but it has NOT passed all
-real-computer, staff and backup/recovery acceptance checks. Until the provider
-has explicitly approved live operation, use invented PRACTICE records only.
-Do not enter real student details, salaries or money into a test installation.
+IMPORTANT: FIRST USE
+Before successful Owner activation, the local installation is NO-GO for
+real student details, salaries or money. Use invented PRACTICE records only.
+On a fresh institute computer, complete the graphical setup, save the
+recovery kit, make and verify the first encrypted backup, then activate
+with the Course Owner account. Do not proceed if a step fails.
 
 1. OPEN THE PROGRAM
 -------------------
@@ -75,23 +76,22 @@ what the screen said. Avoid sharing student data, passwords and raw logs.
 
 7. SAFETY AND BACKUPS
 ---------------------
-Course Owner: In Configuration > Backup & Recovery, the Backup On / Off
-control starts Off. Only the Course Owner can choose Turn backup On or
-Turn backup Off. Off prevents new TOEFL House product backups but keeps
-existing backup files. On alone does not begin backup: the encrypted
-backup policy, second local disk and separate recovery approval must
-also be verified. This does not authorize live student data or payments.
+Course Owner: The first-run wizard configures encrypted backups on a separate
+physical disk. Keep that disk connected and the Windows user signed in when
+the daily 02:30 backup is due. Each morning choose Verify Backup; if it fails,
+correct the reported problem rather than assuming the backup succeeded.
+Only the Course Owner can turn backup On or Off. Off keeps existing backups
+but prevents new packaged backup runs. On alone is not proof of a backup.
 
+Keep the recovery kit and its passphrase safely away from the ERP computer.
 Do not delete the product/data folder, Docker volumes or existing backups.
-Do not try Restore or move the installation to a second computer as a
-substitute for backed-up recovery. Real Windows installation, staff access,
-backup-drive encryption/restore, and release permission remain on HOLD
-until independently verified. Do not publish the server to the internet.
+Restore is a separate, support-guided recovery operation; never restore over
+live data as a test. Do not publish the server to the internet.
 
 YOUR JOB IS TO RUN THE COURSE, NOT TO WRITE CODE.
 For software faults, the provider/developer is responsible for corrections.
 
-RELEASE DECISION: NO-GO FOR LIVE STUDENTS OR REAL PAYMENTS.
+READINESS: REAL RECORDS ONLY AFTER SUCCESSFUL OWNER ACTIVATION.
 
 8. SAFE SUPPORT STATUS
 ----------------------

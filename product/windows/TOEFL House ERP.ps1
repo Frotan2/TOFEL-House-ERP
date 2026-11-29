@@ -737,7 +737,14 @@ function Save-RecoveryKit([byte[]]$kit) {
                 Show-WizardMessage "Choose a USB flash drive on a different physical disk from the ERP. A second partition or a network folder is not a safe recovery location." "Choose the USB flash drive" $true
                 continue
             }
-            [System.IO.File]::WriteAllBytes($save.FileName, $kit)
+            # Never replace an earlier recovery kit, even if the dialog
+            # permits the filename. It may be the only key to older backups.
+            if (Test-Path -LiteralPath $save.FileName) {
+                Show-WizardMessage "A file with this name already exists. Keep the earlier recovery kit and choose a new filename." "Choose a new filename" $true
+                continue
+            }
+            $stream = [System.IO.File]::Open($save.FileName, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+            try { $stream.Write($kit, 0, $kit.Length); $stream.Flush($true) } finally { $stream.Dispose() }
             $written = [System.IO.File]::ReadAllBytes($save.FileName)
             if ([Convert]::ToBase64String($written) -cne [Convert]::ToBase64String($kit)) { throw "The saved copy does not match." }
             return $drive.ToUpperInvariant()
@@ -839,7 +846,9 @@ function Get-BackupDriveChoices {
     foreach ($drive in [System.IO.DriveInfo]::GetDrives()) {
         try {
             if (-not $drive.IsReady) { continue }
-            if ($drive.DriveType -ne [System.IO.DriveType]::Fixed -and $drive.DriveType -ne [System.IO.DriveType]::Removable) { continue }
+            # Match the backup worker: fixed local disks only, including
+            # USB hard disks/SSDs reported by Windows as fixed.
+            if ($drive.DriveType -ne [System.IO.DriveType]::Fixed -or $drive.AvailableFreeSpace -le 1GB) { continue }
             $letter = $drive.Name.TrimEnd('\').ToUpperInvariant()
             if ($letter -ieq $systemDrive -or $letter -notmatch '^[A-Z]:$') { continue }
             $candidateDisk = Get-WizardPhysicalDisk $letter
@@ -951,8 +960,14 @@ function Start-FirstRunWizard {
             if (-not (Complete-RecoveryStep ([bool]$current.recovery_configured))) { $status.Text = $paused; return }
         }
         $receipt = Join-Path $productRoot 'data\activation\backup-receipt.json'
-        if (-not (Test-Path -LiteralPath $receipt -PathType Leaf) -or
-            (Get-Item -LiteralPath $receipt).LastWriteTimeUtc -lt [DateTime]::UtcNow.AddHours(-20)) {
+        $verifiedBackup = $false
+        if (Test-Path -LiteralPath $receipt -PathType Leaf) {
+            # A file timestamp does not establish backup freshness, integrity,
+            # current policy, or the presence of the external backup disk.
+            $verification = Invoke-WizardTask '-Action VerifyBackup' "" "Checking the existing encrypted backup..." $true
+            $verifiedBackup = $verification.Code -eq 0
+        }
+        if (-not $verifiedBackup) {
             if (-not (Complete-BackupStep)) { $status.Text = $paused; return }
         }
         Set-Busy $false
