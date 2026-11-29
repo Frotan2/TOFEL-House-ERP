@@ -227,14 +227,15 @@ frappe.provide("toefl_house.role_desks");
 		$("<nav class='th-desk-strip' aria-label='Your desks'></nav>").appendTo(header);
 	}
 
-	function renderDeskStrip(wrapper, desks) {
+	function renderDeskStrip(wrapper, desks, activeSlug) {
 		const strip = wrapper.find(".th-desk-strip").empty();
 		if (!desks || !desks.length) return;
 		$("<span class='th-desk-strip-label'></span>").text(text("Your desks:")).appendTo(strip);
 		desks.forEach((desk) => {
 			$("<button type='button' class='btn btn-secondary btn-xs th-desk-link'></button>")
-				.text(text(desk.title))
+				.text(text(desk.title.replace(/^TOEFL House /, "")))
 				.attr("aria-label", text("Open " + desk.title))
+				.attr("aria-current", desk.slug === activeSlug ? "page" : "false")
 				.on("click", () => frappe.set_route(desk.slug))
 				.appendTo(strip);
 		});
@@ -2725,7 +2726,7 @@ frappe.provide("toefl_house.role_desks");
 			frappe.call({
 				method: DESK_REGISTRY,
 				callback(response) {
-					renderDeskStrip($(page.body), (response.message || {}).desks);
+					renderDeskStrip($(page.body), (response.message || {}).desks, slug);
 				},
 			});
 			mountSearch(page, surface);
