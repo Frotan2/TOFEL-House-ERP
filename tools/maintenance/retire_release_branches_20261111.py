@@ -14,20 +14,19 @@ import urllib.parse
 import urllib.request
 
 REPO = "Frotan2/TOFEL-House-ERP"
-SELF_BRANCH = "maintenance/verify-branch-delete-consistency-20261111"
-ARCHIVE = "archive/toefl-house-merged-20261111"
+SELF_BRANCH = "maintenance/final-repository-cleanup"
+ARCHIVE = "archive/toefl-house-merged-20261129"
 # PR number, exact merged PR head ref, exact commit; never infer from prefix.
 CANDIDATES = (
-    (155, "fix/windows-offline-docker-inspect-defaults", "0553dc80bfb5f4cf3afe6c898ff65dbf460d9650"),
-    (156, "fix/reception-receipt-action-scope", "ceac8b18b0385a2d91558dfb3295c85a4aecf585"),
-    (157, "fix/admission-browser-version", "1398591c55b8193bc320d9b983bf1429aa133baf"),
-    (158, "fix/installment-browser-integer", "ff5a34329fef18c996bbe480e0ccc72fafd94886"),
-    (159, "fix/company-scoped-tuition-plan", "d68f0ba66b98e61f96c0fb4709ac0d7258d8b8c7"),
-    (160, "fix/staff-course-assessment", "4e4dc08f2d62d80563a9ddd0ac333f6760d40ee5"),
-    (161, "fix/reception-linked-applicant-branch", "7ca9b64eb8cef378d972d6fca509526374742059"),
-    (162, "maintenance/release-evidence-20261111", "7bafe6f1564da83164b77174bfad84cd37a9f22a"),
-    (163, "maintenance/retire-merged-release-branches-20261111", "d10a642c8b902a6e16b8fb304acc672cc656d64b"),
-    (164, "maintenance/fix-archive-read-after-write-20261111", "3ba586904daac014c3e193c448bd235a65701d77"),
+    (179, "fix/owner-approved-existing-site-servicing-20261122", "7ab5270ad08c6b57258c3c2c80d62ccf0f50f9ff"),
+    (181, "arena/0f2ff57b-tofel-house-erp", "8991e225f6a732cb59c7812a3e62762bc85403c7"),
+    (182, "arena/77b4c6e7-tofel-house-erp", "f41ff87f8830116d21eddf283dfccf616eac3e18"),
+    (183, "arena/b0cab642-tofel-house-erp", "499315ee5b5ce24df849a87d223aaa7cd8cda33f"),
+    (184, "arena/e415d867-tofel-house-erp", "5a5ddd4ca81c909ea3d83edf07b3b571d11fabd3"),
+    (185, "arena/6ede2864-tofel-house-erp", "934a558ddf534f10bf48d54221f6bcf04b295036"),
+    (186, "chatgpt/final-deployment-polish", "b77850ee23d1f2a186b830935d1aab1b4458de21"),
+    (187, "chatgpt/final-readiness-consistency", "2d012e7443e3119aa61014f51aa4fcc83f926c3f"),
+    (188, "chatgpt/final-installer-resume", "032f8270b032f54f8d9427bc51a78f0ec697b9f4"),
 )
 
 

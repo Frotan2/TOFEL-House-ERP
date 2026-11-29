@@ -1,138 +1,68 @@
-# Customer delivery — one offline Windows Setup EXE
+# Internal Windows delivery
 
-**Current release decision:** **REJECT / NO-GO — TEST PACKAGE, NO REAL DATA.**
-This is the target delivery contract and engineering integration path, not a
-claim that a completed, signed, independently accepted customer installer
-exists. Do not install over the preserved Owner installation.
+The TOEFL House uses one Windows Setup EXE for a fresh institute computer.
+This is an internal deployment, not a commercial distribution or licensing
+product. Use [the installation guide](INSTALL-NEW-INSTITUTE-PC.md) for the
+four graphical steps and supported Windows requirements.
 
-## Accepted customer experience
+## What the installer does
 
-The authorized provider supplies **one publisher-signed offline Windows Setup
-EXE** for a supported 64-bit Windows 10/11 computer. The Owner double-clicks
-the installer, follows graphical Windows administrator/license/restart prompts
-when necessary, and completes institute setup in **English**, left to right.
+- Verifies its embedded payload and publishes it atomically.
+- Manages WSL and Docker Desktop, including automatic downloads of pinned,
+  publisher-verified vendor installers if required. Internet may be needed.
+- Imports verified Linux application, MariaDB and Redis images.
+- Initializes the native ERP stack and creates the desktop shortcut.
+- Continues after a prerequisite restart; an identical interrupted installer
+  may resume before any local ERP data exists. Existing or partial site
+  state is protected by the launcher and worker checks.
+- Opens the graphical institute/Owner, recovery kit, backup disk and
+  authenticated single-Owner activation flow.
 
-The customer must not:
-- Download Docker Desktop, WSL, Linux images or application dependencies;
-- Open a terminal or run PowerShell, Git, Python or database commands;
-- Extract a repository ZIP, nested ZIPs or source files, or compile anything;
-- Supply JSON policy values, invent staff email addresses, or initialize a
-  practice database that later becomes the institute's real database.
+The Owner does not need PowerShell, CMD, Git, Python, manual Docker commands
+or JSON editing. Windows consent, virtualization where disabled, Docker
+licence acceptance, recovery-key custody and a separate physical backup
+disk remain real prerequisites. A single-computer deployment is supported.
 
-The signed installer bundles a prebuilt TOEFL House Linux/amd64 image,
-digest-pinned MariaDB and Redis images, compatible provider-verified Windows
-prerequisite installers, the graphical launcher, operating instructions,
-a release manifest and exact-source gate evidence. Its internal ZIP64 payload
-is extracted automatically; **there is no customer-managed nested archive**.
+## Package identity and release evidence
 
-A Windows feature source or firmware virtualization configuration that
-cannot be satisfied offline must trigger a clear refusal and provider remedy,
-not send the customer to a website. The user must accept any applicable
-third-party license themselves; the provider verifies Docker Desktop
-distribution and commercial licensing before release.
+Use the exact-source artifact from the
+[Product image workflow](https://github.com/Frotan2/TOFEL-House-ERP/actions/workflows/product-image.yml).
+The CI artifact ZIP contains the single Setup EXE and checksum. Verify the
+EXE's SHA-256 against the trusted build record, and review the attestation.
+The internal build is unsigned and named TEST; embedded checksums alone
+are not proof of publisher authenticity. Do not disable Windows security
+or accept a file of unknown origin.
 
-## First installation and safe re-opening
+The five release workflows must succeed on the exact source revision.
+Keep historical evidence where applicable; repeat only checks affected by
+changes or actual failures. The new graphical flow still needs a real
+Windows installation. No real business data is permitted before successful
+local Owner activation. An artifact or green CI alone is not authorization.
 
-1. Check the publisher's Authenticode signature, release identity, installer
-   digest and the full Git revision through the trusted provider.
-2. In an **approved disposable Windows acceptance environment**, double-click the EXE. It
-   verifies its embedded payload before extraction and publishes the
-   extracted kit only after validation. The Windows setup step verifies
-   bundled prerequisite SHA-256 hashes and trusted Microsoft/Docker
-   publisher signatures.
-3. If Windows requests an authorized restart, perform it normally and reopen
-   the same Setup EXE. A repeated launch must **never** create a replacement
-   site, user or database. On a verified existing installation it opens the
-   normal GUI without attempting fresh installation.
-4. On a genuinely empty site, initialize native application services, then
-   authenticate locally (normally `http://127.0.0.1:8000/`). Protect the
-   initial Administrator credentials and configure the existing Course Owner
-   account without duplicating it.
-5. Complete the Owner's approved catalog, calendar, rooms, tuition and
-   role-specific staff setup with guarded forms. **No historical or synthetic
-   business data is shipped**: students, enrollments, attendance, assessment,
-   payroll, invoices, payment entries and demo records all start at zero.
-6. On later days, use the normal graphical **Open / Start**, **Stop** and
-   authorized support workflows. Ordinary customer actions must never
-   require developer tooling.
+## Provider engineering
 
-The current repository also has an image-inclusive **folder/VBS engineering
-fallback**. It can be used under provider supervision with an isolated test
-site on the existing Windows PC, preserving the Owner installation. This does
-not substitute for the clean offline first-install gate below. It is **not** the accepted final customer delivery,
-and an old GitHub Actions ZIP is not proof of an approved EXE.
+The existing builder is `tools/release/Build Customer Installer.ps1`.
+Internal delivery uses its InternalDelivery mode, qualified exact-source
+image kit and pinned runtime bundle. The provider-side builder also
+supports a separately controlled signed delivery path; this is not a
+mandatory paid certificate for internal fresh installation.
+See [single-file delivery engineering contract](engineering/SINGLE-FILE-CUSTOMER-DELIVERY.md)
+for the historical external-distribution design and technical boundaries.
 
-## Provider-only building and verification
+The installer ships no students, enrollment, attendance, invoices,
+payments, salaries, results or demonstration records. Synthetic fixtures
+are isolated. Native Frappe/ERPNext/Education/HRMS remain authoritative.
 
-The provider first qualifies the exact source revision through the required
-Owned, Native, Foundation, Product-image and Windows package gates.
-The source image and native runtime images are exported from the pinned
-Linux/amd64 identities. The Windows packaging workstation then uses:
+## Existing installations and recovery
 
-`tools/release/Build Customer Installer.ps1`
+Never install over existing ERP data, delete Docker volumes, reset database
+credentials or restore over a live database as a test. Use the protected
+[update workflow](CUSTOMER-UPDATES.md) and trusted support instead. Signed
+updates and emergency recovery retain their own authentication, approval,
+backup and rollback checks; initial single-Owner activation does not waive
+them. The update channel is disabled until an authorized release is provided.
 
-It takes a verified image-inclusive kit, the vetted WSL MSI and Docker
-Desktop EXE, a distinct output path, and optionally an exact-source
-`RuntimeBundle`. It independently checks the package image, prerequisite
-publishers, runtime manifest, hashes, native image identities and forbidden
-customer data/links; the resulting offline Compose override has
-`pull_policy: never`.
-
-For an actual publisher-signed artifact the provider additionally supplies
-`SigningCertificateThumbprint` and a Windows-compatible HTTP
-`TimestampServer`. The signer must hold a valid code-signing private key.
-The final EXE's signature, signer identity and timestamp must all verify
-**before** the artifact is published. An output created without these
-parameters is conspicuously an **UNSIGNED TEST INSTALLER ONLY**; it cannot
-satisfy the customer contract. The currently supported provider builder
-accepts only **REJECT**-classified test manifests; production packaging
-requires a separately reviewed, authorized release process.
-
-The signing path is not yet independently Windows-qualified. A conventional
-PE Authenticode certificate-table offset is bounded; the provider must
-make the image bundle small enough to be signed and verified, rather than
-pretending that an oversized executable can be safely issued. A GitHub
-Release file-size limit is **not** waived by assembling an EXE. If a single
-signed file cannot fit the distribution/signing limits, customer handover
-remains blocked until a reviewed delivery architecture resolves this
-without extra customer downloads or manual archive extraction.
-
-## Preserve previous installations and recovery material
-
-Before any customer lifecycle operation, preserve the installed site,
-`product/data`, local credentials, named MariaDB volume, key custody and
-encrypted backup sets. The launcher and worker must **refuse** replacement
-database creation when existing site or credential/volume markers are
-missing or inconsistent. No one may use reinstall, Docker reset, volume
-deletion, update replay or live-site overwrite to bypass a failed check.
-
-Only **Check This PC** and **Copy Safe Support Status** are supported
-read-only diagnosis paths during the existing Owner preservation hold.
-The safe support text must exclude student records, passwords, raw logs,
-invoices, keys and backup content. The update channel remains disabled
-pending independent authorization and two-person recovery acceptance.
-See [Customer updates](CUSTOMER-UPDATES.md) and
-[Windows validation](../product/windows/VALIDATION.md).
-
-## Independent release acceptance — mandatory evidence
-
-| Gate | Required evidence | Present acceptance |
-| --- | --- | --- |
-| Exact source and supply chain | Same full SHA, five successful CI gates, verified provenance and pinned dependencies | Recheck latest `work` head |
-| Final customer artifact | One publisher-signed EXE; trusted timestamp, validated SHA-256, safe single-file extraction and size | **NOT QUALIFIED** |
-| Clean offline Windows | Fresh Windows installation without network/tool downloads, accurate UAC/license/reboot, local login, Stop/Start/repair and persistent state | **NOT QUALIFIED** |
-| Staff and native workflows | Six segregated roles; admissions, placement, scheduling, fees, cashier, books, refunds, grading and payroll with negative permission/replay tests | **NOT QUALIFIED ON FINAL INSTALLED IMAGE** |
-| Recovery and updates | External encrypted drive, distinct recovery approvers, isolated restore with matching records and guarded update/rollback | **HOLD / NOT QUALIFIED** |
-| Final approval | Independent security review, protected release branch, explicit written Owner production authorization | **REJECT** |
-
-Use synthetic data **only** in isolated acceptance, never on the Owner's
-preserved system. Record image and Windows versions, source SHA, installed
-config, privacy-safe test evidence, crash/restart recovery, package signature,
-role isolation and native ledger reconciliation. No individual green test,
-downloadable ZIP, successful local browser login or reported EXE build can
-override the final NO-GO decision.
-
-For authoritative documentation precedence, see
-[Documentation and release authority](DOCUMENTATION.md). For provider
-technical details and retained earlier engineering evidence, see
-[Single-file delivery](engineering/SINGLE-FILE-CUSTOMER-DELIVERY.md).
+Use **Check This PC** and **Copy Safe Support Status** for safe diagnosis.
+Never share private keys, raw logs, database dumps or actual student or
+financial records. Full graphical disaster recovery and uninstall have
+not been independently qualified.
