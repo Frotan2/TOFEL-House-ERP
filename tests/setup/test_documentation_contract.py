@@ -56,24 +56,28 @@ class CustomerDocumentationContractTests(unittest.TestCase):
     def test_readme_is_not_a_dated_release_diary(self):
         text = source("README.md")
         self.assertIn("docs/DOCUMENTATION.md", text)
-        self.assertIn("REJECT / NO-GO", text)
-        self.assertIn("single", source("docs/DOCUMENTATION.md").lower())
+        self.assertIn("TEST PACKAGE", text)
+        self.assertIn("authorized local activation", text)
         self.assertNotIn("Historical engineering package only:", text)
         self.assertNotIn("Extract the complete package, open", text)
-        self.assertIn("one verified, offline", text)
+        self.assertIn("single-file Windows Setup EXE", text)
 
-    def test_single_offline_installer_is_customer_target(self):
+    def test_single_installer_and_actual_prerequisites_are_documented(self):
         for path in ("README.md", "docs/DOCUMENTATION.md",
                      "docs/CUSTOMER-DELIVERY.md",
                      "product/windows/OWNER HANDBOOK.txt"):
             with self.subTest(path=path):
-                self.assertRegex(source(path), r"(?is)offline.{0,160}(EXE|Setup)")
+                text = source(path)
+                self.assertRegex(text, r"(?is)(Windows Setup EXE|Setup EXE)")
+                self.assertRegex(text, r"(?i)activat")
         delivery = source("docs/CUSTOMER-DELIVERY.md")
-        self.assertRegex(delivery, r"folder/VBS engineering\s+fallback")
-        self.assertIn("**not** the accepted final customer delivery", delivery)
+        self.assertIn("Internet may be needed", delivery)
+        self.assertIn("No real business data is permitted before successful", delivery)
+        self.assertIn("initial single-Owner activation does not waive", delivery)
         handbook = source("product/windows/OWNER HANDBOOK.txt")
-        self.assertIn("ENGINEERING", handbook)
-        self.assertIn("NOT yet passed", handbook)
+        self.assertIn("NO-GO for real", handbook)
+        self.assertIn("new graphical setup still requires its real", handbook)
+        self.assertIn("The release channel is currently disabled", handbook)
 
     def test_updated_customer_documents_have_no_broken_local_links(self):
         for path in ("README.md", "docs/DOCUMENTATION.md",
