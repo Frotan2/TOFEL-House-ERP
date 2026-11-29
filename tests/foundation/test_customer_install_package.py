@@ -171,12 +171,14 @@ class CustomerInstallerContract(unittest.TestCase):
         self.assertIn('"product/windows/OWNER ACCEPTANCE GUIDE.txt"', PACKAGER)
         self.assertIn('$guideButton.Add_Click', GUI)
         self.assertIn('$guideFile = Join-Path $PSScriptRoot "OWNER ACCEPTANCE GUIDE.txt"', GUI)
-        for phrase in ("ENGINEERING CANDIDATE ONLY", "ALREADY PROVEN - DO NOT REPEAT",
+        for phrase in ("INTERNAL USE - LIVE RECORDS ONLY AFTER SUCCESSFUL OWNER ACTIVATION",
+                       "ALREADY PROVEN - DO NOT REPEAT",
                        "PRESERVATION", "DO NOT", "NO-GO", "real student",
                        "Check This PC", "synthetic records", "Install Update",
                        "DO NOT restore over the existing site", "two-person recovery approval",
                        "Activate for Daily Use", "records who activated",
-                       "RELEASE DECISION: NO-GO"):
+                       "No second signer is required",
+                       "The new graphical first-run flow still needs a real Windows installation"):
             self.assertIn(phrase.lower(), OWNER_GUIDE.lower(), phrase)
         self.assertNotIn("MARIADB_ROOT_PASSWORD=", OWNER_GUIDE)
         self.assertIn('"Check"', WORKER)
@@ -328,6 +330,22 @@ class CustomerInstallerContract(unittest.TestCase):
         self.assertIn("Real business use requires owner configuration and release approval", GUI)
         self.assertNotIn("activate.py activate", GUI + WORKER)
         self.assertNotIn("docker compose down -v", INSTALL + REPAIR + START + STOP)
+
+    def test_first_run_filters_unverified_and_same_physical_disk_choices(self):
+        # Recovery and backup destinations must not be selected merely by
+        # their drive letters. The backup worker independently rechecks them.
+        self.assertIn("function Get-WizardPhysicalDisk", GUI)
+        self.assertIn("Get-Partition -DriveLetter", GUI)
+        self.assertIn("Get-Disk -Number", GUI)
+        self.assertIn("$kitDisk.Number -eq $sourceDisk.Number", GUI)
+        self.assertIn("[string]$kitDisk.BusType -ne 'USB'", GUI)
+        self.assertIn("$candidateDisk.Number -eq $sourceDisk.Number", GUI)
+        self.assertIn("$candidateDisk.Number -eq $kitDisk.Number", GUI)
+        self.assertIn("$destinationDisk.Number -eq $sourceDisk.Number", GUI)
+        self.assertIn("$destinationDisk.Number -eq $kitDisk.Number", GUI)
+        save = GUI.split("function Save-RecoveryKit", 1)[1].split("function Complete-RecoveryStep", 1)[0]
+        self.assertLess(save.index("$kitDisk.Number -eq $sourceDisk.Number"),
+                        save.index("[System.IO.File]::WriteAllBytes"))
 
     def test_first_run_wizard_uses_the_erp_commands_through_the_private_pipe(self):
         # Owner directive 2026-11-29: one graphical first-run sequence.
