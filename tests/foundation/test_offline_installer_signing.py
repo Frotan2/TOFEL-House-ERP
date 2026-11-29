@@ -52,8 +52,18 @@ class OfflineInstallerSigningTests(unittest.TestCase):
         self.assertIn("bool existing = Directory.Exists(target);", SETUP)
         existing = SETUP.split("if (existing) {", 1)[1].split(
             "Directory.CreateDirectory(parent);", 1)[0]
-        self.assertIn("Launch(target, false);", existing)
+        # A same-payload retry can request automatic installation only before
+        # any local data exists. The real Windows filesystem test exercises
+        # the guard with absent, empty, and occupied data directories.
+        self.assertIn("Launch(target, sameFactory && !serviceRequested && CanResumeUnclaimedSetup(target));", existing)
         self.assertNotIn("Launch(target, true);", existing)
+        guard = SETUP.split("public static bool CanResumeUnclaimedSetup(", 1)[1].split(
+            "public static bool HasServicingPayload(", 1)[0]
+        self.assertIn("Directory.GetFileSystemEntries(data).Length == 0", guard)
+        self.assertIn("FileAttributes.ReparsePoint", guard)
+        self.assertIn("catch (Exception) { return false; }", guard)
+        self.assertLess(existing.index("FileAttributes.ReparsePoint"),
+                        existing.index("CanResumeUnclaimedSetup(target)"))
         servicing = SETUP.split("if (existing) {", 2)[2].split(
             'File.WriteAllText(Path.Combine(extracted, ".payload-sha256")', 1)[0]
         self.assertIn("if (!HasServicingPayload(extracted))", servicing)

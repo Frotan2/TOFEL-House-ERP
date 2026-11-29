@@ -67,7 +67,8 @@ READINESS
 ---------
 The new installer and graphical workflow are engineering-verified by CI;
 the real Windows installation and the four graphical steps must succeed
-before daily use. NO-GO applies before successful authorized activation.
+before daily use.
+RELEASE DECISION: NO-GO until successful authorized activation on this PC.
 A green build, a successful sign-in or this guide is not activation.
 Do not interpret a historical release-hold label as proof of readiness or
 use it to bypass any actual operational gate.
