@@ -127,7 +127,12 @@ verification does not substitute for native integration, installed Windows
 or release acceptance.
 
 ```bash
-python3 -m unittest discover -s tests -t .
+# The same hash-pinned test dependencies as the Owned suite (the HTML
+# sanitizer and signature tests need them; they never skip silently).
+python3 -m venv .foundation/security-test-venv
+.foundation/security-test-venv/bin/python -m pip install \
+  --only-binary=:all: --require-hashes -r tests/security/requirements-ci.txt
+.foundation/security-test-venv/bin/python -m unittest discover -s tests -t .
 ruff check .
 for f in tests/foundation/*.cjs; do node "$f"; done
 ```

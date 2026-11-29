@@ -255,7 +255,8 @@ function Set-Busy([bool]$busy) {
     $receiptPresent = Test-Path -LiteralPath (Join-Path $productRoot 'data\activation\backup-receipt.json') -PathType Leaf
     $backupButton.Enabled = (-not $busy) -and $siteConfigured
     $verifyBackupButton.Enabled = (-not $busy) -and $siteConfigured -and $receiptPresent
-    $ownerActivation.Enabled = (-not $customerDelivery) -and $verifyBackupButton.Enabled
+    # The first-run wizard behind this button resumes at the first unfinished step.
+    $ownerActivation.Enabled = (-not $customerDelivery) -and (-not $busy) -and $siteConfigured
     $privateHttps.Enabled = (-not $busy) -and $siteConfigured
     $dariGuide.Enabled = -not $busy
     $credentials.Enabled = (-not $busy) -and (Test-Path -LiteralPath $credentialFile -PathType Leaf)
@@ -352,7 +353,7 @@ function Start-InternalSetupForm([string]$FileName) {
     )
 }
 
-function Show-OwnerActivationDialog {
+function Show-OwnerActivationDialog([string]$PrefillUser = "") {
     $dialog = New-Object System.Windows.Forms.Form
     $dialog.Text = "Activate TOEFL House ERP for daily use"
     $dialog.StartPosition = "CenterParent"
@@ -376,6 +377,7 @@ function Show-OwnerActivationDialog {
     $userBox.Location = New-Object System.Drawing.Point(20, 130)
     $userBox.Size = New-Object System.Drawing.Size(480, 24)
     $userBox.MaxLength = 140
+    $userBox.Text = $PrefillUser
     $dialog.Controls.Add($userBox)
     $passwordLabel = New-Object System.Windows.Forms.Label
     $passwordLabel.Text = "Password"
@@ -422,13 +424,13 @@ function Show-OwnerActivationDialog {
     }
 }
 
-function Start-OwnerActivation {
+function Start-OwnerActivation([string]$PrefillUser = "") {
     if ($null -ne $script:process -or $customerDelivery) { return }
     if (-not (Test-DockerClient)) {
         $status.Text = "TOEFL House ERP is not running yet. Select Open / Start first."
         return
     }
-    $request = Show-OwnerActivationDialog
+    $request = Show-OwnerActivationDialog $PrefillUser
     if (-not $request) {
         $status.Text = "Activation cancelled. Nothing was changed."
         return
@@ -466,7 +468,474 @@ function Start-OwnerActivation {
     }
 }
 
-$ownerActivation.Add_Click({ Start-OwnerActivation })
+# ---- First-run wizard (Owner directive 2026-11-29) ----
+# One branded sequence after installation: institute and Owner account,
+# recovery kit, backup disk with an automatic verified first backup, then
+# single-Owner activation. Each step runs the ERP's own native setup wizard,
+# recovery-kit and audited backup code inside the verified ERP service. The
+# Owner sees no commands, JSON, configuration or database passwords.
+$script:wizardBusy = $false
+$script:wizardPending = $false
+$script:wizardOpenBrowser = $false
+$script:wizardKitDrive = ""
+$script:wizardOwner = ""
+$script:wizardPassword = ""
+
+function Test-FirstRunPending {
+    # Only a hint for opening the wizard; the wizard itself asks the ERP.
+    if ($customerDelivery -or -not $internalTools) { return $false }
+    $privateFolder = Join-Path $productRoot 'data\sites\toeflhouse.localhost\private'
+    try {
+        return (@(Get-ChildItem -LiteralPath $privateFolder -Filter 'owner-activation-*.json' -File -ErrorAction Stop).Count -eq 0)
+    } catch {
+        return $true
+    }
+}
+
+function New-WizardWindow([string]$title, [string]$intro, [int]$height) {
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = "TOEFL House ERP - " + $title
+    $dialog.StartPosition = "CenterScreen"
+    $dialog.ClientSize = New-Object System.Drawing.Size(580, $height)
+    $dialog.FormBorderStyle = "FixedDialog"
+    $dialog.MaximizeBox = $false
+    $dialog.MinimizeBox = $false
+    $dialog.ShowInTaskbar = $false
+    $dialog.BackColor = [System.Drawing.Color]::White
+    $dialog.Font = New-Object System.Drawing.Font("Segoe UI", 10)
+    if ($script:brandIconLoaded) { $dialog.Icon = $form.Icon }
+    $titleLabel = New-Object System.Windows.Forms.Label
+    $titleLabel.Text = $title
+    $titleLabel.Font = New-Object System.Drawing.Font("Segoe UI", 15, [System.Drawing.FontStyle]::Bold)
+    $titleLabel.ForeColor = $brandRed
+    $titleLabel.Location = New-Object System.Drawing.Point(20, 16)
+    $titleLabel.Size = New-Object System.Drawing.Size(420, 36)
+    $dialog.Controls.Add($titleLabel)
+    if ($script:brandLogoLoaded) {
+        $logo = New-Object System.Windows.Forms.PictureBox
+        $logo.Image = $logoBox.Image
+        $logo.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
+        $logo.Location = New-Object System.Drawing.Point(450, 10)
+        $logo.Size = New-Object System.Drawing.Size(110, 56)
+        $dialog.Controls.Add($logo)
+    }
+    $introLabel = New-Object System.Windows.Forms.Label
+    $introLabel.Text = $intro
+    $introLabel.Location = New-Object System.Drawing.Point(20, 72)
+    $introLabel.Size = New-Object System.Drawing.Size(540, 66)
+    $dialog.Controls.Add($introLabel)
+    return $dialog
+}
+
+function Add-WizardField($dialog, [string]$label, [int]$top, [bool]$secret, [int]$maximum) {
+    $caption = New-Object System.Windows.Forms.Label
+    $caption.Text = $label
+    $caption.Location = New-Object System.Drawing.Point(20, $top)
+    $caption.Size = New-Object System.Drawing.Size(540, 20)
+    $dialog.Controls.Add($caption)
+    $box = New-Object System.Windows.Forms.TextBox
+    $box.Location = New-Object System.Drawing.Point(20, ($top + 22))
+    $box.Size = New-Object System.Drawing.Size(540, 24)
+    $box.MaxLength = $maximum
+    $box.UseSystemPasswordChar = $secret
+    $dialog.Controls.Add($box)
+    return $box
+}
+
+function Add-WizardProblem($dialog, [string]$message, [int]$top) {
+    $problemLabel = New-Object System.Windows.Forms.Label
+    $problemLabel.Text = $message
+    $problemLabel.ForeColor = $brandRed
+    $problemLabel.Location = New-Object System.Drawing.Point(20, $top)
+    $problemLabel.Size = New-Object System.Drawing.Size(540, 42)
+    $dialog.Controls.Add($problemLabel)
+}
+
+function Add-WizardButtons($dialog, [string]$okText) {
+    $height = $dialog.ClientSize.Height
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = $okText
+    $ok.Location = New-Object System.Drawing.Point(330, ($height - 52))
+    $ok.Size = New-Object System.Drawing.Size(120, 36)
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $dialog.Controls.Add($ok)
+    $later = New-Object System.Windows.Forms.Button
+    $later.Text = "Later"
+    $later.Location = New-Object System.Drawing.Point(460, ($height - 52))
+    $later.Size = New-Object System.Drawing.Size(100, 36)
+    $later.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $dialog.Controls.Add($later)
+    $dialog.AcceptButton = $ok
+    $dialog.CancelButton = $later
+}
+
+function Show-WizardMessage([string]$text, [string]$title, [bool]$warning) {
+    $icon = if ($warning) { [System.Windows.Forms.MessageBoxIcon]::Warning } else { [System.Windows.Forms.MessageBoxIcon]::Information }
+    [System.Windows.Forms.MessageBox]::Show($form, $text, $title,
+        [System.Windows.Forms.MessageBoxButtons]::OK, $icon) | Out-Null
+}
+
+function Invoke-WizardWorker([string]$arguments, [string]$inputText, [bool]$keepLog) {
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $powershellExe
+    $start.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $worker + '" ' + $arguments
+    $start.WorkingDirectory = $productRoot
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $child = [System.Diagnostics.Process]::Start($start)
+    try {
+        $outputTask = $child.StandardOutput.ReadToEndAsync()
+        $errorTask = $child.StandardError.ReadToEndAsync()
+        # Private details travel only through the input pipe, as base64 of
+        # UTF-8 text; they are never written to disk or a command line.
+        if ($inputText) {
+            $child.StandardInput.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($inputText)))
+        }
+        $child.StandardInput.Close()
+        $inputText = $null
+        while (-not $child.HasExited) {
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 150
+        }
+        $child.WaitForExit()
+        $output = [string]$outputTask.Result
+        if ($keepLog) {
+            # Only non-secret operations (the backup) are kept for View Details.
+            try {
+                [System.IO.Directory]::CreateDirectory($logDirectory) | Out-Null
+                $runId = [guid]::NewGuid().ToString("N")
+                $script:stdoutPath = Join-Path $logDirectory "$runId.out.txt"
+                $script:stderrPath = Join-Path $logDirectory "$runId.err.txt"
+                [System.IO.File]::WriteAllText($script:stdoutPath, $output)
+                [System.IO.File]::WriteAllText($script:stderrPath, [string]$errorTask.Result)
+            } catch { }
+        }
+        return @{ Code = $child.ExitCode; Lines = @($output -split "`r?`n") }
+    } finally {
+        $child.Dispose()
+    }
+}
+
+function Invoke-WizardTask([string]$arguments, [string]$inputText, [string]$waitText, [bool]$keepLog) {
+    $wait = New-WizardWindow "Please wait" $waitText 170
+    $wait.ControlBox = $false
+    $wait.Add_FormClosing({ param($sender, $eventArgs) if ($script:wizardBusy) { $eventArgs.Cancel = $true } })
+    $bar = New-Object System.Windows.Forms.ProgressBar
+    $bar.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee
+    $bar.Location = New-Object System.Drawing.Point(20, 140)
+    $bar.Size = New-Object System.Drawing.Size(540, 16)
+    $wait.Controls.Add($bar)
+    $script:wizardBusy = $true
+    $form.Enabled = $false
+    try {
+        $wait.Show($form)
+        [System.Windows.Forms.Application]::DoEvents()
+        return (Invoke-WizardWorker $arguments $inputText $keepLog)
+    } catch {
+        return @{ Code = 1; Lines = @('[TH_PROBLEM] This step could not start. Nothing was activated. Try again.') }
+    } finally {
+        $script:wizardBusy = $false
+        $wait.Close()
+        $wait.Dispose()
+        $form.Enabled = $true
+    }
+}
+
+function Invoke-SetupStep([string]$step, [string]$request, [string]$waitText) {
+    $outcome = Invoke-WizardTask ('-Action Setup -SetupStep ' + $step) $request $waitText $false
+    $request = $null
+    $resultLine = @($outcome.Lines | Where-Object { $_.StartsWith('[TH_RESULT] ') } | Select-Object -Last 1)
+    if ($outcome.Code -eq 0 -and $resultLine.Count) {
+        try { return @{ Ok = $true; Value = ($resultLine[0].Substring(12) | ConvertFrom-Json) } } catch { }
+    }
+    $problemLine = @($outcome.Lines | Where-Object { $_.StartsWith('[TH_PROBLEM] ') } | Select-Object -Last 1)
+    $message = if ($problemLine.Count) { $problemLine[0].Substring(13) } else { 'This step did not finish. Nothing was activated. Try again.' }
+    return @{ Ok = $false; Message = $message }
+}
+
+function Complete-InstituteStep {
+    $message = ""
+    while ($true) {
+        $dialog = New-WizardWindow "Step 1 of 4: Institute and Owner" "Enter the institute's name and create the Owner account. The Owner signs in to TOEFL House ERP with this email and password and can later add staff accounts." 470
+        $instituteBox = Add-WizardField $dialog "Institute name" 140 $false 100
+        $instituteBox.Text = "The TOEFL House"
+        $nameBox = Add-WizardField $dialog "Owner's full name" 192 $false 100
+        $emailBox = Add-WizardField $dialog "Owner's email (used to sign in)" 244 $false 140
+        $passwordBox = Add-WizardField $dialog "Password (at least 10 characters, letters and numbers)" 296 $true 128
+        $repeatBox = Add-WizardField $dialog "Type the password again" 348 $true 128
+        if ($message) { Add-WizardProblem $dialog $message 400 }
+        Add-WizardButtons $dialog "Next"
+        try {
+            if ($dialog.ShowDialog($form) -ne [System.Windows.Forms.DialogResult]::OK) { return $false }
+            $details = @{ institute = $instituteBox.Text.Trim(); full_name = $nameBox.Text.Trim()
+                          email = $emailBox.Text.Trim(); password = $passwordBox.Text }
+            $repeat = $repeatBox.Text
+        } finally {
+            $passwordBox.Text = ""
+            $repeatBox.Text = ""
+            $dialog.Dispose()
+        }
+        if (-not $details.institute -or -not $details.full_name -or -not $details.email) {
+            $message = "Fill in every box."
+            continue
+        }
+        if ($details.password -cne $repeat) {
+            $message = "The two passwords are not the same. Type them again."
+            continue
+        }
+        $repeat = $null
+        $result = Invoke-SetupStep 'Institute' ($details | ConvertTo-Json -Compress) "Setting up the institute and the Owner account. This can take a few minutes..."
+        if ($result.Ok) {
+            $script:wizardOwner = $details.email
+            $script:wizardPassword = $details.password
+            return $true
+        }
+        $message = $result.Message
+    }
+}
+
+function Save-RecoveryKit([byte[]]$kit) {
+    $systemDrive = [System.IO.Path]::GetPathRoot($productRoot).TrimEnd('\')
+    while ($true) {
+        Show-WizardMessage "Insert a USB flash drive now, then save the recovery kit on it. Keep that USB drive in a safe place, away from this computer and the backup disk." "Save the recovery kit" $false
+        $save = New-Object System.Windows.Forms.SaveFileDialog
+        $save.Title = "Save the TOEFL House recovery kit"
+        $save.FileName = "TOEFL-House-Recovery-Kit.gpg"
+        $save.Filter = "TOEFL House recovery kit (*.gpg)|*.gpg"
+        $save.OverwritePrompt = $true
+        try {
+            if ($save.ShowDialog($form) -ne [System.Windows.Forms.DialogResult]::OK) {
+                $answer = [System.Windows.Forms.MessageBox]::Show($form,
+                    "The recovery kit is not saved yet. Without it, backups can never be restored. Try again?",
+                    "Recovery kit not saved", [System.Windows.Forms.MessageBoxButtons]::YesNo,
+                    [System.Windows.Forms.MessageBoxIcon]::Warning)
+                if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return "" }
+                continue
+            }
+            $drive = [System.IO.Path]::GetPathRoot($save.FileName).TrimEnd('\')
+            if ($drive -notmatch '^[A-Za-z]:$' -or $drive -ieq $systemDrive) {
+                Show-WizardMessage "Save the recovery kit on a USB flash drive, not on this computer's own disk or a network folder." "Choose the USB flash drive" $true
+                continue
+            }
+            [System.IO.File]::WriteAllBytes($save.FileName, $kit)
+            $written = [System.IO.File]::ReadAllBytes($save.FileName)
+            if ([Convert]::ToBase64String($written) -cne [Convert]::ToBase64String($kit)) { throw "The saved copy does not match." }
+            return $drive.ToUpperInvariant()
+        } catch {
+            Show-WizardMessage "The recovery kit could not be saved there. Choose another place on the USB flash drive." "Recovery kit not saved" $true
+        } finally {
+            $save.Dispose()
+        }
+    }
+}
+
+function Complete-RecoveryStep([bool]$recoveryConfigured) {
+    $message = ""
+    $publicKey = ""
+    while ($true) {
+        $needSignIn = -not ($script:wizardOwner -and $script:wizardPassword)
+        $height = 300
+        if ($needSignIn) { $height += 104 }
+        $askPassphrase = -not $recoveryConfigured -and -not $publicKey
+        if ($askPassphrase) { $height += 104 }
+        $intro = if (-not $askPassphrase) {
+            "The recovery kit is ready. Sign in as the Owner to switch on the nightly encrypted backup."
+        } else {
+            "Backups are encrypted. Only the recovery kit together with a recovery passphrase can open them. Choose a passphrase of at least 16 characters (for example four or five words), write it on paper and keep it safe."
+        }
+        $dialog = New-WizardWindow "Step 2 of 4: Recovery kit" $intro $height
+        $top = 140
+        $userBox = $null; $passwordBox = $null; $passphraseBox = $null; $repeatBox = $null
+        if ($needSignIn) {
+            $userBox = Add-WizardField $dialog "Owner's email" $top $false 140
+            $userBox.Text = $script:wizardOwner
+            $passwordBox = Add-WizardField $dialog "Owner's password" ($top + 52) $true 256
+            $top += 104
+        }
+        if ($askPassphrase) {
+            $passphraseBox = Add-WizardField $dialog "Recovery passphrase" $top $true 128
+            $repeatBox = Add-WizardField $dialog "Type the recovery passphrase again" ($top + 52) $true 128
+            $top += 104
+        }
+        if ($message) { Add-WizardProblem $dialog $message ($top + 4) }
+        Add-WizardButtons $dialog "Next"
+        try {
+            if ($dialog.ShowDialog($form) -ne [System.Windows.Forms.DialogResult]::OK) { return $false }
+            if ($needSignIn) {
+                $script:wizardOwner = $userBox.Text.Trim()
+                $script:wizardPassword = $passwordBox.Text
+            }
+            $passphrase = if ($passphraseBox) { $passphraseBox.Text } else { "" }
+            $repeat = if ($repeatBox) { $repeatBox.Text } else { "" }
+        } finally {
+            foreach ($box in @($passwordBox, $passphraseBox, $repeatBox)) { if ($box) { $box.Text = "" } }
+            $dialog.Dispose()
+        }
+        if (-not $script:wizardOwner -or -not $script:wizardPassword) {
+            $message = "Enter the Owner's email and password."
+            continue
+        }
+        if ($askPassphrase) {
+            if ($passphrase -cne $repeat) {
+                $message = "The two recovery passphrases are not the same. Type them again."
+                continue
+            }
+            if ($passphrase.Length -lt 16) {
+                $message = "Use a recovery passphrase of at least 16 characters."
+                continue
+            }
+            $request = @{ user = $script:wizardOwner; password = $script:wizardPassword; passphrase = $passphrase } | ConvertTo-Json -Compress
+            $passphrase = $null; $repeat = $null
+            $created = Invoke-SetupStep 'RecoveryKit' $request "Creating and testing the encrypted recovery kit..."
+            $request = $null
+            if (-not $created.Ok) {
+                if ($created.Message -like "*password is not correct*") { $script:wizardPassword = "" }
+                $message = $created.Message
+                continue
+            }
+            if ($created.Value.status -eq "created") {
+                $drive = Save-RecoveryKit ([Convert]::FromBase64String([string]$created.Value.kit_b64))
+                if (-not $drive) { return $false }
+                $script:wizardKitDrive = $drive
+                $publicKey = [string]$created.Value.public_key
+            }
+        }
+        $request = @{ user = $script:wizardOwner; password = $script:wizardPassword; public_key = $publicKey } | ConvertTo-Json -Compress
+        $configured = Invoke-SetupStep 'Backup' $request "Saving the nightly encrypted backup settings..."
+        $request = $null
+        if ($configured.Ok) { return $true }
+        if ($configured.Message -like "*password is not correct*") { $script:wizardPassword = "" }
+        # A saved kit stays valid: the retry keeps the same recovery key.
+        $message = $configured.Message
+    }
+}
+
+function Get-BackupDriveChoices {
+    $systemDrive = [System.IO.Path]::GetPathRoot($productRoot).TrimEnd('\')
+    $choices = @()
+    foreach ($drive in [System.IO.DriveInfo]::GetDrives()) {
+        try {
+            if (-not $drive.IsReady) { continue }
+            if ($drive.DriveType -ne [System.IO.DriveType]::Fixed -and $drive.DriveType -ne [System.IO.DriveType]::Removable) { continue }
+            $letter = $drive.Name.TrimEnd('\').ToUpperInvariant()
+            if ($letter -ieq $systemDrive -or $letter -notmatch '^[A-Z]:$') { continue }
+            $label = if ($drive.VolumeLabel) { $drive.VolumeLabel } else { "Disk" }
+            $free = [math]::Floor($drive.AvailableFreeSpace / 1GB)
+            $choices += ("{0}  {1} ({2} GB free)" -f $letter, $label, $free)
+        } catch { }
+    }
+    return ,$choices
+}
+
+function Complete-BackupStep {
+    $message = ""
+    while ($true) {
+        $dialog = New-WizardWindow "Step 3 of 4: Backup disk" "Connect the backup disk (for example an external USB hard drive) and keep it connected. TOEFL House ERP makes an encrypted backup on it every night at 2:30 and checks it. The first backup starts now." 330
+        $caption = New-Object System.Windows.Forms.Label
+        $caption.Text = "Backup disk"
+        $caption.Location = New-Object System.Drawing.Point(20, 144)
+        $caption.Size = New-Object System.Drawing.Size(540, 20)
+        $dialog.Controls.Add($caption)
+        $list = New-Object System.Windows.Forms.ComboBox
+        $list.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
+        $list.Location = New-Object System.Drawing.Point(20, 166)
+        $list.Size = New-Object System.Drawing.Size(420, 28)
+        $dialog.Controls.Add($list)
+        $refresh = New-Object System.Windows.Forms.Button
+        $refresh.Text = "Refresh"
+        $refresh.Location = New-Object System.Drawing.Point(450, 164)
+        $refresh.Size = New-Object System.Drawing.Size(110, 30)
+        $dialog.Controls.Add($refresh)
+        $fill = {
+            $list.Items.Clear()
+            foreach ($choice in (Get-BackupDriveChoices)) { [void]$list.Items.Add($choice) }
+            if ($list.Items.Count) { $list.SelectedIndex = 0 }
+        }
+        & $fill
+        $refresh.Add_Click($fill)
+        if (-not $message -and -not $list.Items.Count) {
+            $message = "No separate disk is connected. Connect the backup disk, then select Refresh."
+        }
+        if ($message) { Add-WizardProblem $dialog $message 210 }
+        Add-WizardButtons $dialog "Back Up Now"
+        try {
+            if ($dialog.ShowDialog($form) -ne [System.Windows.Forms.DialogResult]::OK) { return $false }
+            $selected = [string]$list.SelectedItem
+        } finally {
+            $dialog.Dispose()
+        }
+        if (-not $selected) {
+            $message = "Connect the backup disk, select Refresh, then choose it."
+            continue
+        }
+        $drive = $selected.Substring(0, 2)
+        if ($script:wizardKitDrive -and $drive -ieq $script:wizardKitDrive) {
+            $message = "Use a different disk from the USB flash drive that holds the recovery kit."
+            continue
+        }
+        $outcome = Invoke-WizardTask ('-Action Backup -BackupDrive ' + $drive) "" "Making the first encrypted backup on $drive and checking it. This can take 5 to 30 minutes. Keep this computer on." $true
+        if ($outcome.Code -eq 0) { return $true }
+        $failure = @($outcome.Lines | Where-Object { $_.StartsWith('Backup/verification failed: ') } | Select-Object -Last 1)
+        $message = if ($failure.Count) {
+            $failure[0].Substring(28) + " Nothing was activated."
+        } else {
+            "The backup did not finish. Nothing was activated. Check the disk and try again."
+        }
+    }
+}
+
+function Start-FirstRunWizard {
+    if ($null -ne $script:process -or $script:wizardBusy -or $customerDelivery -or -not $internalTools) { return }
+    if (-not (Test-DockerClient)) {
+        $status.Text = "TOEFL House ERP is not running yet. Select Open / Start first."
+        return
+    }
+    $paused = "Setup is paused. Your progress is kept. Select Activate for Daily Use to continue."
+    try {
+        $state = Invoke-SetupStep 'Status' '' "Checking TOEFL House ERP..."
+        if (-not $state.Ok) {
+            $status.Text = $state.Message
+            Show-WizardMessage $state.Message "TOEFL House ERP" $true
+            return
+        }
+        $current = $state.Value
+        if ($current.mode -eq "PRODUCTION") {
+            $status.Text = "TOEFL House ERP is activated for daily use."
+            return
+        }
+        if (-not $current.guided) {
+            $status.Text = "This computer was not installed with the TOEFL House ERP Setup program. Contact support."
+            return
+        }
+        if (-not $current.setup_complete) {
+            if (-not (Complete-InstituteStep)) { $status.Text = $paused; return }
+        }
+        if (-not $current.recovery_configured -or -not $current.backup_on) {
+            if (-not (Complete-RecoveryStep ([bool]$current.recovery_configured))) { $status.Text = $paused; return }
+        }
+        $receipt = Join-Path $productRoot 'data\activation\backup-receipt.json'
+        if (-not (Test-Path -LiteralPath $receipt -PathType Leaf) -or
+            (Get-Item -LiteralPath $receipt).LastWriteTimeUtc -lt [DateTime]::UtcNow.AddHours(-20)) {
+            if (-not (Complete-BackupStep)) { $status.Text = $paused; return }
+        }
+        Set-Busy $false
+        Show-WizardMessage "Step 4 of 4: The institute, the Owner account, the recovery kit and a verified encrypted backup are ready. Sign in as the Owner once more to activate TOEFL House ERP for daily use." "Ready to activate" $false
+        Start-OwnerActivation $script:wizardOwner
+    } finally {
+        $script:wizardPassword = ""
+        Set-Busy ($null -ne $script:process)
+        # Open / Start still opens the ERP when the Owner chose Later.
+        if ($script:wizardOpenBrowser -and $null -eq $script:process) {
+            [System.Diagnostics.Process]::Start("http://127.0.0.1:8000/") | Out-Null
+        }
+        $script:wizardOpenBrowser = $false
+    }
+}
+
+$ownerActivation.Add_Click({ Start-FirstRunWizard })
 $privateHttps.Add_Click({ Start-InternalSetupForm 'Private HTTPS Setup.ps1' })
 $dariGuide.Add_Click({
     $guide = Join-Path $PSScriptRoot 'Owner Guide - Dari.md'
@@ -649,6 +1118,14 @@ $logButton.Add_Click({
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 1200
 $timer.Add_Tick({
+    if ($script:wizardPending -and $null -eq $script:process) {
+        # Continue the first-run wizard outside the finished action, with the
+        # timer paused so no status update can interleave with its steps.
+        $script:wizardPending = $false
+        $timer.Stop()
+        try { Start-FirstRunWizard } finally { $timer.Start() }
+        return
+    }
     if ($null -eq $script:process) { return }
     try {
         if (Test-Path -LiteralPath $script:stdoutPath -PathType Leaf) {
@@ -732,6 +1209,12 @@ $timer.Add_Tick({
                 if ($completedAction -eq "UpdateInstall") {
                     [System.Diagnostics.Process]::Start("http://127.0.0.1:8000/") | Out-Null
                 }
+            } elseif ($completedAction -in @("Install", "Start") -and (Test-FirstRunPending)) {
+                # A new installation continues straight into the first-run
+                # wizard; an unfinished one resumes at its next step.
+                $status.Text = "TOEFL House ERP is installed. Finish the setup steps to start working."
+                $script:wizardPending = $true
+                $script:wizardOpenBrowser = $completedAction -eq "Start"
             } else {
                 $status.Text = "TOEFL House ERP is ready. Opening in your browser."
                 if ($completedAction -eq "Install" -and @($tail -match '^\[TH_SHORTCUT\]').Count) {
@@ -760,6 +1243,10 @@ $timer.Add_Tick({
 })
 $form.Add_FormClosing({
     param($sender, $eventArgs)
+    if ($script:wizardBusy) {
+        $eventArgs.Cancel = $true
+        return
+    }
     if ($null -ne $script:process) {
         $script:process.Refresh()
         if (-not $script:process.HasExited) {
@@ -791,6 +1278,17 @@ if ($SmokeTest) {
     if (-not $script:brandIconLoaded -or -not $script:brandLogoLoaded) {
         throw "The TOEFL House logo did not load in the launcher."
     }
+    # The first-run wizard pages and its read-only helpers load without
+    # starting Docker, the ERP or any setup step.
+    foreach ($page in @("Start-FirstRunWizard", "Complete-InstituteStep", "Complete-RecoveryStep",
+                        "Save-RecoveryKit", "Complete-BackupStep", "Invoke-SetupStep")) {
+        if (-not (Get-Command $page -CommandType Function -ErrorAction SilentlyContinue)) {
+            throw "The first-run wizard is incomplete: $page"
+        }
+    }
+    $null = Get-BackupDriveChoices
+    $wizardProbe = New-WizardWindow "Step 1 of 4: Institute and Owner" "Smoke test" 200
+    $wizardProbe.Dispose()
     # Simulate the exact Owner case: check writes a full report while the
     # wrapper still exists, then the GUI must allow safe copying. No real
     # clipboard access, Docker use, site change or credentials in this test.
