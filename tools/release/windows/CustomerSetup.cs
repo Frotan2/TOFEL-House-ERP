@@ -46,18 +46,20 @@ public class CustomerSetup {
                 if (length <= 0 || length > footer) throw new Exception("Invalid installer payload.");
                 string digest = BitConverter.ToString(expected).Replace("-", "").ToLowerInvariant();
                 if (existing) {
-                    string receipt = Path.Combine(target, ".payload-sha256");
-                    string serviced = Path.Combine(target, ".servicing-setup-sha256");
-                    if ((File.Exists(receipt) && File.ReadAllText(receipt).Trim() == digest) ||
-                        (!serviceRequested && File.Exists(serviced) &&
-                         File.ReadAllText(serviced).Trim() == FileDigest(exe))) {
-                        // Reopening an already applied package is a launch,
-                        // never another database initialization or update.
-                        Launch(target, false);
-                        return;
-                    }
                     if ((new DirectoryInfo(target).Attributes & FileAttributes.ReparsePoint) != 0)
                         throw new Exception("The existing installation path is redirected. It was preserved.");
+                    string receipt = Path.Combine(target, ".payload-sha256");
+                    string serviced = Path.Combine(target, ".servicing-setup-sha256");
+                    bool sameFactory = File.Exists(receipt) && File.ReadAllText(receipt).Trim() == digest;
+                    if (sameFactory ||
+                        (!serviceRequested && File.Exists(serviced) &&
+                         File.ReadAllText(serviced).Trim() == FileDigest(exe))) {
+                        // Reopen the identical published payload. Before any site
+                        // or installation claim exists, resume the guarded first
+                        // installation. Existing or partial sites are launch-only.
+                        Launch(target, sameFactory && !serviceRequested && CanResumeUnclaimedSetup(target));
+                        return;
+                    }
                     if (!serviceRequested && MessageBox.Show(
                         "Update the existing TOEFL House ERP on this PC? The protected updater requires the authorized Owner, a verified encrypted backup and rollback protection. Application services may briefly close; your database is not reinstalled.",
                         "TOEFL House ERP update", MessageBoxButtons.YesNo,
@@ -132,6 +134,18 @@ public class CustomerSetup {
             if (progress != null) progress.Dispose();
             try { if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* An interrupted staging directory is never published. */ }
         }
+    }
+    public static bool CanResumeUnclaimedSetup(string target) {
+        // This is only a launch hint. The Windows worker still checks all
+        // local sites, credentials and Docker storage before any installation.
+        string data = Path.Combine(target, "product", "data");
+        try {
+            if (!Directory.Exists(data)) return !File.Exists(data);
+            if ((new DirectoryInfo(data).Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            // Conservative: any prior state, including an alternate site,
+            // claim, secrets, or journal, requires the normal launcher.
+            return Directory.GetFileSystemEntries(data).Length == 0;
+        } catch (Exception) { return false; }
     }
     public static bool HasServicingPayload(string extracted) {
         string bootstrap = Path.Combine(extracted, "product", "updates", "bootstrap");
