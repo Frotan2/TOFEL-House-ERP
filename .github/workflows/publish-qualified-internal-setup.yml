@@ -1,0 +1,87 @@
+name: Publish verified internal Windows Setup EXE
+on:
+  push:
+    branches: [release/publish-qualified-internal-setup]
+    paths: ['.github/workflows/publish-qualified-internal-setup.yml']
+permissions:
+  contents: write
+  actions: read
+  attestations: read
+concurrency:
+  group: publish-internal-setup-a85510756373
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REVISION: a85510756373ef28b3b587d2ae5f8e861a32536f
+      RUN_ID: '46249138531'
+      ARTIFACT_ID: '15306900418'
+      ARTIFACT_DIGEST: sha256:5b759fbc2068b69190c83a1c7768fcd79229d0a082afd2ec9f6d649fad80d7ed
+      TAG: internal-setup-a85510756373
+    steps:
+      - name: Verify existing exact-source release checks and immutable artifact identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$base/git/ref/heads/main" --jq '.object.sha')" = "$REVISION"
+          gh api "$base/actions/runs?head_sha=$REVISION&branch=main&per_page=100" > "$RUNNER_TEMP/runs.json"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          runs = json.loads((Path(os.environ["RUNNER_TEMP"])/"runs.json").read_text())["workflow_runs"]
+          for name in ("Owned suite", "Native lifecycle integration", "Foundation runtime", "Windows customer package smoke", "Product image"):
+              matches = [r for r in runs if r["name"] == name and r["head_sha"] == os.environ["REVISION"] and r["head_branch"] == "main"]
+              assert matches and matches[0]["status"] == "completed" and matches[0]["conclusion"] == "success", name
+          assert any(r["id"] == int(os.environ["RUN_ID"]) and r["name"] == "Product image" and r["conclusion"] == "success" for r in runs)
+          PY
+          gh api "$base/actions/artifacts/$ARTIFACT_ID" > "$RUNNER_TEMP/artifact.json"
+          jq -e --arg digest "$ARTIFACT_DIGEST" --arg sha "$REVISION" --argjson run "$RUN_ID" '.expired == false and .digest == $digest and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .name == ("TOEFL-House-ERP-Offline-Setup-TEST-"+$sha)' "$RUNNER_TEMP/artifact.json" > /dev/null
+      - name: Download existing installer and authenticate exact executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/verified-installer"
+          mkdir "$dir"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "TOEFL-House-ERP-Offline-Setup-TEST-$REVISION" --dir "$dir"
+          cd "$dir"
+          exe=TOEFL-House-ERP-Setup-TEST.exe
+          test -f "$exe" && test ! -L "$exe"
+          test -f "$exe.sha256"
+          test "$(find . -type f | wc -l)" -eq 2
+          hash="$(sha256sum "$exe" | cut -d' ' -f1)"
+          test "$(awk '{print $1}' "$exe.sha256")" = "$hash"
+          test "$(stat -c %s "$exe")" -lt 2147483648
+          gh attestation verify "$exe" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/product-image.yml" --source-digest "$REVISION"
+          printf 'Verified executable SHA-256: %s\n' "$hash"
+          printf '%s\n' "$hash" > "$RUNNER_TEMP/exe-digest"
+      - name: Publish the same EXE as a direct downloadable internal prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$base/git/ref/heads/main" --jq '.object.sha')" = "$REVISION"
+          dir="$RUNNER_TEMP/verified-installer"
+          exe=TOEFL-House-ERP-Setup-TEST.exe
+          hash="$(cat "$RUNNER_TEMP/exe-digest")"
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes" <<EOF
+          Single-file offline Windows installer for a **new, empty Windows PC**. Reuses the already successful exact-source GitHub Actions build; no rebuild or desktop files required.
+
+          Source: $REVISION
+          Build: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID
+          EXE SHA-256: $hash
+
+          **Unsigned internal TEST installer. No production authorization is conferred by publication.** Verify provenance and hash before running. Complete the graphical first-run setup, recovery kit, encrypted backup and authenticated Owner activation before entering real records. Requires compatible Windows, admin consent, virtualization, sufficient disk space, internet for vendor prerequisites and separate recovery/backup media. Do not use this fresh installer to update or overwrite existing ERP data. The existing update channel remains disabled.
+
+          [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$REVISION/docs/INSTALL-NEW-INSTITUTE-PC.md)
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$REVISION" --draft --prerelease --title "TOEFL House ERP | Internal Windows Setup (Owner activation required)" --notes-file "$notes"
+          gh release upload "$TAG" "$dir/$exe" "$dir/$exe.sha256" --repo "$GITHUB_REPOSITORY"
+          gh api "$base/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
+          jq -e --arg name "$exe" --arg digest "sha256:$hash" --argjson size "$(stat -c %s "$dir/$exe")" '.draft == true and .prerelease == true and (.assets|length) == 2 and any(.assets[]; .name == $name and .state == "uploaded" and .size == $size and .digest == $digest)' "$RUNNER_TEMP/release.json" >/dev/null
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=true
+          gh api "$base/releases/tags/$TAG" --jq '{tag_name,draft,prerelease,assets:[.assets[]|{name,digest,size,browser_download_url}]}'
