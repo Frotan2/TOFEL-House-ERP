@@ -68,7 +68,7 @@ installation. Repair must not overwrite a later authenticated release.
 
 Use Check for Updates and Install Update only through the protected updater.
 The release channel is currently disabled. When enabled, the updater
-checks signed metadata, release identity, the existing site, verified
+checks signed release metadata, release identity, the existing site, verified
 backup, required recovery approval and rollback protection. Single-Owner
 first-use activation does not remove these separate safeguards.
 If an operation fails, preserve all data and follow the displayed guidance.
