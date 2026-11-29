@@ -872,6 +872,8 @@ const hostileItem = {
 	// The initial route display reuses its first read; returning to a cached
 	// page and explicit refresh always obtain a new authorized snapshot.
 	const scenario = runScenario({ workPayload: payloadWith([hostileItem], "1"), deferWorkAfterFirst: true });
+	const initialActionCount = findAll(scenario.body, "th-queue-action").length;
+	assert(initialActionCount > 0, "fixture supplies available actions");
 	const show = scenario.frappe.pages["th-reception-desk"].on_page_show;
 	show();
 	assert.strictEqual(scenario.workCalls, 1, "initial show must not duplicate the load");
@@ -890,7 +892,7 @@ const hostileItem = {
 	button.click();
 	scenario.pendingWorks[2].callback({ message: payloadWith([hostileItem], "new") });
 	assert(serialize(scenario.body).includes("Up to date"), "successful refresh confirms current snapshot");
-	assert.strictEqual(findAll(scenario.body, "th-queue-action").length, 1, "current actions restored");
+	assert.strictEqual(findAll(scenario.body, "th-queue-action").length, initialActionCount, "current actions restored");
 	assert.strictEqual(findAll(scenario.body, "th-desk-toolbar").length, 1, "no duplicate toolbar");
 }
 
