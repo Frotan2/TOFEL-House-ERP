@@ -67,9 +67,12 @@ def main() -> int:
         run("os", ["cat", "/etc/os-release"])
         run("docker-version", ["docker", "version", "--format", "{{.Client.Version}} {{.Server.Version}}"])
         run("compose-version", ["docker", "compose", "version", "--short"])
-        # Re-run the previously blocked native dependency download on the hosted runner.
-        run("apt-update", ["sudo", "apt-get", "update", "-o", "APT::Update::Error-Mode=any"])
+        # Retry transient Ubuntu mirror downloads; repository authentication
+        # and failure on exhausted retries remain mandatory.
+        run("apt-update", ["sudo", "apt-get", "update", "-o", "APT::Update::Error-Mode=any",
+                           "-o", "Acquire::Retries=3"])
         run("native-libraries", ["sudo", "apt-get", "install", "-y", "--no-install-recommends",
+                                 "-o", "Acquire::Retries=3",
                                  "pkg-config", "libmariadb-dev", "libffi-dev", "libssl-dev",
                                  "libjpeg-dev", "zlib1g-dev", "liblcms2-dev", "libpango-1.0-0",
                                  "libharfbuzz0b", "libpangoft2-1.0-0", "libcups2-dev"], timeout=600)
