@@ -175,7 +175,7 @@ class CustomerInstallerContract(unittest.TestCase):
                        "PRESERVATION", "DO NOT", "NO-GO", "real student",
                        "Check This PC", "synthetic records", "Install Update",
                        "DO NOT restore over the existing site", "two-person recovery approval",
-                       "Owner and the General Manager each sign",
+                       "Activate for Daily Use", "records who activated",
                        "RELEASE DECISION: NO-GO"):
             self.assertIn(phrase.lower(), OWNER_GUIDE.lower(), phrase)
         self.assertNotIn("MARIADB_ROOT_PASSWORD=", OWNER_GUIDE)

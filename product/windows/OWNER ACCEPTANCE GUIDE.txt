@@ -87,10 +87,12 @@ Do this only when the Owner lifts the backup HOLD in writing.
 STEP 5 - ACTIVATION FOR REAL USE (Owner decision)
 -------------------------------------------------
 Only after Steps 1-4 pass and the Owner decides to start real work:
-[ ] 15. The Owner and the General Manager each sign the activation request
-         on their own signing computer, as set up in the installer. Then run
-         "Activate TOEFL House ERP". It refuses without both signatures, a
-         fresh verified backup and the verified installation.
+[ ] 15. The Owner clicks "Back Up Now", then "Activate for Daily Use" in
+         the TOEFL House ERP window, signs in with the Course Owner email and
+         password and ticks the confirmation. It refuses without the Course
+         Owner sign-in, a verified backup from today and the verified
+         installation, and it records who activated the ERP. One computer is
+         enough; other computers are optional.
 
 NOT REQUIRED FOR INTERNAL USE
 -----------------------------

@@ -18,9 +18,10 @@ _KEY_LABEL = "TOEFL House ERP Backup Recovery"
 
 
 def _verified_factory_release():
-    from toefl_house.setup_presets.provider_release import has_verified_factory_release
+    # A signed factory release or the institute's verified internal Setup EXE.
+    from toefl_house.setup_presets.provider_release import guided_first_use
 
-    return has_verified_factory_release()
+    return guided_first_use()
 
 
 def _recovery_policy_exists():
