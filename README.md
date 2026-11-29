@@ -22,7 +22,11 @@ institute's actual computer.
 4. Start from the desktop shortcut. Configure approved institute policies
    and separate staff accounts before entering real records.
 
-**Existing installation:** do not reinstall or reset existing site data.
+**Existing installation:** preserve the existing Frappe site, credentials,
+Docker volumes, encrypted backups and recovery keys. The prior Owner test PC
+remains under its separate preservation/restore hold; do not activate or change
+that installation under this new-computer procedure. Do not reinstall or reset
+existing site data.
 Use the [protected update procedure](docs/CUSTOMER-UPDATES.md) or trusted
 support. Fresh-install authorization does not authorize updates or restore.
 
