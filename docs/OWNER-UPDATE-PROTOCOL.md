@@ -1,10 +1,41 @@
 # Explicit Owner update policy
 
-This additive protocol leaves the existing two-person recovery validator and
-all migrating-update rules unchanged. A separately enrolled, signed Owner policy
-may authorize only its exact nonmigrating, reversible legacy transition. There
-is no caller-controlled bypass flag. Missing or invalid policy refuses that
-transition. All signed document types below use the `toefl-house-erp-` prefix.
+This protocol preserves the ordinary two-person recovery validator and the
+existing financial approvals. For an explicitly enrolled internal single-Owner
+installation, a separately signed policy may authorize an exact legacy
+transition: either the existing nonmigrating reversible mode, or the opt-in
+`single-owner-migration` mode below. There is no caller-controlled bypass flag.
+Missing or invalid policy refuses the transition. All signed document types
+below use the `toefl-house-erp-` prefix.
+
+## Internal Owner migration (explicit opt-in)
+
+Use the same existing trust enrollment and per-attempt authorization, with
+these additional bindings:
+
+- The signed release's `legacy_bridge.authorization_mode` and signed
+  Owner policy's `mode` must both be `single-owner-migration`. The transition
+  identity fields otherwise remain unchanged.
+- The actual signed decision record must contain
+  `software_update_scope: single-owner-migration` in addition to the
+  existing Owner identity, SID and recovery-key preservation decision.
+- The signed attempt approval scope is `exact-owner-migration-update`.
+- The database manifest must specify `migration: supported`,
+  `reversible: false`, and the exact legacy source version as
+  `minimum_source_schema_version`. Existing backup, restore and approval
+  requirements remain mandatory and cannot be waived.
+- The authenticated encrypted backup, verified recovery-key access,
+  verified separate secure key custody, and genuine source-matched restore
+  evidence must be present. Separate key custody does not require a second
+  human approver; do not mark it verified unless it is actually verified.
+- Recheck all bindings at apply time and consume the attempt identifier once.
+  Preserve the existing migration census and fail-closed recovery behavior.
+  Never automatically downgrade a migrated database.
+
+A prior nonmigrating approval does not authorize this path. This is support for
+an exact approved transition, not a published update bundle, an automatic
+signing service or authorization to install a TEST package. The qualified
+release and authentic signing/enrollment material are still required.
 
 The fixed policy files are `data/updates/owner-policy.json` and
 `data/updates/owner-policy.json.sig`. Detached signature envelopes retain the
