@@ -5,6 +5,11 @@ disabled. This is separate from fresh internal installation and authenticated
 single-Owner activation. Updating an existing site requires the exact approved
 release, verified backup, the applicable recovery authorization and signed
 release channel. Do not use fresh Setup as an update.
+The explicitly enrolled internal Owner transition described in
+[Owner update protocol](OWNER-UPDATE-PROTOCOL.md) is a separate signed route;
+its migrating mode requires a new explicit decision, verified key custody,
+source-matched restore evidence and a fresh authenticated backup. Ordinary
+updates continue to use the existing recovery authorization requirements.
 
 This guide describes the **English-language** customer workflow and the
 separate provider-only procedure. It is not permission to activate updates.

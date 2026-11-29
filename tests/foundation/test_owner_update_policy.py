@@ -263,6 +263,80 @@ class OwnerPolicyTests(unittest.TestCase):
         self.f.manifest["database"].update(migration="supported", reversible=False)
         self.refresh_manifest(); self.assert_refused("release.manifest.invalid")
 
+    def configure_owner_migration(self):
+        self.f.manifest["database"].update(
+            migration="supported", reversible=False,
+            minimum_source_schema_version=self.f.previous_version)
+        self.f.manifest["legacy_bridge"]["authorization_mode"] = engine.OWNER_MIGRATION_MODE
+        self.refresh_manifest()
+        # Policy mode is signed separately; the transition identity is not
+        # broadened by introducing a new field in the manifest.
+        self.build_owner_documents()
+        self.policy["transition"].pop("authorization_mode")
+        self.policy["mode"] = engine.OWNER_MIGRATION_MODE
+        decision = self.f.product_root / engine.OWNER_POLICY_DECISION_PATH
+        doc = json.loads(decision.read_text())
+        doc["software_update_scope"] = engine.OWNER_MIGRATION_MODE
+        decision.write_bytes(engine.canonical_manifest_bytes(doc))
+        self.policy["approval_record_sha256"] = engine.sha256_file(decision)
+        self.approval["scope"] = "exact-owner-migration-update"
+        self.approval["separate_key_custody_verified"] = True
+        self.resign_policy()
+
+    def test_explicit_owner_migration_authorizes_and_rebinds_exact_evidence(self):
+        self.configure_owner_migration()
+        tx = self.authorized()
+        self.assertEqual(tx["migration"]["mode"], "supported")
+        self.assertEqual(tx["evidence"]["authorization_mode"], engine.OWNER_MIGRATION_MODE)
+        self.assertEqual(tx["evidence"]["backup_receipt_sha256"], self.f.receipt_sha256)
+        self.assertEqual(len(tx["evidence"]["recovery_approvals"]), 1)
+        self.f.live_applying = True
+        self.f.live_transaction_id = tx["transaction_id"]
+        store = engine.load_trust_store(self.f.product_root / self.f.trust_store_rel, now=NOW)
+        manifest = engine.verify_manifest_signature(
+            self.f.product_root / self.f.manifest_rel,
+            self.f.product_root / self.f.signature_rel, store, now=NOW)
+        engine._rebind_apply(self.request(), self.f.product_root, tx, manifest,
+                             store, NOW, state_dir=self.f.state_dir)
+
+    def test_migration_cannot_reuse_nonmigrating_policy(self):
+        self.configure_owner_migration()
+        self.policy["mode"] = engine.OWNER_POLICY_MODE
+        self.resign_policy()
+        self.assert_refused("preflight.recovery.binding_mismatch")
+
+    def test_migration_requires_explicit_new_decision(self):
+        self.configure_owner_migration()
+        decision = self.f.product_root / engine.OWNER_POLICY_DECISION_PATH
+        doc = json.loads(decision.read_text())
+        doc.pop("software_update_scope")
+        decision.write_bytes(engine.canonical_manifest_bytes(doc))
+        self.policy["approval_record_sha256"] = engine.sha256_file(decision)
+        self.resign_policy()
+        self.assert_refused("preflight.recovery.binding_mismatch")
+
+    def test_migration_requires_exact_source_schema(self):
+        self.configure_owner_migration()
+        self.f.manifest["database"].pop("minimum_source_schema_version")
+        self.refresh_manifest()
+        self.assert_refused("release.manifest.invalid")
+
+    def test_migration_requires_key_custody_and_correct_approval_scope(self):
+        self.configure_owner_migration()
+        self.approval["separate_key_custody_verified"] = False
+        self.resign_approval()
+        self.assert_refused("preflight.recovery.key_custody_unverified")
+        self.approval["separate_key_custody_verified"] = True
+        self.approval["scope"] = "exact-legacy-nonmigrating-update"
+        self.resign_approval()
+        self.assert_refused("preflight.recovery.authorization_invalid")
+
+    def test_migration_owner_approval_cannot_be_replayed(self):
+        self.configure_owner_migration()
+        tx = self.authorized()
+        engine._consume_transaction(self.f.state_dir, tx)
+        self.assert_refused("preflight.recovery.request_replayed")
+
     def test_owner_key_with_only_manifest_purpose_cannot_authorize_policy(self):
         store = json.loads((self.f.product_root / self.f.trust_store_rel).read_text())
         store["keys"][0]["purposes"] = ["update-manifest"]
