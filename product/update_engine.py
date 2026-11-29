@@ -78,6 +78,8 @@ DOCUMENT_RESPONSE = "toefl-house-erp-update-engine-response"
 DOCUMENT_OWNER_POLICY = "toefl-house-erp-owner-update-policy"
 DOCUMENT_OWNER_APPROVAL = "toefl-house-erp-owner-update-approval"
 OWNER_POLICY_MODE = "single-owner-nonmigrating"
+OWNER_MIGRATION_MODE = "single-owner-migration"
+OWNER_POLICY_MODES = (OWNER_POLICY_MODE, OWNER_MIGRATION_MODE)
 OWNER_POLICY_PATH = "data/updates/owner-policy.json"
 OWNER_POLICY_SIGNATURE_PATH = OWNER_POLICY_PATH + ".sig"
 OWNER_POLICY_DECISION_PATH = "data/updates/owner-policy-decision.json"
@@ -1005,7 +1007,7 @@ def _validate_manifest(manifest: object, *, now: datetime) -> dict:
     if "legacy_bridge" in manifest:
         bridge = _require_object(manifest["legacy_bridge"], "legacy_bridge")
         fields = ("source_version", "source_revision", "source_image_id", "source_sequence", "target_sequence")
-        _require_exact_keys(bridge, fields, fields, "legacy_bridge", code="release.manifest.invalid")
+        _require_exact_keys(bridge, fields + ("authorization_mode",), fields, "legacy_bridge", code="release.manifest.invalid")
         legacy_bridge = {
             "source_version": _text(bridge["source_version"], "bridge.source_version", pattern=SAFE_VERSION, maximum=64),
             "source_revision": _text(bridge["source_revision"], "bridge.source_revision", pattern=HEX40, maximum=40),
@@ -1013,10 +1015,18 @@ def _validate_manifest(manifest: object, *, now: datetime) -> dict:
             "source_sequence": _integer(bridge["source_sequence"], "bridge.source_sequence", 0, MAX_SEQUENCE),
             "target_sequence": _integer(bridge["target_sequence"], "bridge.target_sequence", 1, MAX_SEQUENCE),
         }
+        mode = bridge.get("authorization_mode", OWNER_POLICY_MODE)
+        if mode not in OWNER_POLICY_MODES:
+            raise refuse("release.manifest.invalid", "legacy bridge authorization mode is unsupported")
         if (legacy_bridge["target_sequence"] != sequence
                 or sequence <= legacy_bridge["source_sequence"]
-                or database["migration"] != "none" or not reversible):
-            raise refuse("release.manifest.invalid", "legacy bridge must be an increasing nonmigrating reversible transition")
+                or (mode == OWNER_POLICY_MODE and (database["migration"] != "none" or not reversible))
+                or (mode == OWNER_MIGRATION_MODE and (database["migration"] != "supported" or reversible))):
+            raise refuse("release.manifest.invalid", "legacy bridge must be an increasing transition matching its signed migration policy")
+        if "authorization_mode" in bridge:
+            legacy_bridge["authorization_mode"] = mode
+        if mode == OWNER_MIGRATION_MODE and minimum_source_schema != legacy_bridge["source_version"]:
+            raise refuse("release.manifest.invalid", "Owner migration requires an explicit exact source schema")
         # A long-lived policy establishes the exact legacy identity mapping;
         # it is never the short-lived approval for an update attempt. Keep
         # these protections non-waivable even for a correctly signed manifest.
@@ -1783,7 +1793,7 @@ def validate_owner_update_policy(product_root: Path, store: dict, manifest: dict
               "issued_utc", "expires_utc", "approval_record_sha256", "installation", "transition")
     _require_exact_keys(doc, fields, fields, "Owner policy", code="preflight.recovery.authorization_invalid")
     if (not _is_int(doc["schema_version"]) or doc["schema_version"] != 1 or doc["document_type"] != DOCUMENT_OWNER_POLICY
-            or doc["product"] != PRODUCT or doc["site"] != SITE_NAME or doc["mode"] != OWNER_POLICY_MODE):
+            or doc["product"] != PRODUCT or doc["site"] != SITE_NAME or doc["mode"] not in OWNER_POLICY_MODES):
         raise refuse("preflight.recovery.authorization_invalid", "Owner policy header is unsupported")
     _text(doc["policy_id"], "Owner policy id", pattern=RECOVERY_REQUEST_ID, maximum=32)
     _text(doc["owner_identity"], "Owner identity", maximum=140)
@@ -1831,9 +1841,18 @@ def validate_owner_update_policy(product_root: Path, store: dict, manifest: dict
     _integer(trans["source_sequence"], "Owner source sequence", 0, MAX_SEQUENCE)
     _integer(trans["target_sequence"], "Owner target sequence", 1, MAX_SEQUENCE)
     bridge = manifest.get("legacy_bridge")
-    if bridge is None or manifest["database"]["migration"] != "none" or not manifest["database"]["reversible"]:
+    if bridge is None or doc["mode"] != bridge.get("authorization_mode", OWNER_POLICY_MODE):
+        raise refuse("preflight.recovery.binding_mismatch", "Owner policy does not match the signed transition mode")
+    if doc["mode"] == OWNER_MIGRATION_MODE:
+        if (decision.get("software_update_scope") != OWNER_MIGRATION_MODE
+                or manifest["database"]["migration"] != "supported"
+                or manifest["database"]["reversible"]
+                or manifest["database"]["minimum_source_schema_version"] != bridge["source_version"]):
+            raise refuse("preflight.recovery.binding_mismatch", "explicit Owner migration decision and exact source schema required")
+    elif manifest["database"]["migration"] != "none" or not manifest["database"]["reversible"]:
         raise refuse("preflight.recovery.binding_mismatch", "Owner policy is limited to its nonmigrating reversible bridge")
-    wanted = {**bridge, "target_version": manifest["version"], "target_revision": manifest["source_revision"],
+    wanted = {**{k: v for k, v in bridge.items() if k != "authorization_mode"},
+              "target_version": manifest["version"], "target_revision": manifest["source_revision"],
               "target_image_config_digest": manifest["image"]["config_digest"],
               "target_image_id": manifest["image"].get("runtime_id", manifest["image"]["config_digest"]),
               "target_archive_sha256": manifest["image"]["sha256"]}
@@ -1860,7 +1879,8 @@ def validate_owner_update_approval(path: Path, signature_path: Path, store: dict
     _require_exact_keys(doc, fields, fields, "Owner approval", code="preflight.recovery.authorization_invalid")
     if (not _is_int(doc["schema_version"]) or doc["schema_version"] != 1 or doc["document_type"] != DOCUMENT_OWNER_APPROVAL
             or doc["product"] != PRODUCT or doc["site"] != SITE_NAME or doc["operation"] != "site-update"
-            or doc["scope"] != "exact-legacy-nonmigrating-update"):
+            or doc["scope"] != ("exact-owner-migration-update" if policy["mode"] == OWNER_MIGRATION_MODE
+                                else "exact-legacy-nonmigrating-update")):
         raise refuse("preflight.recovery.authorization_invalid", "Owner approval header is unsupported")
     for name in ("policy_id", "key_id", "owner_identity", "owner_role", "owner_windows_sid"):
         if doc[name] != policy[name]:
@@ -1884,6 +1904,8 @@ def validate_owner_update_approval(path: Path, signature_path: Path, store: dict
     if doc["existing_recovery_key_access_verified"] is not True:
         raise refuse("preflight.recovery.key_custody_unverified", "existing recovery key access was not verified")
     custody = _boolean(doc["separate_key_custody_verified"], "separate key custody")
+    if policy["mode"] == OWNER_MIGRATION_MODE and not custody:
+        raise refuse("preflight.recovery.key_custody_unverified", "migration requires verified separate recovery key custody")
     restore = _require_object(doc["restore_rehearsal"], "prior restore")
     restore_fields = ("report", "report_sha256", "backup_set", "verified_utc", "source_revision", "source_image_id", "verified")
     _require_exact_keys(restore, restore_fields, restore_fields, "prior restore",
@@ -1908,7 +1930,7 @@ def validate_owner_update_approval(path: Path, signature_path: Path, store: dict
     if marker is not None and marker.exists():
         raise refuse("preflight.recovery.request_replayed", "this Owner update approval was already used")
     return {"sha256": hashlib.sha256(raw).hexdigest(), "signature_sha256": sha256_file(signature_path),
-            "request_id": request_id, "authorization_mode": OWNER_POLICY_MODE,
+            "request_id": request_id, "authorization_mode": policy["mode"],
             "policy_sha256": policy["sha256"], "policy_signature_sha256": policy["signature_sha256"],
             "restore_evidence_sha256": restore["report_sha256"], "separate_key_custody_verified": custody,
             "approvals": [{"approver_identity": doc["owner_identity"], "approver_role": "course-owner", "key_id": doc["key_id"]}]}
@@ -2400,7 +2422,7 @@ def _build_context(request: Mapping[str, object], product_root: Path, manifest: 
             "target_schema_version": manifest["database"]["target_schema_version"],
         },
     }
-    if recovery_details is not None and recovery_details.get("authorization_mode") == OWNER_POLICY_MODE:
+    if recovery_details is not None and recovery_details.get("authorization_mode") in OWNER_POLICY_MODES:
         for key in ("authorization_mode", "signature_sha256", "policy_sha256", "policy_signature_sha256",
                     "restore_evidence_sha256", "separate_key_custody_verified"):
             context["evidence"][key] = recovery_details[key]
@@ -3406,7 +3428,7 @@ def _rebind_apply(request: Mapping[str, object], product_root: Path, transaction
                                             "request.recovery_authorization")
         if sha256_file(authorization_path) != evidence.get("recovery_authorization_sha256"):
             raise refuse("apply.evidence_mismatch", "the recovery authorization changed after authorization")
-    if evidence.get("recovery_authorization_sha256") is not None and evidence.get("authorization_mode") == OWNER_POLICY_MODE:
+    if evidence.get("recovery_authorization_sha256") is not None and evidence.get("authorization_mode") in OWNER_POLICY_MODES:
         policy = validate_owner_update_policy(
             product_root, store, manifest, installed=transaction["installed"],
             host_identity=transaction["host_identity"], now=now)
