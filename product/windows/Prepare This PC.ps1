@@ -7,30 +7,41 @@ $downloadFolder = $null
 if ($Preflight) {
     try {
         if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
-            throw 'ERP Setup requires x64 Windows.'
+            throw 'This computer runs a 32-bit or ARM edition of Windows. TOEFL House ERP needs 64-bit Windows 10 (version 22H2) or Windows 11 on an Intel or AMD processor.'
         }
         $windows = Get-CimInstance Win32_OperatingSystem
         $build = [int]$windows.BuildNumber
         if ($windows.ProductType -ne 1 -or $build -lt 19045 -or ($build -ge 22000 -and $build -lt 22631)) {
-            throw 'This Windows edition or build is below the Docker Desktop baseline.'
+            throw 'Windows needs updating first. TOEFL House ERP needs Windows 10 version 22H2, or Windows 11 version 23H2 or newer (Home, Pro or Enterprise). Open Settings, Windows Update, install all updates, then open Setup again.'
         }
         $hardware = Get-CimInstance Win32_ComputerSystem
         if ($hardware.TotalPhysicalMemory -lt 8GB -and $windows.TotalVisibleMemorySize -lt (7GB / 1KB)) {
-            throw 'The computer needs at least 8 GB of installed RAM.'
+            throw 'This computer has less than 8 GB of memory (RAM). TOEFL House ERP needs at least 8 GB.'
         }
         $virtualization = $hardware.HypervisorPresent -or @(
             Get-CimInstance Win32_Processor | Where-Object VirtualizationFirmwareEnabled
         ).Count -gt 0
         if (-not $virtualization) {
-            throw 'Hardware virtualization could not be verified. Check firmware and WSL 2 prerequisites.'
+            throw 'Virtualization is turned off in this computer''s firmware (BIOS or UEFI). Ask the person who maintains the computer to turn on Intel VT-x or AMD-V (SVM), then open Setup again.'
         }
         $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($PSScriptRoot))
         if (-not $drive.IsReady -or $drive.AvailableFreeSpace -lt 20GB) {
-            throw 'Keep at least 20 GiB free on the Windows install drive after package extraction.'
+            throw 'There is not enough free space. Free at least 20 GB on the Windows drive, then open Setup again.'
         }
-        Write-Output '[TH_STAGE] Windows hardware and install drive checks passed.'
+        # The ERP answers on this computer at 127.0.0.1:8000. Another program
+        # already using that connection would stop it from starting.
+        $listener = @(Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue)
+        foreach ($connection in $listener) {
+            $owner = Get-Process -Id $connection.OwningProcess -ErrorAction SilentlyContinue
+            if ($owner -and $owner.ProcessName -notmatch '^(com\.docker\.backend|com\.docker\.proxy|vpnkit|wslrelay|docker.*)$') {
+                throw ('Another program (' + $owner.ProcessName + ') is using the connection TOEFL House ERP needs. Close that program or restart the computer, then open Setup again.')
+            }
+        }
+        Write-Output '[TH_STAGE] This computer meets the requirements.'
         exit 0
     } catch {
+        # Plain-language reason for the launcher window.
+        Write-Output ('[TH_PROBLEM] ' + $_.Exception.Message)
         [Console]::Error.WriteLine($_.Exception.Message)
         exit 1
     }
@@ -117,7 +128,20 @@ try {
                 [void][IO.Directory]::CreateDirectory($downloadFolder)
             }
             $path = Join-Path $downloadFolder $entry.file
-            $download = Invoke-WebRequest -Uri $uri -UseBasicParsing -OutFile $path -PassThru -TimeoutSec 1800
+            # An interrupted office connection is retried from the start; the
+            # pinned SHA-256 check below still decides whether the file is used.
+            for ($attempt = 1; ; $attempt++) {
+                try {
+                    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+                    $download = Invoke-WebRequest -Uri $uri -UseBasicParsing -OutFile $path -PassThru -TimeoutSec 1800
+                    break
+                } catch {
+                    if ($attempt -ge 3) {
+                        throw 'The Microsoft or Docker installer could not be downloaded. Check the internet connection, then open Setup again.'
+                    }
+                    Start-Sleep -Seconds (15 * $attempt)
+                }
+            }
             if ($download.BaseResponse.ResponseUri.Scheme -cne 'https') { throw 'Vendor download requires HTTPS.' }
         }
         $paths[$entry.key] = Get-VerifiedPrerequisite $entry $path ([string]$package.sha256)

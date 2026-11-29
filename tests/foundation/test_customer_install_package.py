@@ -329,6 +329,27 @@ class CustomerInstallerContract(unittest.TestCase):
         self.assertNotIn("activate.py activate", GUI + WORKER)
         self.assertNotIn("docker compose down -v", INSTALL + REPAIR + START + STOP)
 
+    def test_first_run_wizard_uses_the_erp_commands_through_the_private_pipe(self):
+        # Owner directive 2026-11-29: one graphical first-run sequence.
+        for step in ("Step 1 of 4: Institute and Owner", "Step 2 of 4: Recovery kit",
+                     "Step 3 of 4: Backup disk", "Step 4 of 4"):
+            self.assertIn(step, GUI)
+        self.assertIn("$ownerActivation.Add_Click({ Start-FirstRunWizard })", GUI)
+        self.assertIn("-Action Setup -SetupStep", GUI)
+        self.assertIn("'-Action Backup -BackupDrive ' + $drive", GUI)
+        self.assertIn("Start-OwnerActivation $script:wizardOwner", GUI)
+        self.assertIn('"TOEFL-House-Recovery-Kit.gpg"', GUI)
+        # Secrets go only to the child's input pipe and never to its log.
+        self.assertIn("$child.StandardInput.WriteLine([Convert]::ToBase64String(", GUI)
+        self.assertIn("Invoke-WizardTask ('-Action Setup -SetupStep ' + $step) $request $waitText $false", GUI)
+        self.assertNotIn("setup-institute", GUI)
+        self.assertIn('"Setup")]', WORKER)
+        self.assertIn("/product/activate.py $commands[$SetupStep] --confirm toeflhouse.localhost", WORKER)
+        self.assertIn("Invoke-WizardWorker", GUI)
+        # The wizard never activates by itself or reports false success.
+        self.assertNotIn("owner-activate", GUI)
+        self.assertIn("if ($outcome.Code -eq 0) { return $true }", GUI)
+
 
 if __name__ == "__main__":
     unittest.main()

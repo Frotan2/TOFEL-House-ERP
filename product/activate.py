@@ -23,6 +23,10 @@ Commands:
   customer-activate --confirm SITE apply a developer-authorized factory release after verified backup
   owner-activate --confirm SITE   single-Owner activation of the internal Setup EXE installation
                                   (Owner credentials as JSON on stdin; Owner decision 2026-11-28)
+  setup-status                    first-run progress as JSON (setup, Owner, backup, mode)
+  setup-institute --confirm SITE  native setup wizard: institute and Course Owner (JSON on stdin)
+  setup-recovery-kit --confirm SITE  create the Owner's encrypted recovery kit (JSON on stdin)
+  setup-backup --confirm SITE     save the guided backup settings and turn backup on (JSON on stdin)
   deactivate --confirm SITE       runbook step 8 (rollback to REFUSED)
   fee-item --confirm SITE CODE    runbook step 7 (existing native Item only)
 """
@@ -768,6 +772,184 @@ def activate_owner(site: str, credentials: bytes, log=print) -> None:
     log(f"Activated for daily use by Course Owner {user}.")
 
 
+FIRST_RUN = r"""
+import json, re, secrets, sys
+from datetime import date
+import frappe
+
+site, action = sys.argv[1], sys.argv[2]
+raw = sys.stdin.read(65537) if action != "status" else ""
+frappe.init(site=site, sites_path=".")
+frappe.connect()
+
+
+def result(**values):
+    print("RESULT" + json.dumps(values))
+
+
+def problem(message):
+    print("PROBLEM" + json.dumps({"message": message}))
+
+
+def owner_from(data):
+    # The Course Owner signs in with the ERP password, checked by Frappe.
+    from frappe.utils.password import check_password
+    login, password = data.get("user"), data.get("password")
+    if not (isinstance(login, str) and isinstance(password, str)
+            and 0 < len(password) <= 512 and login.strip()
+            and login.strip() not in ("Administrator", "Guest")):
+        return None
+    login = login.strip()
+    user = (frappe.db.get_value("User", {"name": login, "enabled": 1}, "name")
+            or frappe.db.get_value("User", {"email": login, "enabled": 1}, "name"))
+    if not user or user in ("Administrator", "Guest") or not frappe.db.exists(
+            "Has Role", {"parenttype": "User", "parent": user, "role": "Course Owner"}):
+        return None
+    try:
+        check_password(user, password)
+    except frappe.AuthenticationError:
+        return None
+    return user
+
+
+try:
+    from toefl_house.setup_presets.provider_release import guided_first_use
+    from toefl_house.security import site_mode
+    if action == "status":
+        from toefl_house.operations.owner_configuration import (
+            _validated_backup_terms, backup_switch_state)
+        owners = frappe.get_all("Has Role", filters={"parenttype": "User", "role": "Course Owner"},
+                                pluck="parent")
+        result(setup_complete=bool(frappe.is_setup_complete()),
+               course_owner=any(o not in ("Administrator", "Guest") for o in owners),
+               recovery_configured=bool(_validated_backup_terms()),
+               backup_on=backup_switch_state()["enabled"] is True,
+               guided=bool(guided_first_use()), mode=site_mode())
+    else:
+        try:
+            data = json.loads(raw) if len(raw) <= 65536 else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            data = {}
+        if not guided_first_use():
+            problem("This computer was not installed with the TOEFL House ERP Setup program.")
+        elif action == "institute":
+            institute = (data.get("institute") or "").strip() if isinstance(data.get("institute"), str) else ""
+            full_name = (data.get("full_name") or "").strip() if isinstance(data.get("full_name"), str) else ""
+            email = (data.get("email") or "").strip().lower() if isinstance(data.get("email"), str) else ""
+            password = data.get("password") if isinstance(data.get("password"), str) else ""
+            if frappe.is_setup_complete():
+                result(status="already-complete")
+            elif not 2 <= len(institute) <= 100 or "<" in institute or ">" in institute:
+                problem("Enter the institute name (2 to 100 characters).")
+            elif not 2 <= len(full_name) <= 100 or "<" in full_name or ">" in full_name:
+                problem("Enter the Owner's full name.")
+            elif not re.fullmatch(r"[^@\s<>]{1,64}@[^@\s<>]{1,190}\.[A-Za-z]{2,24}", email):
+                problem("Enter a valid email address for the Owner.")
+            elif (not 10 <= len(password) <= 128 or not re.search(r"[A-Za-z]", password)
+                    or not re.search(r"[0-9]", password) or password.lower() == email):
+                problem("Choose a password of at least 10 characters with letters and numbers.")
+            elif password != password.strip() or "<" in password or ">" in password:
+                # Native setup strips spaces and HTML; the password must arrive unchanged.
+                problem("The password cannot start or end with a space or contain < or >.")
+            else:
+                from frappe.desk.page.setup_wizard.setup_wizard import setup_complete
+                from toefl_house.finance.shamsi import fiscal_year_bounds, gregorian_to_shamsi
+                # The product's Afghan solar financial year, as used by the
+                # native setup of every TOEFL House company.
+                start, end = fiscal_year_bounds(gregorian_to_shamsi(date.today())[0])
+                abbr = "".join(part[0] for part in institute.split() if part[0].isalnum())[:10].upper() or "TH"
+                frappe.set_user("Administrator")
+                setup_complete({
+                    "language": "English", "country": "Afghanistan", "timezone": "Asia/Kabul",
+                    "currency": "AFN", "company_name": institute, "company_abbr": abbr,
+                    "chart_of_accounts": "Standard", "fy_start_date": str(start), "fy_end_date": str(end),
+                    "full_name": full_name, "email": email, "password": password,
+                    "enable_telemetry": 0, "setup_demo": 0})
+                frappe.db.commit()
+                owner = frappe.db.exists("Has Role", {"parenttype": "User", "parent": email,
+                                                      "role": "Course Owner"})
+                if not frappe.is_setup_complete() or not owner:
+                    problem("Institute setup did not finish. Nothing was activated.")
+                else:
+                    result(status="complete", owner=email)
+        else:
+            user = owner_from(data)
+            if not user:
+                problem("The email or password is not correct, or the account is not the Course Owner.")
+            elif site_mode() != "REFUSED":
+                problem("Backup settings can be changed by the Owner in Configuration.")
+            else:
+                frappe.set_user(user)
+                from toefl_house.operations import recovery_kit, owner_configuration
+                if action == "recovery-kit":
+                    passphrase = data.get("passphrase") if isinstance(data.get("passphrase"), str) else ""
+                    if recovery_kit._recovery_policy_exists():
+                        result(status="already-configured")
+                    elif not 16 <= len(passphrase) <= 128 or not passphrase.strip() or not passphrase.isprintable():
+                        problem("Use a recovery passphrase of 16 to 128 characters.")
+                    else:
+                        kit = recovery_kit._generate_kit(passphrase.encode("utf-8"))
+                        result(status="created", kit_b64=kit["kit_b64"], public_key=kit["public_key"],
+                               fingerprint=kit["fingerprint"])
+                elif action == "backup":
+                    public_key = data.get("public_key") if isinstance(data.get("public_key"), str) else ""
+                    if not recovery_kit._recovery_policy_exists():
+                        if not public_key.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----"):
+                            raise frappe.ValidationError("The recovery kit is missing.")
+                        # The guided defaults of Configuration, Backup & Recovery.
+                        # One Owner holds the kit (single-Owner policy, 2026-11-29).
+                        owner_configuration.configure_local_backup_policy(
+                            "first-run-policy-" + secrets.token_hex(12), "02:30:00", 3,
+                            "Delete valid older sets beyond keep count", public_key,
+                            "Owner confirms the protected recovery kit is held separately "
+                            "from the system and backup drives.", 1,
+                            "Owner accepted initial Windows recovery setup.")
+                    if owner_configuration.backup_switch_state()["enabled"] is not True:
+                        owner_configuration.set_backup_enabled("first-run-backup-on-" + secrets.token_hex(12), True)
+                    frappe.db.commit()
+                    result(status="configured")
+                else:
+                    problem("Unknown setup step.")
+except (frappe.ValidationError, frappe.PermissionError) as error:
+    frappe.db.rollback()
+    problem(str(error) or "This setup step was refused. Nothing was changed.")
+except Exception:
+    frappe.db.rollback()
+    problem("This setup step could not finish. Nothing was activated. Try again.")
+finally:
+    frappe.destroy()
+"""
+
+
+def run_first_run(site: str, action: str, payload: bytes = b"") -> dict:
+    """Run one first-run step with the app's own setup, recovery and backup commands."""
+    try:
+        completed = subprocess.run(
+            [str(ENV_PYTHON), "-c", FIRST_RUN, site, action], cwd=SITES_DIR,
+            input=payload.decode("utf-8", "replace"), text=True, capture_output=True,
+            check=False, timeout=1800)
+    except Exception:
+        raise Refused("this setup step could not start; sensitive diagnostics were withheld") from None
+    for line in completed.stdout.splitlines():
+        if line.startswith("RESULT"):
+            try:
+                value = json.loads(line[len("RESULT"):])
+            except json.JSONDecodeError:
+                break
+            if isinstance(value, dict):
+                return value
+        if line.startswith("PROBLEM"):
+            try:
+                message = json.loads(line[len("PROBLEM"):]).get("message")
+            except (json.JSONDecodeError, AttributeError):
+                message = None
+            raise Refused(message if isinstance(message, str) and message
+                          else "this setup step was refused")
+    raise Refused("this setup step did not finish; sensitive diagnostics were withheld")
+
+
 def validate_internal_enrollment(raw: bytes, now: datetime) -> tuple[bytes, list[dict]]:
     """Validate purpose-bound public records and produce the combined trust bytes."""
     from update_engine import load_json_file, load_trust_store, select_key
@@ -885,7 +1067,8 @@ def main(argv=None) -> int:
     parser.add_argument("command", choices=("status", "activate", "deactivate", "fee-item",
                                             "internal-context", "internal-enrollment",
                                             "internal-activate", "customer-activate",
-                                            "owner-activate"))
+                                            "owner-activate", "setup-status", "setup-institute",
+                                            "setup-recovery-kit", "setup-backup"))
     parser.add_argument("--confirm")
     parser.add_argument("code", nargs="?")
     args = parser.parse_args(argv)
@@ -897,6 +1080,9 @@ def main(argv=None) -> int:
             print(f"Site operational mode: {state['mode']}")
             print(f"Production authorization: {PRODUCTION_AUTHORIZATION}")
             print(f"Owner backup policy: {backup_policy.get('status', 'NOT CONFIGURED')}")
+            return 0
+        if args.command == "setup-status":
+            print(json.dumps(run_first_run(site, "status")))
             return 0
         require_confirm(site, args.confirm)
         if args.command == "internal-context":
@@ -916,6 +1102,13 @@ def main(argv=None) -> int:
             if not credentials or len(credentials) > 8192:
                 raise Refused("enter the Course Owner email and password")
             activate_owner(site, credentials)
+        elif args.command in ("setup-institute", "setup-recovery-kit", "setup-backup"):
+            payload = sys.stdin.buffer.read(65537)
+            if not payload or len(payload) > 65536:
+                raise Refused("the setup details are missing")
+            step = {"setup-institute": "institute", "setup-recovery-kit": "recovery-kit",
+                    "setup-backup": "backup"}[args.command]
+            print(json.dumps(run_first_run(site, step, payload)))
         elif args.command == "activate":
             identity = ACTIVATION_DIR / "installed-image-identity.json"
             if identity.exists() or identity.is_symlink():

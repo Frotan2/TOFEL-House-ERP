@@ -531,5 +531,56 @@ class InternalPublicKeyEnrollment(unittest.TestCase):
                 act.validate_internal_enrollment(invalid, now)
 
 
+
+class FirstRunCommands(unittest.TestCase):
+    """The Windows first-run wizard drives these activate.py commands."""
+
+    def setUp(self):
+        self.act = load_activate()
+
+    def completed(self, stdout):
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+    def test_result_and_problem_lines_are_parsed_without_leaking_diagnostics(self):
+        with patch.object(self.act.subprocess, "run",
+                          return_value=self.completed('noise\nRESULT{"status": "complete"}\n')) as run:
+            self.assertEqual(self.act.run_first_run(SITE, "institute", b"{}"), {"status": "complete"})
+        self.assertEqual(run.call_args.args[0][-2:], [SITE, "institute"])
+        with patch.object(self.act.subprocess, "run",
+                          return_value=self.completed('PROBLEM{"message": "Enter a valid email address for the Owner."}')):
+            with self.assertRaisesRegex(self.act.Refused, "valid email"):
+                self.act.run_first_run(SITE, "institute", b"{}")
+        with patch.object(self.act.subprocess, "run",
+                          return_value=self.completed("Traceback: secret detail")):
+            with self.assertRaises(self.act.Refused) as refused:
+                self.act.run_first_run(SITE, "institute", b"{}")
+        self.assertNotIn("secret", str(refused.exception))
+
+    def test_commands_require_confirmation_and_input(self):
+        for command in ("setup-institute", "setup-recovery-kit", "setup-backup"):
+            with patch("sys.stdout"):
+                self.assertEqual(self.act.main([command]), 2)
+        stdin = SimpleNamespace(buffer=SimpleNamespace(read=lambda size: b""))
+        with patch.object(self.act.sys, "stdin", stdin), patch("sys.stdout"):
+            self.assertEqual(self.act.main(["setup-institute", "--confirm", SITE]), 2)
+
+    def test_status_needs_no_confirmation(self):
+        with patch.object(self.act, "run_first_run", return_value={"setup_complete": False}) as step, \
+                patch("builtins.print") as printed:
+            self.assertEqual(self.act.main(["setup-status"]), 0)
+        step.assert_called_once_with(SITE, "status")
+        self.assertEqual(json.loads(printed.call_args.args[0]), {"setup_complete": False})
+
+    def test_first_run_script_reuses_native_setup_and_keeps_safeguards(self):
+        script = self.act.FIRST_RUN
+        compile(script, "first_run", "exec")
+        for required in ("guided_first_use()", "check_password(user, password)",
+                         "setup_complete({", "fiscal_year_bounds(", "recovery_kit._generate_kit(",
+                         "configure_local_backup_policy(", "set_backup_enabled(",
+                         'site_mode() != "REFUSED"', "frappe.db.rollback()"):
+            self.assertIn(required, script)
+        # The wizard never activates by itself; activation stays owner-activate.
+        self.assertNotIn("toefl_house_production_active", script)
+
 if __name__ == "__main__":
     unittest.main()

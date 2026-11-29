@@ -1631,7 +1631,7 @@ frappe.provide("toefl_house.role_desks");
 					backup_retention_versions: 3,
 					backup_retention_behavior: "Delete valid older sets beyond keep count",
 					custody_requirement: "Owner confirms the protected recovery kit is held separately from the system and backup drives.",
-					recovery_quorum: 2,
+					recovery_quorum: 1,
 				};
 				fields = fields.map((field) => ({ ...field, default: defaults[field.fieldname] }));
 			}

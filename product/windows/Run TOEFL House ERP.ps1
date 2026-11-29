@@ -1,8 +1,9 @@
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet("Install", "Start", "Repair", "Stop", "Check", "UpdateCheck", "UpdateInstall", "Prepare", "Backup", "VerifyBackup", "OwnerActivate")]
+    [ValidateSet("Install", "Start", "Repair", "Stop", "Check", "UpdateCheck", "UpdateInstall", "Prepare", "Backup", "VerifyBackup", "OwnerActivate", "Setup")]
     [string]$Action,
-    [ValidatePattern("^[A-Za-z]:$")][string]$BackupDrive
+    [ValidatePattern("^[A-Za-z]:$")][string]$BackupDrive,
+    [ValidateSet("Status", "Institute", "RecoveryKit", "Backup")][string]$SetupStep
 )
 $ErrorActionPreference = "Stop"
 $scriptNames = @{
@@ -141,6 +142,73 @@ if ($Action -eq 'Install' -or $Action -eq 'Prepare') {
         }
     }
     if ($Action -eq 'Prepare') { exit 0 }
+}
+if ($Action -eq 'Setup') {
+    # First-run wizard steps (Owner directive 2026-11-29). Details arrive only
+    # on the private input pipe; the ERP's own setup wizard, recovery-kit and
+    # audited backup commands run inside the verified ERP service.
+    $commands = @{ Status = 'setup-status'; Institute = 'setup-institute'
+                   RecoveryKit = 'setup-recovery-kit'; Backup = 'setup-backup' }
+    if (-not $SetupStep) { Write-Output '[TH_PROBLEM] Unknown setup step.'; exit 1 }
+    $request = $null
+    if ($SetupStep -ne 'Status') {
+        $encoded = [Console]::In.ReadLine()
+        try {
+            if ($encoded -and $encoded.Length -le 90000) {
+                $request = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded.Trim()))
+            }
+        } catch { $request = $null }
+        $encoded = $null
+        if (-not $request) { Write-Output '[TH_PROBLEM] Some setup details are missing. Go back and check them.'; exit 1 }
+    }
+    $setupLock = [System.Threading.Mutex]::new($false, 'Local\TOEFLHouseERP.InternalActivation')
+    $held = $false
+    try {
+        if ($SetupStep -ne 'Status') {
+            try { $held = $setupLock.WaitOne(0) }
+            catch [System.Threading.AbandonedMutexException] { $held = $true }
+            if (-not $held) { Write-Output '[TH_PROBLEM] Another setup step is still running. Wait for it to finish, then try again.'; exit 1 }
+        }
+        . (Join-Path $PSScriptRoot 'Test Local Docker.ps1')
+        Assert-LocalDockerEngine
+        $identityVerifier = Join-Path $PSScriptRoot 'Verify Package Image.ps1'
+        $web = @(& (Join-Path $PSHOME 'powershell.exe') -NoLogo -NoProfile -NonInteractive -File $identityVerifier -VerifyLoadedImage -GetVerifiedWebContainer)
+        if ($LASTEXITCODE -ne 0 -or $web.Count -ne 1 -or $web[0] -cnotmatch '^[a-f0-9]{64}$') {
+            Write-Output '[TH_PROBLEM] TOEFL House ERP is not running yet. Select Open / Start, wait until it opens, then continue.'
+            exit 1
+        }
+        Assert-LocalDockerEngine
+        $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        if ($SetupStep -eq 'Status') {
+            $result = @(& docker.exe exec --user frappe $web[0] /product/activate.py setup-status)
+        } else {
+            $result = @($request | & docker.exe exec -i --user frappe $web[0] /product/activate.py $commands[$SetupStep] --confirm toeflhouse.localhost)
+        }
+        $code = $LASTEXITCODE
+        $request = $null
+        $json = @($result | Where-Object { $_ -like '{*}' } | Select-Object -Last 1)
+        if ($code -eq 0 -and $json.Count) {
+            Write-Output ('[TH_RESULT] ' + $json[0])
+            exit 0
+        }
+        $refusal = @($result | Where-Object { $_ -like 'REFUSED: *' } | Select-Object -Last 1)
+        if ($refusal.Count) {
+            $reason = $refusal[0].Substring(9).Trim()
+            if ($reason -and $reason.Substring(0, 1) -cmatch '[a-z]') { $reason = $reason.Substring(0, 1).ToUpperInvariant() + $reason.Substring(1) }
+            if ($reason -notmatch '[.!?]$') { $reason += '.' }
+            Write-Output ('[TH_PROBLEM] ' + $reason)
+        } else {
+            Write-Output '[TH_PROBLEM] This step did not finish. Nothing was activated. Select Try Again.'
+        }
+        exit 1
+    } catch {
+        Write-Output '[TH_PROBLEM] This step stopped safely. Nothing was activated. Select Try Again.'
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 1
+    } finally {
+        if ($held) { $setupLock.ReleaseMutex() }
+        $setupLock.Dispose()
+    }
 }
 if ($Action -eq 'OwnerActivate') {
     # Owner decision (2026-11-28): single-Owner activation of the institute's

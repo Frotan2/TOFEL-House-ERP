@@ -1870,6 +1870,66 @@ jobs:
                   print("::notice title=Baseline %s::%s" % (name, s.get("skipped", s.get("error", ""))))
           print("::notice title=Performance baseline::measured, not policy (no owner capacity target exists)")
           EOF
+      - name: Unified first-run wizard on a fresh installation (setup, Owner, recovery kit, backup)
+        # Owner directive 2026-11-29: the Windows first-run wizard drives
+        # these exact commands. A fresh disposable site proves them on the
+        # real stack: native setup wizard -> first Course Owner -> recovery
+        # kit -> guided backup settings, with a wrong password refused.
+        working-directory: product
+        run: |
+          python3 ../tools/foundation/annotated_step.py "Unified first-run wizard" -- bash -euo pipefail <<'TOEFL_FIRST_RUN'
+          checkpoint="fresh disposable installation"
+          trap 'rc=$?; echo "::error title=First-run wizard failure::checkpoint=$checkpoint exit=$rc"; exit "$rc"' ERR
+          docker compose down --volumes --remove-orphans
+          sudo rm -rf -- data/sites data/logs
+          sudo find data/activation -mindepth 1 -delete
+          mkdir -p data/sites data/logs && chmod 777 data/sites data/logs
+          printf '{"schema_version":1,"document_type":"toefl-house-erp-installed-image","provenance":"factory","source_revision":"%s","image_id":"sha256:%s","internal_setup_sha256":"%s","internal_installation_id":"%s"}' \
+            "$(printf '1%.0s' $(seq 40))" "$(printf '2%.0s' $(seq 64))" "$(printf '3%.0s' $(seq 64))" "$(openssl rand -hex 16)" \
+            > data/activation/installed-image-identity.json
+          chmod 644 data/activation/installed-image-identity.json
+          docker compose up -d --no-build
+          for i in $(seq 1 300); do curl --fail --silent http://127.0.0.1:8000/ >/dev/null && break; sleep 10; done
+          curl --fail --silent http://127.0.0.1:8000/ >/dev/null
+          act() { docker compose exec -T web /product/activate.py "$@"; }
+
+          checkpoint="first-run status before setup"
+          act setup-status | tee first-run-status-0.json
+          jq -e '.setup_complete == false and .course_owner == false and .guided == true and .mode == "REFUSED"' first-run-status-0.json
+
+          checkpoint="institute and Course Owner through the native setup wizard"
+          owner_password="Ow$(openssl rand -hex 16)"
+          echo "::add-mask::$owner_password"
+          printf '{"institute":"SYN First Run Institute","full_name":"Synthetic First Owner","email":"first-owner@example.test","password":"%s"}' "$owner_password" \
+            | act setup-institute --confirm toeflhouse.localhost | tee first-run-institute.json
+          jq -e '.status == "complete" and .owner == "first-owner@example.test"' first-run-institute.json
+          act setup-status | tee first-run-status-1.json
+          jq -e '.setup_complete == true and .course_owner == true and .recovery_configured == false' first-run-status-1.json
+          printf '{"institute":"Other","full_name":"Other Person","email":"other@example.test","password":"%s"}' "$owner_password" \
+            | act setup-institute --confirm toeflhouse.localhost | jq -e '.status == "already-complete"'
+
+          checkpoint="recovery kit refuses a wrong Owner password"
+          set +e
+          printf '{"user":"first-owner@example.test","password":"not-the-password-1","passphrase":"synthetic recovery passphrase"}' \
+            | act setup-recovery-kit --confirm toeflhouse.localhost > first-run-wrong.txt; rc=$?
+          set -e
+          test "$rc" = 2
+          grep -q 'REFUSED: The email or password is not correct' first-run-wrong.txt
+
+          checkpoint="encrypted recovery kit and guided backup settings"
+          printf '{"user":"first-owner@example.test","password":"%s","passphrase":"synthetic recovery passphrase"}' "$owner_password" \
+            | act setup-recovery-kit --confirm toeflhouse.localhost > first-run-kit.json
+          jq -e '.status == "created" and (.kit_b64 | length) > 100 and (.public_key | startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----"))' first-run-kit.json >/dev/null
+          jq -n --arg password "$owner_password" --rawfile kit first-run-kit.json \
+            '{user: "first-owner@example.test", password: $password, public_key: ($kit | fromjson | .public_key)}' \
+            | act setup-backup --confirm toeflhouse.localhost | jq -e '.status == "configured"'
+          rm -f first-run-kit.json
+          act setup-status | tee first-run-status-2.json
+          jq -e '.recovery_configured == true and .backup_on == true and .mode == "REFUSED"' first-run-status-2.json
+          act status | tee first-run-site-status.txt
+          grep -q 'Owner backup policy: CONFIGURED' first-run-site-status.txt
+          echo "::notice title=First-run wizard::fresh install -> native setup + first Course Owner -> wrong password refused -> recovery kit -> backup settings On; site stays REFUSED until activation"
+          TOEFL_FIRST_RUN
       - name: Require release checks on the same source revision
         if: success()
         env:
