@@ -6,30 +6,29 @@ must use English. Approved legal names or immutable identifiers in another
 script can remain in the Owner's restricted decision record; they must not
 be mistaken for user-interface language.
 
-**Current release state:** **REJECT / NO-GO — TEST PACKAGE, NO REAL DATA.**
-PR #150 records the original non-Oracle integration; later changes through
-PR #161 have been merged. The [2026-11-11 release-readiness checkpoint](engineering/RELEASE-READINESS-2026-11-11.md)
-records exact-SHA CI evidence, isolated Windows qualification claims, and
-remaining physical, signing and governance gates. Use the **live** `main` SHA
-and same-revision checks for any new release decision; this dated report is
-not future authorization. A merged PR or passing CI does not approve real
-students, money, backups, or institute production.
+## Current operating model
 
-## Sources of truth (in precedence order)
+The institute uses the internal Windows Setup EXE, its graphical first-run
+wizard, and local single-Owner activation. Until successful activation, the
+site refuses real operational use. An unsigned TEST artifact, a passing CI
+run, or a historical release decision is not evidence of actual Windows
+acceptance. The signed update channel and emergency recovery have separate
+authorization rules.
 
-| Question | Authoritative source | Interpretation |
-| --- | --- | --- |
-| What is in the running product? | Installed immutable build, native Frappe/ERPNext/Education/HRMS schema and guarded application code | Documentation is not a substitute for a real-site acceptance test |
-| What did the Owner approve? | `docs/owner-decisions.json` and any explicit, newer approved addendum therein | Later approved decisions prevail over superseded draft figures; proposals cannot become active merely by being packaged |
-| What may staff do? | Server-enforced roles, approvals and effective policy versions | The desk is a projection, not an authorization authority |
-| What must the customer receive? | [Customer delivery](CUSTOMER-DELIVERY.md), [Single-file delivery contract](engineering/SINGLE-FILE-CUSTOMER-DELIVERY.md), and the verified signed artifact | The accepted distribution target is **one offline Windows Setup EXE**; ZIPs, VBS launchers and source checkouts are engineering/development fallbacks, not the final customer experience |
-| How do safe updates work? | [Customer updates](CUSTOMER-UPDATES.md) and the updater implementation | The update channel stays disabled until release, backup and two-person recovery acceptance |
-| What is safe to run today? | [Windows validation](../product/windows/VALIDATION.md) and [Launch runbook](engineering/LAUNCH-RUNBOOK.md) | Read-only checks for an existing preserved Owner installation; destructive operations remain forbidden during the release hold |
-| Can production be approved? | Exact-HEAD GitHub checks **and** independent native, Windows, role, financial, encrypted-backup and isolated-restore acceptance, followed by written Owner authorization | Default **NO**; test receipts for other commits do not count |
+## Sources of truth
+
+| Question | Authoritative source |
+| --- | --- |
+| Installed behavior and state | Exact installed build, server-enforced native schema, guarded application code and local activation status |
+| Owner-approved business policies | `docs/owner-decisions.json` and explicitly approved superseding decisions |
+| Fresh installation | [New institute PC](INSTALL-NEW-INSTITUTE-PC.md) and [Customer delivery](CUSTOMER-DELIVERY.md) |
+| Daily operation | [Daily use guide](../product/windows/DAILY%20USE%20GUIDE.txt) and [Owner handbook](../product/windows/OWNER%20HANDBOOK.txt) |
+| Existing installations | [Customer updates](CUSTOMER-UPDATES.md); preserve site, credentials, database volumes and backups |
+| Engineering release evidence | Exact-head GitHub Actions results and applicable independent Windows evidence; never a dated status claim |
 
 ## Maintained reading path
 
-**Customer/operator:** [New institute computer installation](INSTALL-NEW-INSTITUTE-PC.md),
+**Operator — start here:** [New institute computer installation](INSTALL-NEW-INSTITUTE-PC.md),
 [Owner Handbook](../product/windows/OWNER%20HANDBOOK.txt),
 [Daily Use Guide](../product/windows/DAILY%20USE%20GUIDE.txt),
 [Customer delivery](CUSTOMER-DELIVERY.md), and
@@ -44,7 +43,7 @@ students, money, backups, or institute production.
 [Placement specification](PLACEMENT-SPEC.md),
 and [Integration contracts](engineering/INTEGRATION-CONTRACTS.md).
 
-**Release acceptance:** [Release candidate scope](engineering/RELEASE-CANDIDATE.md),
+**Engineering acceptance reference (not operator instructions):** [Release candidate scope](engineering/RELEASE-CANDIDATE.md),
 [Acceptance criteria](engineering/ACCEPTANCE.md),
 [Acceptance matrix](engineering/ACCEPTANCE-MATRIX.md),
 [Owner no-code setup](engineering/CUSTOMER-NO-CODE-OPERATING-SETUP.md),
