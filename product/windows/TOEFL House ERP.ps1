@@ -128,9 +128,7 @@ $internalTools = Test-Path -LiteralPath (Join-Path $productRoot 'prerequisites\v
 $customerDelivery = $internalTools -and
     (Test-Path -LiteralPath (Join-Path $productRoot 'release\customer-release.json') -PathType Leaf) -and
     (Test-Path -LiteralPath (Join-Path $productRoot 'release\customer-release.sig.json') -PathType Leaf)
-# Owner decision (2026-11-28): one authenticated Course Owner activates the
-# institute's own installation for daily use. It replaces the two-person
-# Activation Request / Apply Approvals forms in this launcher.
+# Local activation requires an authenticated Course Owner and verified backup.
 $ownerActivation = New-LauncherButton "Activate for Daily Use" 30 559 318
 $privateHttps = New-LauncherButton "Private HTTPS" 358 559 142
 $dariGuide = New-LauncherButton "Owner Guide - Dari" 510 559 172
@@ -468,7 +466,7 @@ function Start-OwnerActivation([string]$PrefillUser = "") {
     }
 }
 
-# ---- First-run wizard (Owner directive 2026-11-29) ----
+# ---- First-run wizard ----
 # One branded sequence after installation: institute and Owner account,
 # recovery kit, backup disk with an automatic verified first backup, then
 # single-Owner activation. Each step runs the ERP's own native setup wizard,
