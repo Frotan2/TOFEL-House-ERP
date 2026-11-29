@@ -204,30 +204,38 @@ frappe.provide("toefl_house.role_desks");
 		if (typeof frappe.require === "function") frappe.require(STYLESHEET);
 	}
 
-	function renderHeader(page, surface) {
+	function renderHeader(page, surface, refresh) {
 		const header = $("<div class='th-page-header'></div>").appendTo(page.body);
 		$("<p class='th-eyebrow'></p>").text(text("TOEFL House")).appendTo(header);
 		$("<h1 class='th-page-title'></h1>").text(text(surface.title)).appendTo(header);
 		$("<p class='th-page-purpose'></p>").text(text(surface.description)).appendTo(header);
 		$("<p class='th-page-assurance'></p>")
-			.text(text("Review your work and choose an available action. Each action opens a form; your account's permissions apply when you save."))
+			.text(text("Choose a task to continue. Review the details before saving."))
 			.appendTo(header);
+		const toolbar = $("<div class='th-desk-toolbar'></div>").appendTo(header);
+		$("<button type='button' class='btn btn-secondary btn-sm th-desk-refresh'></button>")
+			.text(text("Refresh"))
+			.attr("aria-label", text("Refresh your work"))
+			.on("click", refresh)
+			.appendTo(toolbar);
+		$("<span class='th-desk-freshness' role='status' aria-live='polite'></span>").appendTo(toolbar);
 		// Page-only roles may have no native workspace sidebar or its Logout menu.
 		$("<button type='button' class='btn btn-secondary btn-sm th-sign-out'></button>")
 			.text(text("Sign out"))
 			.on("click", () => frappe.app.logout())
-			.appendTo(header);
+			.appendTo(toolbar);
 		$("<nav class='th-desk-strip' aria-label='Your desks'></nav>").appendTo(header);
 	}
 
-	function renderDeskStrip(wrapper, desks) {
+	function renderDeskStrip(wrapper, desks, activeSlug) {
 		const strip = wrapper.find(".th-desk-strip").empty();
 		if (!desks || !desks.length) return;
 		$("<span class='th-desk-strip-label'></span>").text(text("Your desks:")).appendTo(strip);
 		desks.forEach((desk) => {
 			$("<button type='button' class='btn btn-secondary btn-xs th-desk-link'></button>")
-				.text(text(desk.title))
+				.text(text(desk.title.replace(/^TOEFL House /, "")))
 				.attr("aria-label", text("Open " + desk.title))
+				.attr("aria-current", desk.slug === activeSlug ? "page" : "false")
 				.on("click", () => frappe.set_route(desk.slug))
 				.appendTo(strip);
 		});
@@ -1611,6 +1619,10 @@ frappe.provide("toefl_house.role_desks");
 	}
 
 	function openGuidedAction(action) {
+		// A form can outlive navigation. Refresh its originating desk, not
+		// whichever cached page happens to have been opened most recently.
+		const reloadOrigin = currentReload;
+		const refreshOriginSearch = currentSearchRefresh;
 		if (action.endpoint === "toefl_house.finance.collections.get_collection_receipt") {
 			loadCollectionReceipt(action.args.payment_entry);
 			return;
@@ -2173,18 +2185,18 @@ frappe.provide("toefl_house.role_desks");
 							} catch (error) {
 								dialog.hide();
 								frappe.msgprint(text("Recovery settings were saved. Turn backup on from Configuration before running your first backup."));
-								if (typeof currentReload === "function") currentReload();
+								if (typeof reloadOrigin === "function") reloadOrigin();
 								return;
 							}
 						}
 						dialog.hide();
 						resultMessage(action.label, response.message);
 						if (typeof action.refresh === "function") action.refresh();
-						else if (typeof currentReload === "function") currentReload();
+						else if (typeof reloadOrigin === "function") reloadOrigin();
 						// The searched row often carries an optimistic version.
 						// After any successful write, update both the queue and the
 						// currently open search so Reception does not act on stale data.
-						if (typeof currentSearchRefresh === "function") currentSearchRefresh();
+						if (typeof refreshOriginSearch === "function") refreshOriginSearch();
 					},
 					error(response) {
 						commandPending = false;
@@ -2291,8 +2303,29 @@ frappe.provide("toefl_house.role_desks");
 
 	function loadSections(container, payload) {
 		container.empty();
-		(payload.sections || []).forEach((sectionPayload) => {
+		const sections = Array.isArray(payload.sections) ? payload.sections : [];
+		// Website-inspired section shortcuts, built exclusively from the
+		// current authorized response. No new endpoints, records or privileges.
+		let index = null;
+		if (sections.length > 2) {
+			index = $("<nav class='th-work-index' aria-label='On this desk'></nav>").appendTo(container);
+			$("<p class='th-work-index-label'></p>").text(text("On this desk")).appendTo(index);
+			index = $("<div class='th-work-index-links'></div>").appendTo(index);
+		}
+		sections.forEach((sectionPayload) => {
 			const body = sectionShell(container, sectionPayload.title, sectionPayload.kind);
+			if (index) {
+				const heading = body.parent().find(".th-section-title").attr("tabindex", "-1");
+				$("<button type='button' class='btn btn-secondary btn-sm th-work-jump'></button>")
+					.text(text(sectionPayload.title))
+					.on("click", () => {
+						const target = heading[0];
+						if (!target || !target.isConnected) return;
+						target.focus({ preventScroll: true });
+						target.scrollIntoView({ block: "start", behavior: "instant" });
+					})
+					.appendTo(index);
+			}
 			const items = sectionPayload.items || sectionPayload.facts || [];
 			// Analytics sections may carry hero/groups even with no flat items
 			const hasAnalytics = sectionPayload.kind === "analytics" && (sectionPayload.hero || sectionPayload.groups);
@@ -2336,10 +2369,12 @@ frappe.provide("toefl_house.role_desks");
 		 * accumulates empty containers across reloads. */
 		let sections = body.find(".th-desk-sections");
 		if (!sections.length) sections = $("<div class='th-desk-sections'></div>").appendTo(body);
-		currentReload = () => loadDesk(page, surface, slug);
-		// The older fetch may still be pending. Remove its orphaned spinner
-		// before mounting the current request's one loading placeholder.
-		sections.find(".th-desk-pending-load").remove();
+		const freshness = body.find(".th-desk-freshness");
+		freshness.empty().text(text("Refreshing…"));
+		// Do not leave stale action buttons active during a refresh or after
+		// a failed request. Server-side command permissions remain authoritative.
+		sections.empty();
+		if (slug === "th-reception-desk") renderReceptionPrimaryAction(page, {});
 		const loadingWrap = $("<div class='th-section th-desk-pending-load'></div>").appendTo(sections);
 		loadingState(loadingWrap, "Loading your work…");
 		skeletonGrid(loadingWrap, 4);
@@ -2352,42 +2387,14 @@ frappe.provide("toefl_house.role_desks");
 					renderReceptionPrimaryAction(page, response.message || {});
 				}
 				loadSections(sections, response.message || {});
-				// Announce completion to screen readers
-				const announcement = $("<div class='th-visually-hidden' role='status' aria-live='polite'></div>")
-					.text(text("Your work has loaded. " + ((response.message || {}).sections || []).length + " sections available."));
-				sections.append(announcement);
-				if (typeof setTimeout === "function") {
-					setTimeout(() => announcement.remove(), 2000);
-				}
+				freshness.empty().text(text("Up to date"));
 			},
 			error() {
 				if (!isCurrent()) return;
-				loadingWrap.remove();
-				if (slug === "th-reception-desk") renderReceptionPrimaryAction(page, {});
-				const block = $("<section class='th-section'></section>").appendTo(sections);
-				$("<h2 class='th-section-title'></h2>").text(text("Your work")).appendTo(block);
-				const sectionBody = $("<div class='th-section-body'></div>").appendTo(block);
-				errorState(sectionBody, () => {
-					sectionBody.empty();
-					const retryLoading = loadingState(sectionBody, "Loading your work…");
-					frappe.call({
-						method: surface.endpoint,
-						callback(response) {
-							if (!isCurrent()) return;
-							sectionBody.parent().remove();
-							if (slug === "th-reception-desk") {
-								renderReceptionPrimaryAction(page, response.message || {});
-							}
-							loadSections(sections, response.message || {});
-						},
-						error() {
-							if (!isCurrent()) return;
-							sectionBody.empty();
-							/* Last resort: remount the whole desk cleanly. */
-							errorState(sectionBody, () => currentReload());
-						},
-					});
-				});
+				sections.empty();
+				freshness.empty().text(text("Not loaded — retry"));
+				const body_ = sectionShell(sections, "Your work");
+				errorState(body_, () => loadDesk(page, surface, slug));
 			},
 		});
 	}
@@ -2404,7 +2411,7 @@ frappe.provide("toefl_house.role_desks");
 		$("<div class='th-reception-quick-actions'></div>").appendTo(body);
 		// Search replies can arrive out of order; only the latest search owns the results.
 		const searchState = { revision: 0, lastQuery: "" };
-		currentSearchRefresh = () => {
+		page._thSearchRefresh = () => {
 			if (searchState.lastQuery) runSearch(surface, body, searchState.lastQuery, searchState);
 		};
 		const bar = $("<div class='th-search-bar'></div>").appendTo(body);
@@ -2716,18 +2723,35 @@ frappe.provide("toefl_house.role_desks");
 		// any truthy entry as already constructed and would show a blank page.
 		if (!frappe.pages[slug] || !frappe.pages[slug].tagName) return;
 		frappe.pages[slug].on_page_load = (wrapper) => {
-			currentSearchRefresh = null;
 			const page = frappe.ui.make_app_page({ parent: wrapper, title: text(surface.title), single_column: true });
+			const refresh = () => {
+				loadDesk(page, surface, slug);
+				if (page._thSearchRefresh) page._thSearchRefresh();
+			};
+			const activateDesk = () => {
+				currentReload = () => loadDesk(page, surface, slug);
+				currentSearchRefresh = page._thSearchRefresh || null;
+			};
+			// Frappe caches Pages. Re-entering a desk must not keep yesterday's
+			// queue or another desk's refresh callbacks. The initial page show
+			// reuses the first request rather than issuing a duplicate GET.
+			let firstShow = true;
+			frappe.pages[slug].on_page_show = () => {
+				activateDesk();
+				if (firstShow) { firstShow = false; return; }
+				refresh();
+			};
 			ensureStyleSheet();
 			if (page.main && page.main.addClass) page.main.addClass("th-page");
-			renderHeader(page, surface);
+			renderHeader(page, surface, refresh);
 			frappe.call({
 				method: DESK_REGISTRY,
 				callback(response) {
-					renderDeskStrip($(page.body), (response.message || {}).desks);
+					renderDeskStrip($(page.body), (response.message || {}).desks, slug);
 				},
 			});
 			mountSearch(page, surface);
+			activateDesk();
 			if (slug === "th-academic-setup") mountOwnerSetupPreview(page);
 			loadDesk(page, surface, slug);
 		};

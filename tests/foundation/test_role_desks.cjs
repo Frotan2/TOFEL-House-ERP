@@ -869,6 +869,41 @@ const hostileItem = {
 }
 
 {
+	// The initial route display reuses its first read; returning to a cached
+	// page and explicit refresh always obtain a new authorized snapshot.
+	const scenario = runScenario({ workPayload: payloadWith([hostileItem], "1"), deferWorkAfterFirst: true });
+	const initialActionCount = findAll(scenario.body, "th-queue-action").length;
+	assert(initialActionCount > 0, "fixture supplies available actions");
+	const show = scenario.frappe.pages["th-reception-desk"].on_page_show;
+	show();
+	assert.strictEqual(scenario.workCalls, 1, "initial show must not duplicate the load");
+	show();
+	assert.strictEqual(scenario.workCalls, 2, "cached desk is refreshed on return");
+	assert.strictEqual(findAll(scenario.body, "th-queue-action").length, 0, "stale queue actions are unavailable while refreshing");
+	assert(serialize(scenario.body).includes("Refreshing"));
+	const button = findAll(scenario.body, "th-desk-refresh")[0];
+	button.click();
+	assert.strictEqual(scenario.workCalls, 3, "refresh button requests latest snapshot");
+	scenario.pendingWorks[0].callback({ message: payloadWith([hostileItem], "old") });
+	assert.strictEqual(findAll(scenario.body, "th-queue-action").length, 0, "stale response cannot restore old actions");
+	scenario.pendingWorks[1].error();
+	assert(serialize(scenario.body).includes("Not loaded"), "failed refresh reports that data is unavailable");
+	assert.strictEqual(findAll(scenario.body, "th-queue-action").length, 0, "failed refresh cannot expose stale actions");
+	button.click();
+	scenario.pendingWorks[2].callback({ message: payloadWith([hostileItem], "new") });
+	assert(serialize(scenario.body).includes("Up to date"), "successful refresh confirms current snapshot");
+	assert.strictEqual(findAll(scenario.body, "th-queue-action").length, initialActionCount, "current actions restored");
+	assert.strictEqual(findAll(scenario.body, "th-desk-toolbar").length, 1, "no duplicate toolbar");
+	const shortcuts = findAll(scenario.body, "th-work-jump");
+	assert.deepStrictEqual(shortcuts.map(item => item.text()), ["Applicant funnel", "People in the funnel", "Ready for admission intake"], "only current authorized section labels appear");
+	assert.strictEqual(findAll(scenario.body, "th-work-index").length, 1, "no duplicate section index on refresh");
+	button.click();
+	assert.strictEqual(findAll(scenario.body, "th-work-jump").length, 0, "old shortcuts cannot survive a new request");
+	scenario.pendingWorks[3].callback({ message: { sections: [payloadWith([], "1").sections[0]] } });
+	assert.strictEqual(findAll(scenario.body, "th-work-index").length, 0, "short desks do not get unnecessary navigation");
+}
+
+{
 	// Error path: a failed desk load renders an explicit error with retry,
 	// and the retry recovers into the normal sections.
 	const scenario = runScenario({ workPayload: payloadWith([], "3"), failFirstWork: true });

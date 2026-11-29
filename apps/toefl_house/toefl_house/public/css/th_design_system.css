@@ -16,19 +16,18 @@
 /* ------------------------------------------------------------------ tokens */
 
 :root {
-	/* Type scale - 1.2 ratio keeps dense operational screens calm; display
-	 * scale steps up for executive analytics headings. */
+	/* Website-inspired editorial scale, adapted for dense daily work. */
 	--th-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
 		"Helvetica Neue", Arial, "Noto Sans", sans-serif;
 	--th-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	--th-fs-caption: 0.625rem;  /* 10px - chart labels, badge captions */
-	--th-fs-eyebrow: 0.6875rem; /* 11px - uppercase section labels */
-	--th-fs-meta: 0.75rem;      /* 12px - secondary/hint text */
-	--th-fs-body: 0.8125rem;    /* 13px - default operational text */
+	--th-fs-caption: 0.75rem;   /* 12px - chart labels, badge captions */
+	--th-fs-eyebrow: 0.75rem;   /* 12px - section labels */
+	--th-fs-meta: 0.8125rem;    /* 13px - secondary/hint text */
+	--th-fs-body: 0.875rem;     /* 14px - default operational text */
 	--th-fs-lead: 0.9375rem;    /* 15px - emphasised body */
-	--th-fs-title: 1.0625rem;   /* 17px - card and section titles */
-	--th-fs-display: 1.375rem;  /* 22px - page title */
-	--th-fs-hero: 1.75rem;      /* 28px - executive hero metric */
+	--th-fs-title: 1.125rem;    /* 18px - card and section titles */
+	--th-fs-display: 1.625rem;  /* 26px - page title */
+	--th-fs-hero: 2rem;         /* 32px - executive hero metric */
 
 	--th-lh-tight: 1.3;
 	--th-lh-body: 1.55;
@@ -52,23 +51,23 @@
 
 	--th-radius-xs: 2px;
 	--th-radius-sm: 4px;
-	--th-radius-md: 6px;
-	--th-radius-lg: 10px;
-	--th-radius-xl: 12px;
+	--th-radius-md: 10px;
+	--th-radius-lg: 14px;
+	--th-radius-xl: 18px;
 	--th-radius-pill: 999px;
 
-	/* Ink - neutral ramp, deliberately cool so long reading stays easy. */
-	--th-ink: #1b2430;
-	--th-ink-muted: #5b6779;
-	--th-ink-faint: #8792a3;
-	--th-ink-caption: #6b778c;
+	/* Warm neutral palette from TOEFL House site-v2/site.css, with readable secondary text. */
+	--th-ink: #242427;
+	--th-ink-muted: #55555b;
+	--th-ink-faint: #68656a;
+	--th-ink-caption: #625d62;
 	--th-surface: #ffffff;
-	--th-surface-sunken: #f6f8fa;
+	--th-surface-sunken: #faf9f8;
 	--th-surface-raised: #ffffff;
-	--th-surface-hover: #f1f4f8;
-	--th-line: #e3e8ef;
-	--th-line-strong: #cdd5e0;
-	--th-line-faint: #eef2f7;
+	--th-surface-hover: #f4f2f1;
+	--th-line: #e5e1e1;
+	--th-line-strong: #d0cacc;
+	--th-line-faint: #f4f2f1;
 
 	/* Brand accent - the red of the official TOEFL House logo
 	 * (docs/brand/README.md). Used for emphasis only, never as large fill,
@@ -100,9 +99,9 @@
 	--th-neutral-soft: #f1f4f8;
 	--th-neutral-border: #d0d8e2;
 
-	/* Executive accent - deep navy for hero metrics, distinct from operational blue */
-	--th-exec: #0f2a44;
-	--th-exec-soft: #e8eef6;
+	/* Executive emphasis - the website's deep brand red, not a status colour. */
+	--th-exec: #980616;
+	--th-exec-soft: #fde8e9;
 
 	/* Elevation - one soft shadow for raised cards, nothing heavier, so the
 	 * interface stays flat and print-friendly. */
@@ -112,7 +111,7 @@
 	--th-shadow-3: 0 8px 24px rgba(27, 36, 48, 0.10);
 	--th-shadow-focus: 0 0 0 3px rgba(200, 16, 46, 0.20);
 
-	--th-focus-ring: 0 0 0 3px rgba(200, 16, 46, 0.35);
+	--th-focus-ring: 0 0 0 3px #c00818;
 	--th-focus-ring-inset: inset 0 0 0 2px var(--th-accent);
 
 	--th-duration: 140ms;
@@ -135,10 +134,36 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
+.th-desk-toolbar {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--th-space-2);
+	margin-block: var(--th-space-3);
+}
+.th-desk-toolbar .th-desk-refresh,
+.th-desk-toolbar .th-sign-out {
+	min-block-size: 36px;
+}
+.th-desk-toolbar .th-sign-out {
+	margin-inline-start: auto;
+}
+.th-desk-freshness {
+	color: var(--th-ink-muted);
+	font-size: var(--th-fs-meta);
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
 .th-page-header {
 	margin-bottom: var(--th-space-5);
-	padding-bottom: var(--th-space-4);
-	border-bottom: 1px solid var(--th-line);
+	padding: clamp(16px, 2vw, 28px);
+	background: var(--th-surface);
+	border: 1px solid var(--th-line);
+	border-block-start: 4px solid var(--th-accent);
+	border-radius: var(--th-radius-xl);
+	box-shadow: var(--th-shadow-1);
+	min-inline-size: 0;
 }
 
 .th-eyebrow {
@@ -146,15 +171,16 @@
 	font-weight: var(--th-fw-semibold);
 	letter-spacing: 0.08em;
 	text-transform: uppercase;
-	color: var(--th-ink-faint);
+	color: var(--th-exec);
 	margin: 0 0 var(--th-space-2);
 }
 
 .th-page-title {
-	font-size: var(--th-fs-display);
-	font-weight: var(--th-fw-semibold);
+	font-size: clamp(1.5rem, 2.4vw, 2rem);
+	font-weight: var(--th-fw-bold);
 	line-height: var(--th-lh-tight);
-	letter-spacing: -0.01em;
+	letter-spacing: -0.035em;
+	overflow-wrap: anywhere;
 	margin: 0 0 var(--th-space-2);
 	color: var(--th-ink);
 }
@@ -567,8 +593,24 @@
  * app keeps looking like a healthy Frappe installation. */
 .th-page .btn {
 	border-radius: var(--th-radius-md);
-	font-weight: var(--th-fw-medium);
-	transition: all var(--th-duration) var(--th-easing);
+	font-weight: var(--th-fw-semibold);
+	min-block-size: 36px;
+	white-space: normal;
+	transition: background-color var(--th-duration) var(--th-easing),
+		border-color var(--th-duration) var(--th-easing),
+		box-shadow var(--th-duration) var(--th-easing);
+}
+.th-page .btn-primary {
+	background: var(--th-exec);
+	border-color: var(--th-exec);
+	color: #fff;
+}
+.th-page .btn-primary:hover:not(:disabled) {
+	background: var(--th-accent-hover);
+	border-color: var(--th-accent-hover);
+}
+.th-page .btn-primary:disabled {
+	opacity: 0.65;
 }
 
 .th-page .btn-sm {
@@ -607,6 +649,59 @@
 	border-radius: var(--th-radius-md);
 }
 
+.th-work-index {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--th-space-2);
+	margin-block-end: var(--th-space-5);
+	padding: var(--th-space-4);
+	border: 1px solid var(--th-line);
+	border-inline-start: 4px solid var(--th-accent);
+	border-radius: var(--th-radius-lg);
+	background: var(--th-surface);
+	min-inline-size: 0;
+}
+.th-work-index-label {
+	margin: 0;
+	color: var(--th-ink);
+	font-size: var(--th-fs-meta);
+	font-weight: var(--th-fw-bold);
+}
+.th-work-index-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--th-space-2);
+	min-inline-size: 0;
+}
+.th-work-index .th-work-jump {
+	color: var(--th-exec);
+	background: var(--th-surface-sunken);
+	border: 1px solid var(--th-accent-border);
+	max-inline-size: 100%;
+	overflow-wrap: anywhere;
+	text-align: start;
+}
+.th-work-index .th-work-jump:hover {
+	background: var(--th-accent-soft);
+	border-color: var(--th-accent);
+}
+.th-section-title[tabindex="-1"] {
+	scroll-margin-block-start: 6rem;
+}
+.th-section-title[tabindex="-1"]:focus {
+	outline: 2px solid var(--th-accent);
+	outline-offset: 4px;
+}
+@media (max-width: 767.98px) {
+	.th-work-index {
+		padding: var(--th-space-3);
+	}
+	.th-work-index .th-work-jump {
+		flex: 1 1 10rem;
+		min-block-size: 44px;
+	}
+}
+
 .th-desk-strip-label {
 	font-size: var(--th-fs-meta);
 	font-weight: var(--th-fw-semibold);
@@ -615,6 +710,17 @@
 
 .th-desk-link {
 	margin: 0;
+	min-inline-size: 0;
+	text-align: center;
+}
+.th-desk-link[aria-current="page"] {
+	background: var(--th-accent-soft);
+	border-color: var(--th-accent-border);
+	color: var(--th-exec);
+	font-weight: var(--th-fw-bold);
+}
+.th-desk-link[aria-current="page"]:hover {
+	background: var(--th-accent-soft);
 }
 
 .th-section-body {
@@ -630,7 +736,18 @@
 
 .th-search-input {
 	flex: 1 1 auto;
+	min-inline-size: 0;
+	min-block-size: 44px;
 	margin: 0;
+	border-radius: var(--th-radius-md);
+	border-color: var(--th-line-strong);
+}
+.th-reception-intake {
+	padding: clamp(14px, 2vw, 24px);
+	background: var(--th-surface);
+	border: 1px solid var(--th-line);
+	border-radius: var(--th-radius-lg);
+	box-shadow: var(--th-shadow-1);
 }
 
 .th-search-results {
@@ -698,7 +815,8 @@
 .th-fact {
 	background: var(--th-surface);
 	border: 1px solid var(--th-line);
-	border-radius: var(--th-radius-md);
+	border-radius: var(--th-radius-lg);
+	min-inline-size: 0;
 	box-shadow: var(--th-shadow-1);
 	padding: var(--th-space-3) var(--th-space-4);
 	transition: border-color var(--th-duration) var(--th-easing),
@@ -796,7 +914,7 @@
 
 /* Executive analytics band - hero metrics with distinct visual treatment */
 .th-exec-band {
-	background: linear-gradient(135deg, var(--th-exec) 0%, #1a3a5c 100%);
+	background: linear-gradient(125deg, var(--th-exec) 0%, #c00818 100%);
 	border-radius: var(--th-radius-xl);
 	padding: var(--th-space-5) var(--th-space-6);
 	margin-bottom: var(--th-space-6);
@@ -826,13 +944,13 @@
 	font-weight: var(--th-fw-semibold);
 	letter-spacing: 0.08em;
 	text-transform: uppercase;
-	color: rgba(255,255,255,0.7);
+	color: #fff;
 	margin: 0;
 }
 
 .th-exec-band-updated {
 	font-size: var(--th-fs-caption);
-	color: rgba(255,255,255,0.5);
+	color: #fff;
 }
 
 .th-exec-grid {
@@ -856,14 +974,14 @@
 
 .th-exec-metric-label {
 	font-size: var(--th-fs-meta);
-	color: rgba(255,255,255,0.75);
+	color: #fff;
 	margin-top: var(--th-space-1);
 	font-weight: var(--th-fw-medium);
 }
 
 .th-exec-metric-definition {
 	font-size: var(--th-fs-caption);
-	color: rgba(255,255,255,0.5);
+	color: #fff;
 	margin-top: 2px;
 	line-height: var(--th-lh-body);
 }
@@ -971,6 +1089,8 @@
 	background: var(--th-surface);
 	border: 1px solid var(--th-line);
 	border-radius: var(--th-radius-lg);
+	box-shadow: var(--th-shadow-1);
+	min-inline-size: 0;
 	padding: var(--th-space-4);
 	display: flex;
 	flex-direction: column;
@@ -1257,6 +1377,7 @@
 }
 
 .th-queue thead th {
+	background: var(--th-surface-sunken);
 	font-size: var(--th-fs-eyebrow);
 	font-weight: var(--th-fw-semibold);
 	letter-spacing: 0.08em;
@@ -1349,7 +1470,9 @@
 
 .th-queue-action-cell .th-queue-action {
 	margin: 0;
-	white-space: nowrap;
+	white-space: normal;
+	max-inline-size: 100%;
+	overflow-wrap: anywhere;
 }
 
 /* Contextual secondary actions sit beside the primary one. */
@@ -1840,4 +1963,33 @@
 @media (max-width: 620px) {
 	.th-placement-toolbar .btn, .th-placement-controls .btn { width: 100%; }
 	.th-placement-label { min-width: 100%; }
+}
+
+/* Compact touch targets; keep native form and report behavior unchanged. */
+@media (max-width: 767.98px) {
+	.th-desk-toolbar .th-desk-refresh,
+	.th-desk-toolbar .th-sign-out,
+	.th-desk-strip .th-desk-link,
+	.th-page .th-queue-action,
+	.th-search-bar .btn {
+		min-block-size: 44px;
+	}
+	.th-page-header {
+		padding: var(--th-space-4);
+	}
+	.th-desk-toolbar .th-sign-out {
+		margin-inline-start: 0;
+	}
+	.th-desk-strip .th-desk-link {
+		flex: 1 1 9rem;
+	}
+}
+@media (forced-colors: active) {
+	.th-page :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+		outline: 2px solid Highlight;
+		outline-offset: 2px;
+	}
+	.th-desk-link[aria-current="page"] {
+		border: 2px solid Highlight;
+	}
 }

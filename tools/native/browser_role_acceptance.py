@@ -202,8 +202,22 @@ def qualify(base_url: str, destination: Path):
                         assert heading.inner_text() == title, (slug, "mounted title")
                         desk.locator(".th-desk-sections .th-section").first.wait_for(state="visible")
                         page.wait_for_function("Array.from(document.styleSheets).some(s => s.href && new URL(s.href).pathname === '/assets/toefl_house/css/th_design_system.css')")
+                        desk.locator(".th-desk-freshness").get_by_text("Up to date", exact=True).wait_for()
                         sections = desk.locator(".th-desk-sections .th-section").count()
                         assert sections == len(payload["sections"]) and sections > 0, (slug, "sections", sections)
+                        # Qualify the real DOM, not merely the stylesheet's presence.
+                        jumps = desk.locator(".th-work-jump")
+                        assert jumps.count() == (sections if sections > 2 else 0), (slug, "section shortcuts")
+                        if sections > 2:
+                            jumps.last.click()
+                            target = desk.locator(".th-desk-sections .th-section-title").last
+                            assert target.evaluate("(el) => document.activeElement === el"), (slug, "jump focus")
+                            if mobile:
+                                assert jumps.first.evaluate("(el) => el.getBoundingClientRect().height >= 44")
+                            page.evaluate("window.scrollTo(0, 0)")
+                        assert desk.locator(".th-page-header").evaluate(
+                            "(el) => el.scrollWidth <= el.clientWidth + 2"
+                        ), (slug, "header overflow")
                         assert not desk.locator(".th-desk-sections .th-alert-title").count(), (slug, "error state")
                         assert not errors, (slug, "JavaScript exceptions", errors)
                         assert not failed_assets, (slug, "failed assets", failed_assets)
