@@ -2279,3 +2279,95 @@ jobs:
           path: ${{ runner.temp }}/customer-installer/
           if-no-files-found: error
           compression-level: 0
+
+  # A successful exact-main build already supplies the verified executable.
+  # Publish that same binary, never a second installer or an update grant.
+  publish-internal-setup:
+    needs: [image, windows-worktree-eol, offline-windows-installer]
+    if: success() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    concurrency:
+      group: internal-setup-publication
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Authenticate the exact-main installer and publish a direct EXE
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="repos/$GITHUB_REPOSITORY"
+          if [ "$(gh api "$base/git/ref/heads/main" --jq '.object.sha')" != "$GITHUB_SHA" ]; then
+            echo 'A newer main revision exists; do not publish stale installer.'
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/installer"
+          mkdir "$dir"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "TOEFL-House-ERP-Offline-Setup-TEST-$GITHUB_SHA" --dir "$dir"
+          old="$dir/TOEFL-House-ERP-Setup-TEST.exe"
+          test -f "$old" && test ! -L "$old"
+          test -f "$old.sha256" && test ! -L "$old.sha256"
+          test "$(find "$dir" -type f | wc -l)" -eq 2
+          hash="$(sha256sum "$old" | cut -d' ' -f1)"
+          test "$(awk '{print $1}' "$old.sha256")" = "$hash"
+          test "$(stat -c %s "$old")" -lt 2147483648
+          gh attestation verify "$old" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/product-image.yml" --source-digest "$GITHUB_SHA"
+          exe="TOEFL-House-ERP-Setup.exe"
+          mv "$old" "$dir/$exe"
+          printf '%s  %s\n' "$hash" "$exe" > "$dir/$exe.sha256"
+          checksum="$(sha256sum "$dir/$exe.sha256" | cut -d' ' -f1)"
+          size="$(stat -c %s "$dir/$exe")"
+          tag="internal-setup-${GITHUB_SHA:0:12}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes" <<EOF
+          Direct Windows installer for a new, empty institute PC. The exact source has passed hosted image, browser, native, Windows packaging and release checks.
+
+          Source: $GITHUB_SHA
+          Build: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          EXE SHA-256: $hash
+
+          Unsigned internal build; the local graphical Owner activation is required before real records. Hosted qualification is not physical Windows acceptance. This prerelease does not grant production authorization, enable signed updates, or permit reinstalling over an existing site.
+
+          [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/INSTALL-NEW-INSTITUTE-PC.md)
+          EOF
+          # A prior run may have created a draft before interruption. Reuse only
+          # its exact tag and target; never overwrite an existing asset.
+          gh api --paginate "$base/releases?per_page=100" | jq -s --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]' > "$RUNNER_TEMP/matches.json"
+          count="$(jq length "$RUNNER_TEMP/matches.json")"
+          test "$count" -le 1
+          if [ "$count" -eq 0 ]; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "TOEFL House ERP | Internal Windows Setup ${GITHUB_SHA:0:12}" --notes-file "$notes"
+            gh api --paginate "$base/releases?per_page=100" | jq -s --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]' > "$RUNNER_TEMP/matches.json"
+          fi
+          jq -e --arg rev "$GITHUB_SHA" 'length == 1 and .[0].target_commitish == $rev and .[0].prerelease == true' "$RUNNER_TEMP/matches.json" >/dev/null
+          id="$(jq -r '.[0].id' "$RUNNER_TEMP/matches.json")"
+          gh api "$base/releases/$id" > "$RUNNER_TEMP/release.json"
+          for name in "$exe" "$exe.sha256"; do
+            if [ "$name" = "$exe" ]; then expected="$hash"; else expected="$checksum"; fi
+            if jq -e --arg name "$name" 'any(.assets[]; .name == $name)' "$RUNNER_TEMP/release.json" >/dev/null; then
+              jq -e --arg name "$name" --arg digest "sha256:$expected" 'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' "$RUNNER_TEMP/release.json" >/dev/null
+            else
+              test "$(jq -r .draft "$RUNNER_TEMP/release.json")" = true
+              gh release upload "$tag" "$dir/$name" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+          gh api "$base/releases/$id" > "$RUNNER_TEMP/release.json"
+          jq -e --arg name "$exe" --arg digest "sha256:$hash" --arg checksum "sha256:$checksum" --argjson size "$size" '
+            .prerelease == true and (.assets|length) == 2
+            and any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded" and .size == $size)
+            and any(.assets[]; .name == ($name + ".sha256") and .digest == $checksum and .state == "uploaded")
+          ' "$RUNNER_TEMP/release.json" >/dev/null
+          if [ "$(gh api "$base/git/ref/heads/main" --jq '.object.sha')" != "$GITHUB_SHA" ]; then
+            echo 'Main advanced during upload; leave the draft unpublished.'
+            exit 0
+          fi
+          if [ "$(jq -r .draft "$RUNNER_TEMP/release.json")" = true ]; then
+            gh api --method PATCH "$base/releases/$id" -F draft=false -F prerelease=true > /dev/null
+          fi
+          test "$(gh api "$base/git/ref/tags/$tag" --jq '.object.sha')" = "$GITHUB_SHA"
+          gh api "$base/releases/$id" --jq '{tag_name,draft,prerelease,assets:[.assets[]|{name,digest,size,browser_download_url}]}'
