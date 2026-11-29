@@ -861,7 +861,7 @@
 
 /* Executive analytics band - hero metrics with distinct visual treatment */
 .th-exec-band {
-	background: linear-gradient(135deg, var(--th-exec) 0%, #1a3a5c 100%);
+	background: linear-gradient(125deg, var(--th-exec) 0%, #c00818 100%);
 	border-radius: var(--th-radius-xl);
 	padding: var(--th-space-5) var(--th-space-6);
 	margin-bottom: var(--th-space-6);
@@ -891,13 +891,13 @@
 	font-weight: var(--th-fw-semibold);
 	letter-spacing: 0.08em;
 	text-transform: uppercase;
-	color: rgba(255,255,255,0.7);
+	color: #fff;
 	margin: 0;
 }
 
 .th-exec-band-updated {
 	font-size: var(--th-fs-caption);
-	color: rgba(255,255,255,0.5);
+	color: #fff;
 }
 
 .th-exec-grid {
@@ -921,14 +921,14 @@
 
 .th-exec-metric-label {
 	font-size: var(--th-fs-meta);
-	color: rgba(255,255,255,0.75);
+	color: #fff;
 	margin-top: var(--th-space-1);
 	font-weight: var(--th-fw-medium);
 }
 
 .th-exec-metric-definition {
 	font-size: var(--th-fs-caption);
-	color: rgba(255,255,255,0.5);
+	color: #fff;
 	margin-top: 2px;
 	line-height: var(--th-lh-body);
 }
