@@ -1,10 +1,10 @@
 # Customer updates — controlled Windows release process
 
 **Availability:** The update mechanism is implemented but its release channel is
-disabled. Production authorization remains **REJECT / NO-GO**. It cannot be
-used with real institute records until the exact installed release, independent
-acceptance, verified backup, two-person recovery authorization and signed
-release channel have all been approved.
+disabled. This is separate from fresh internal installation and authenticated
+single-Owner activation. Updating an existing site requires the exact approved
+release, verified backup, the applicable recovery authorization and signed
+release channel. Do not use fresh Setup as an update.
 
 This guide describes the **English-language** customer workflow and the
 separate provider-only procedure. It is not permission to activate updates.
