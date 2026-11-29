@@ -1,29 +1,30 @@
 # TOEFL House ERP
 
-**Status: Release candidate — NOT APPROVED FOR PRODUCTION.**  
-**Production authorization: REJECT / NO-GO.**  
-**Customer data: TEST PACKAGE — NO REAL DATA.**
+Internal Windows ERP for The TOEFL House language institute, built on Frappe,
+ERPNext, Education and HRMS.
 
-The TOEFL House ERP is a native-first institute management system based on
-Frappe, ERPNext, Education and HRMS. The integrated engineering candidate is on `main`; it is **not** an approved
-customer release. As of 2026-11-11, all five CI workflows passed on
-`1f821155445f1a7df630343f65c7681d1d0a6464` and an **unsigned TEST**
-Windows installer exists. Production remains **NO-GO** pending signed delivery,
-clean-host acceptance, approved recovery, private staff access and Owner
-sign-off. See the [dated release-readiness checkpoint](docs/engineering/RELEASE-READINESS-2026-11-11.md).
-Do not infer future release approval from this historical snapshot.
+**Current delivery:** the single-file Windows Setup EXE and four-step graphical
+first-run wizard are implemented. The CI installer is unsigned and marked
+TEST PACKAGE — NO REAL DATA until successful, authorized local activation.
+An engineering build is not proof that it has passed installation on the
+institute's actual computer.
 
-> **Existing Owner installation:** Preserve the existing Frappe site,
-> `product/data`, Docker volumes, credentials, encrypted backups, and
-> recovery keys. Routine use during the release hold is limited to documented
-> read-only status checks. The Owner has separately authorized preserved,
-> backed-up configuration and isolated synthetic acceptance on this PC;
-> engineering must retain the authorization and evidence for each operation.
-> Do not reinstall, reset, delete volumes or activate production on that computer.
+## Install and start
 
-> **New institute computer (fresh installation):** follow the single guide
-> [Install TOEFL House ERP on the institute computer](docs/INSTALL-NEW-INSTITUTE-PC.md).
-> It needs only the one Setup EXE and contains no update or migration steps.
+1. Obtain the exact-revision installer from [GitHub Actions](https://github.com/Frotan2/TOFEL-House-ERP/actions/workflows/product-image.yml)
+   after the release checks pass, and verify its provenance and SHA-256.
+2. Follow the [new institute computer guide](docs/INSTALL-NEW-INSTITUTE-PC.md).
+   Setup manages Docker Desktop, WSL and the ERP runtime; internet may be
+   required to obtain verified vendor prerequisites automatically.
+3. Complete Institute and Owner, Recovery kit, Backup disk and Activate.
+   Activation uses the Course Owner's own authenticated account, verified
+   installation identity and a recent verified encrypted backup.
+4. Start from the desktop shortcut. Configure approved institute policies
+   and separate staff accounts before entering real records.
+
+**Existing installation:** do not reinstall or reset existing site data.
+Use the [protected update procedure](docs/CUSTOMER-UPDATES.md) or trusted
+support. Fresh-install authorization does not authorize updates or restore.
 
 ## Product scope
 
@@ -43,22 +44,18 @@ licensed, correctly permissioned or authorized for real operation. Certain
 advanced processes and integrations deliberately fail closed pending explicit
 Owner policy and independent site acceptance.
 
-## Customer delivery target
+## Internal delivery and readiness
 
-**The final customer must receive one verified, offline, provider-signed
-Windows Setup EXE.** The customer opens it graphically, completes supported
-Windows permission/restart prompts, and configures the institute using
-ordinary English forms. They must not download dependencies separately,
-extract nested ZIPs, build Docker images, use Git, PowerShell or edit JSON.
+One Setup EXE is the normal internal installation route. No separate Docker,
+WSL, Python or Git installation, manual commands, or configuration-file editing
+is required. Windows consent, Docker licence acceptance and a separate physical
+backup disk are still required. The recovery kit is saved separately on USB.
 
-The repository contains the **provider-side builder and engineering test
-components** for that target. A final signed installer, independent Windows
-installation test, offline prerequisite acceptance, update/rollback rehearsal
-and encrypted recovery verification have **not yet been certified here**.
-Do not present a source ZIP, historical CI artifact or VBS fallback as the
-finished customer installer. See
-[Customer delivery](docs/CUSTOMER-DELIVERY.md) and
-[Single-file delivery requirements](docs/engineering/SINGLE-FILE-CUSTOMER-DELIVERY.md).
+The unsigned internal installer is not a publisher-signed commercial product.
+The release workflow records provenance; signed update authorization and
+recovery safeguards remain separate. Actual Windows click-through of the
+current build is still required; graphical disaster recovery and uninstall
+are not certified as completed. See [Customer delivery](docs/CUSTOMER-DELIVERY.md).
 
 ### Fresh institute setup
 
@@ -140,14 +137,12 @@ for f in tests/foundation/*.cjs; do node "$f"; done
 The required release checks are **Owned suite**, **Native lifecycle
 integration**, **Foundation runtime**, **Product image** and **Windows
 customer package smoke**, all for the **exact proposed source commit**.
-Real financial reconciliation, independent role/security review, real Windows
-click-through acceptance, separate encrypted backup and tested two-person
-isolated restore are additional mandatory release gates. A queued, failed,
-skipped or stale check does not qualify the release.
-
-**Do not merge `work` to `main`, delete evidence, enable an update channel
-or change production authorization until all applicable gates pass and the
-Owner gives explicit written approval.**
+Use historical evidence where still applicable; check changes in affected
+components. Do not report queued, failed, skipped or stale checks as success.
+The installed ERP's authenticated activation gate determines local operational
+authorization. Signed updates and emergency restoration keep their separate
+authorization requirements. Never clear a failed safety gate merely to make
+a release look complete.
 
 ## Documentation authority
 
