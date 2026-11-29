@@ -41,6 +41,27 @@ try {
         $env:PSExecutionPolicyPreference = $savedProcessPolicy
     }
 
+    # Reopening the identical factory payload may resume only before any
+    # local data exists. These are real .NET filesystem tests on Windows.
+    $resumeTarget = Join-Path $temp 'resume'
+    $resumeData = Join-Path $resumeTarget 'product/data'
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $resumeData))
+    if (-not [CustomerSetup]::CanResumeUnclaimedSetup($resumeTarget)) {
+        throw 'A published payload without data must be resumable.'
+    }
+    [void][IO.Directory]::CreateDirectory($resumeData)
+    if (-not [CustomerSetup]::CanResumeUnclaimedSetup($resumeTarget)) {
+        throw 'An empty data folder must be resumable.'
+    }
+    foreach ($state in @('.installation-claim', 'secrets', 'sites', 'updates')) {
+        $marker = Join-Path $resumeData $state
+        [IO.File]::WriteAllText($marker, 'synthetic')
+        if ([CustomerSetup]::CanResumeUnclaimedSetup($resumeTarget)) {
+            throw "Automatic installation must refuse existing state: $state"
+        }
+        Remove-Item -LiteralPath $marker -Force
+    }
+
     function Make-Zip([string]$path, [string[]]$names) {
         $zip = [IO.Compression.ZipFile]::Open($path, [IO.Compression.ZipArchiveMode]::Create)
         try {
