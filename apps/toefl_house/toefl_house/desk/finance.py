@@ -30,6 +30,7 @@ from toefl_house.desk import (
 )
 
 from toefl_house.finance import cashier as cashier_money
+from toefl_house.finance.executive_reporting import executive_cash_facts
 from toefl_house.finance import taxes as tax_configuration
 from toefl_house.finance import shamsi as solar_calendar
 from toefl_house.desk.collections import finance_sections
@@ -1228,6 +1229,18 @@ def _cash_close_sections(day):
         empty_title="No company tax state",
         empty_body="No company is assigned to you, so there is no tax setting to show.")
 
+    # Use the same already scoped cashier records. Additional month-opening
+    # GL reads are only available to a login with native GL read permission.
+    def month_opening(company, accounts, first_day):
+        try:
+            return cashier_money.drawer_balances(company, accounts, first_day)
+        except (frappe.PermissionError, frappe.ValidationError):
+            return []
+
+    reader = month_opening if frappe.has_permission("GL Entry", "read", user=frappe.session.user) else None
+    daily_facts, monthly_facts = executive_cash_facts(day, position, history, reader)
+    cash["facts"].extend(daily_facts)
+    history_section["facts"] = monthly_facts
     return cash, tax_section, history_section
 
 
