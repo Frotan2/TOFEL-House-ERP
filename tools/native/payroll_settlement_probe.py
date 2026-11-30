@@ -182,14 +182,36 @@ def run(company):
         else:
             raise AssertionError("Overpayment proposal was accepted")
         assert frappe.db.count("Journal Entry", {"company": company}) == before
+        from toefl_house.finance.payroll_receipt import posted_receipt
+        receipt_header = dict(frappe.db.get_value("Journal Entry", combined.name,
+            ["name", "company", "posting_date", "docstatus", "voucher_type",
+             "total_debit", "total_credit", "cheque_no"], as_dict=True))
+        receipt_ledger = frappe.get_all("GL Entry", filters={
+            "company": company, "voucher_type": "Journal Entry", "voucher_no": combined.name,
+            "is_cancelled": 0}, fields=["name", "company", "posting_date", "voucher_type",
+                "voucher_no", "account", "account_currency", "party_type", "party",
+                "against_voucher_type", "against_voucher", "debit", "credit", "is_cancelled"])
+        receipt = posted_receipt(receipt_header, receipt_ledger, read_periods(),
+                                 [account(payable), account(cash)], currency)
+        assert receipt["total"] == Decimal(5000)
+        assert [row["amount"] for row in receipt["allocations"]] == [Decimal(2500), Decimal(2500)]
         combined.cancel()
         assert combined.docstatus == 2
+        receipt_header["docstatus"] = 2
+        try:
+            posted_receipt(receipt_header, receipt_ledger, read_periods(),
+                           [account(payable), account(cash)], currency)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Cancelled native journal produced a receipt")
         assert [r["outstanding"] for r in state("2026-11-25")] == [Decimal(2500), Decimal(10000)]
         return {"currency": currency, "native_payroll_entries": runs,
                 "native_payment_journals": payment_docs, "combined_journal": combined.name,
                 "balance_before_combined": 12500, "balance_after_combined": 7500,
                 "balance_after_cancel": 12500, "overpayment_refused": True,
-                "native_gl_balanced": True, "production_authorized": False}
+                "native_gl_balanced": True, "posted_receipt_verified": True,
+                "cancelled_receipt_refused": True, "production_authorized": False}
     finally:
         for key, value in original.items():
             frappe.db.set_single_value("Payroll Settings", key, value)
