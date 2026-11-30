@@ -195,8 +195,11 @@ independent-session payroll test, physical Windows acceptance and explicit Owner
   is not accepted as the required real concurrent payroll test. A subsequent real-site run
   [46379753256](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46379753256) failed
   because the initial probe timed out waiting for the second submission to enter a specific
-  instrumented query; this is not a pass or a proven application defect. A revised probe
-  observes both whole native submissions and their committed ledger outcome. Its result must
-  be reviewed before this gate can pass.
+  instrumented query. Revised real-site run [46381083229](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46381083229)
+  then failed on `QueryDeadlockError` / MariaDB 1020 (record changed since last read) while
+  reading locked GL rows. This is a real concurrent-transaction conflict, not a pass or proof
+  of overpayment. A further probe records the conflict, rolls back the entire losing transaction,
+  then tests a fresh-session retry and the committed ledger outcome. Its result must be reviewed
+  before this gate can pass; the application may surface the database conflict to the operator.
 - The publication workflow hardening in this review is a proposed branch change, not yet
   merged into main or proven against GitHub. Existing releases were not overwritten.

@@ -203,6 +203,12 @@ def run(company):
                 except worker_frappe.ValidationError as exc:
                     worker_frappe.db.rollback()
                     return {"status": "refused", "message": str(exc), "connection": connection, "started": started, "finished": time.monotonic()}
+                except worker_frappe.QueryDeadlockError as exc:
+                    # Report the actual database conflict, never treat it as a
+                    # business refusal. A separate session must re-submit after
+                    # complete rollback and prove the guard rejects overdraw.
+                    worker_frappe.db.rollback()
+                    return {"status": "transaction_conflict", "message": str(exc), "connection": connection, "started": started, "finished": time.monotonic()}
             finally:
                 worker_frappe.db.rollback()
                 worker_frappe.destroy()
@@ -225,8 +231,20 @@ def run(company):
                 release.set()
             outcomes = [first.result(timeout=90), second.result(timeout=90)]
         assert len({result["connection"] for result in outcomes}) == 2, outcomes
-        assert outcomes[0]["status"] == "committed" and outcomes[1]["status"] == "refused", outcomes
-        assert "Payroll settlement exceeds" in outcomes[1]["message"], outcomes
+        assert outcomes[0]["status"] == "committed", outcomes
+        assert outcomes[1]["status"] in ("refused", "transaction_conflict"), outcomes
+        retry = None
+        if outcomes[1]["status"] == "transaction_conflict":
+            # Model an explicit retry only in a new session/transaction after the
+            # failed one was completely rolled back and destroyed. This does not
+            # add automatic retry to production or hide the conflict outcome.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                retry = pool.submit(worker, drafts[1], False).result(timeout=90)
+            assert retry["connection"] not in {r["connection"] for r in outcomes}, retry
+            refusal = retry
+        else:
+            refusal = outcomes[1]
+        assert refusal["status"] == "refused" and "Payroll settlement exceeds" in refusal["message"], (outcomes, retry)
         assert max(r["started"] for r in outcomes) < min(r["finished"] for r in outcomes), outcomes
         frappe.db.rollback()  # discard the observer's old repeatable-read snapshot
         posted = frappe.get_all("GL Entry", filters={"company": company, "account": payable,
@@ -235,7 +253,8 @@ def run(company):
             "is_cancelled": 0}, fields=["voucher_no", "debit", "credit"], limit_page_length=10)
         assert len(posted) == 1 and Decimal(str(posted[0].debit)) == Decimal(8000), posted
         assert [r["outstanding"] for r in state("2026-11-25")] == [Decimal(2500), Decimal(2000)]
-        return {"outcomes": outcomes, "guard_lock_held_while_second_submit_pending": True,
+        return {"outcomes": outcomes, "fresh_session_retry": retry,
+                "guard_lock_held_while_second_submit_pending": True,
                 "posted_payroll_debit": 8000, "remaining_liability": 2000}
 
     try:
