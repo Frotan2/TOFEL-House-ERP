@@ -950,7 +950,8 @@ def work():
             cash_section,
             history_section,
             tax_section,
-        ] + payroll_reports + book_shop,
+            *payroll_reports,
+        ] + book_shop,
     }
 
 
