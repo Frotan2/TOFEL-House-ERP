@@ -19,6 +19,7 @@ from toefl_house.desk import (
     LIMIT_TODAY,
     count_or_unknown,
     guided_action,
+    native_report_links,
     issuable_plans,
     plan_with_components,
     project_count,
@@ -885,6 +886,38 @@ def work():
                 empty_body="Book sales start once the Books item group and its stock are set up.",
             )]
 
+    payroll_reports = []
+    if (not scope_filters("finance").get("branch")
+            and all(frappe.has_permission(doctype, "read", user=user)
+                    for doctype in ("GL Entry", "Payroll Entry", "Company", "Account", "Employee"))):
+        payroll_links = native_report_links((
+            ("Employee payroll balance and settlement proposal",
+             "TH Employee Payroll Balance", "GL Entry"),
+        ))
+        if payroll_links:
+            payroll_reports = [section(
+                "employee-payroll-report", "Employee payroll account", "links",
+                items=payroll_links,
+                empty_title="Payroll report not available",
+                empty_body="Native payroll and ledger permissions are required.",
+            )]
+
+    management_links = native_report_links((
+        ("Financial position", "Balance Sheet", "GL Entry"),
+        ("Trial balance", "Trial Balance", "GL Entry"),
+        ("Cash flow statement", "Cash Flow", "GL Entry"),
+        ("Supplier and other payables", "Accounts Payable", "Purchase Invoice"),
+        ("Budget versus actual", "Budget Variance Report", "Cost Center"),
+    ))
+    management_reports = [section(
+        "management-financial-statements", "Financial statements and planning", "links",
+        items=management_links,
+        empty_title="No authorized statements",
+        empty_body="Native report permissions and accounting configuration are required.",
+        notes="Select the company and reporting dates in each native report. "
+              "Budget variance requires approved budgets; cash movement is not profit.",
+    )] if management_links else []
+
     cash_section, tax_section, history_section = _cash_close_sections(day)
 
     return {
@@ -903,6 +936,8 @@ def work():
                     empty_title="No monthly cash facts available",
                     empty_body="Native cash scope and GL access are required."),
             *report_section(FINANCE_REPORTS),
+            *management_reports,
+            *payroll_reports,
             section("today", "Today", "queue", items=payment_items,
                     empty_title="No payments recorded today",
                     empty_body="No payment has been received for today. Payments appear here the moment they are posted."),
