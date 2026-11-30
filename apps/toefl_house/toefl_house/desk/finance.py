@@ -19,6 +19,7 @@ from toefl_house.desk import (
     LIMIT_TODAY,
     count_or_unknown,
     guided_action,
+    native_report_links,
     issuable_plans,
     plan_with_components,
     project_count,
@@ -884,6 +885,22 @@ def work():
                 empty_body="Book sales start once the Books item group and its stock are set up.",
             )]
 
+    payroll_reports = []
+    if (not scope_filters("finance").get("branch")
+            and all(frappe.has_permission(doctype, "read", user=user)
+                    for doctype in ("GL Entry", "Payroll Entry", "Company", "Account", "Employee"))):
+        payroll_links = native_report_links((
+            ("Employee payroll balance and settlement proposal",
+             "TH Employee Payroll Balance", "GL Entry"),
+        ))
+        if payroll_links:
+            payroll_reports = [section(
+                "employee-payroll-report", "Employee payroll account", "links",
+                items=payroll_links,
+                empty_title="Payroll report not available",
+                empty_body="Native payroll and ledger permissions are required.",
+            )]
+
     cash_section, tax_section, history_section = _cash_close_sections(day)
 
     return {
@@ -933,7 +950,7 @@ def work():
             cash_section,
             history_section,
             tax_section,
-        ] + book_shop,
+        ] + payroll_reports + book_shop,
     }
 
 
