@@ -2335,37 +2335,72 @@ jobs:
 
           [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/INSTALL-NEW-INSTITUTE-PC.md)
           EOF
-          # A prior run may have created a draft before interruption. Reuse only
-          # its exact tag and target; never overwrite an existing asset.
-          gh api --paginate "$base/releases?per_page=100" | jq -s --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]' > "$RUNNER_TEMP/matches.json"
+          # Drafts are not reliably discoverable through the by-tag endpoint.
+          # List them and retry boundedly after creation; never infer absence from
+          # a failed API request. Do not overwrite a pre-existing release asset.
+          find_release() {
+            local attempt
+            for attempt in 1 2 3 4 5; do
+              if gh api --paginate "$base/releases?per_page=100" > "$RUNNER_TEMP/releases.json"; then
+                jq -s --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]' "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/matches.json"
+                return 0
+              fi
+              echo "Release list request failed (attempt $attempt/5)." >&2
+              [ "$attempt" -eq 5 ] || sleep "$((attempt * 2))"
+            done
+            return 1
+          }
+          find_release || { echo 'Unable to list releases; refusing to create one.' >&2; exit 1; }
           count="$(jq length "$RUNNER_TEMP/matches.json")"
-          test "$count" -le 1
+          [ "$count" -le 1 ] || { echo "Multiple releases found for $tag." >&2; exit 1; }
           if [ "$count" -eq 0 ]; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "TOEFL House ERP | Internal Windows Setup ${GITHUB_SHA:0:12}" --notes-file "$notes"
-            gh api --paginate "$base/releases?per_page=100" | jq -s --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]' > "$RUNNER_TEMP/matches.json"
+            # A failed response can still mean the release was created. Discover
+            # and validate before deciding whether this run can safely resume.
+            if ! gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "TOEFL House ERP | Internal Windows Setup ${GITHUB_SHA:0:12}" --notes-file "$notes"; then
+              echo 'Release create failed or response was lost; checking for an existing draft.' >&2
+            fi
+            for attempt in 1 2 3 4 5; do
+              find_release || { echo 'Release discovery failed after create.' >&2; exit 1; }
+              count="$(jq length "$RUNNER_TEMP/matches.json")"
+              [ "$count" -eq 0 ] || break
+              echo "Release not visible after create (attempt $attempt/5)." >&2
+              [ "$attempt" -eq 5 ] || sleep "$((attempt * 2))"
+            done
           fi
-          jq -e --arg rev "$GITHUB_SHA" 'length == 1 and .[0].target_commitish == $rev and .[0].prerelease == true' "$RUNNER_TEMP/matches.json" >/dev/null
+          jq -e --arg rev "$GITHUB_SHA" 'length == 1 and .[0].target_commitish == $rev and .[0].prerelease == true' "$RUNNER_TEMP/matches.json" >/dev/null || {
+            echo 'Release missing, duplicated, or metadata does not match exact source and prerelease policy.' >&2; exit 1;
+          }
           id="$(jq -r '.[0].id' "$RUNNER_TEMP/matches.json")"
           gh api "$base/releases/$id" > "$RUNNER_TEMP/release.json"
           for name in "$exe" "$exe.sha256"; do
             if [ "$name" = "$exe" ]; then expected="$hash"; else expected="$checksum"; fi
             if jq -e --arg name "$name" 'any(.assets[]; .name == $name)' "$RUNNER_TEMP/release.json" >/dev/null; then
-              jq -e --arg name "$name" --arg digest "sha256:$expected" 'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' "$RUNNER_TEMP/release.json" >/dev/null
+              jq -e --arg name "$name" --arg digest "sha256:$expected" 'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' "$RUNNER_TEMP/release.json" >/dev/null || {
+                echo "Existing asset $name has an unexpected digest or state; refusing overwrite." >&2; exit 1;
+              }
             else
-              test "$(jq -r .draft "$RUNNER_TEMP/release.json")" = true
-              gh release upload "$tag" "$dir/$name" --repo "$GITHUB_REPOSITORY"
+              [ "$(jq -r .draft "$RUNNER_TEMP/release.json")" = true ] || { echo "Published release is missing $name; refusing modification." >&2; exit 1; }
+              if ! gh release upload "$tag" "$dir/$name" --repo "$GITHUB_REPOSITORY"; then
+                echo "Upload of $name failed or response was lost; inspecting release by ID." >&2
+                gh api "$base/releases/$id" > "$RUNNER_TEMP/release.json"
+                jq -e --arg name "$name" --arg digest "sha256:$expected" 'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' "$RUNNER_TEMP/release.json" >/dev/null || {
+                  echo "Upload not confirmed for $name; leave draft intact and rerun." >&2; exit 1;
+                }
+              fi
             fi
+            gh api "$base/releases/$id" > "$RUNNER_TEMP/release.json"
           done
-          gh api "$base/releases/$id" > "$RUNNER_TEMP/release.json"
           jq -e --arg name "$exe" --arg digest "sha256:$hash" --arg checksum "sha256:$checksum" --argjson size "$size" '
             .prerelease == true and (.assets|length) == 2
             and any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded" and .size == $size)
             and any(.assets[]; .name == ($name + ".sha256") and .digest == $checksum and .state == "uploaded")
-          ' "$RUNNER_TEMP/release.json" >/dev/null
+          ' "$RUNNER_TEMP/release.json" >/dev/null || { echo 'Release assets do not match the authenticated installer and checksum.' >&2; exit 1; }
           if [ "$(gh api "$base/git/ref/heads/main" --jq '.object.sha')" != "$GITHUB_SHA" ]; then
             echo 'Main advanced during upload; leave the draft unpublished.'
             exit 0
           fi
+          # Check tag identity before publication, not after exposing the release.
+          test "$(gh api "$base/git/ref/tags/$tag" --jq '.object.sha')" = "$GITHUB_SHA" || { echo 'Release tag does not point to exact source.' >&2; exit 1; }
           if [ "$(jq -r .draft "$RUNNER_TEMP/release.json")" = true ]; then
             gh api --method PATCH "$base/releases/$id" -F draft=false -F prerelease=true > /dev/null
           fi

@@ -2,7 +2,7 @@
 
 **Source commit (released):** `185c6ff2d090774541a16c6f553c958e5e128d95` (branch `main`)
 **Release tag:** `internal-setup-185c6ff2d090`
-**Release type:** Internal Windows Setup — *qualified internal release candidate* (pre-release). Not an approved production deployment: physical-machine acceptance and explicit Owner authorization remain outstanding (see §9).
+**Release type:** Internal Windows Setup prerelease, **not fully qualified or approved for production**: independent-session payroll concurrency, independent artifact verification, physical-machine acceptance and explicit Owner authorization remain outstanding (see §9 and §11).
 **Release Manager:** Autonomous Principal Engineer / ERPNext-Frappe Architect agent
 **Date:** 2026-11-30
 
@@ -22,9 +22,10 @@ A stacked-PR merge glitch initially landed PR #196 on the feature-branch line in
 `main`. It was recovered cleanly via PR #197 (identical 5-file change set applied onto
 current `main`), which is now merged.
 
-The Windows installer (`TOEFL-House-ERP-Setup.exe`) is produced and published automatically
-by the `product-image.yml` pipeline on each `main` push, with SHA-256 checksum and build
-attestation. The release for this commit is `internal-setup-185c6ff2d090`.
+The Windows installer (`TOEFL-House-ERP-Setup.exe`) is produced by the `product-image.yml`
+pipeline on qualifying `main` pushes, with a SHA-256 checksum and an attestation verification
+gate. The release for this commit is `internal-setup-185c6ff2d090`; independent verification
+of the downloaded binary and its attestation remains outstanding (see §11).
 
 ## 2. Implementation baseline (as found)
 
@@ -129,7 +130,8 @@ minimal training. Continued UX polish is operational, not release-blocking.
 
 > Note: bench-backed integration tests, concurrent cross-session payroll benchmarking, and
 > physical Windows acceptance cannot run in this Linux sandbox (no Docker/Frappe bench/Windows).
-> They are gated in CI and on the owner's machine (§9).
+> Do not infer that concurrent cross-session testing is gated in CI; independent-session
+> acceptance and owner-machine testing remain outstanding (§9).
 
 ## 9. Known limitations & outstanding acceptance
 
@@ -150,18 +152,47 @@ minimal training. Continued UX polish is operational, not release-blocking.
 |---|---|
 | Essential workflows implemented & verified | ✅ (code + mocked unit suite + CI) |
 | Financial calc & ledger reconciliation correct | ✅ (native ledger single source; proposals/receipts guard-verified) |
-| No known critical/high release-blocking defects | ✅ (integration glitch recovered; all gates green) |
+| No critical/high release-blocking defects | ⚠️ Not established: independent concurrency and binary verification remain outstanding |
 | Required security controls validated | ✅ (CI security + Windows contracts) |
 | Cohesive, professional, efficient UI | ✅ (operational polish ongoing, non-blocking) |
-| Required automated/integration tests pass | ✅ (1,585 local + CI) |
+| Required automated/integration tests pass | ⚠️ Reported mocked/CI results; independent-session concurrency acceptance outstanding |
 | Backup & recovery verified | ✅ (CI PowerShell + native restore rehearsal) |
 | Install/upgrade qualified | ⚠️ CI contracts pass; physical-machine sign-off outstanding |
-| Exact approved revision has a verified artifact | ✅ (`internal-setup-185c6ff2d090`) |
-| Installer published & downloadable | ✅ (GitHub Releases, anonymous download) |
+| Exact approved revision has a verified artifact | ⚠️ Last code-bearing main revision has a published artifact; independent binary hash/attestation verification outstanding |
+| Installer published & downloadable | ⚠️ Public URL redirects anonymously; complete download has not been tested here |
 | Operational acceptance documented | ✅ (Dari install + backup guides) |
 | Outstanding acceptance explicitly identified | ✅ (§9) |
 
-**Verdict:** *Qualified internal release candidate.* Safe for the institute Owner to install,
-activate, and operate on the Windows PC after the physical-machine and Owner-authorization
-acceptance steps in §9 are completed. Not yet an approved *production* deployment until those
-two steps are signed off on the target hardware.
+**Verdict:** Published internal prerelease, not fully qualified for production. Complete the
+independent-session payroll test and independently verify the installer before physical Windows
+acceptance and explicit Owner authorization. No production activation is authorized here.
+
+
+## 11. Recovery review and evidence limits (2026-11-30)
+
+- PR #198 merged at `79242259d5aae0f47f79092c00b877c03590166a` and adds documentation;
+  the installer source is its code-bearing parent `185c6ff2d090774541a16c6f553c958e5e128d95`.
+  It is not built from the exact current main commit.
+- The historical recovery run [46258339659](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46258339659)
+  passed its artifact authentication steps and failed in the publication step. Its detailed
+  logs could not be retrieved (EOF). The precise failure, including whether draft discovery,
+  metadata validation or upload caused it, is **unknown**; do not attribute it to a GitHub
+  storage outage without logs. The release was subsequently recovered without rebuilding.
+- The final [publication run](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46364909291)
+  succeeded, and release `463008937` is public, non-draft and prerelease. Its tag points to
+  the stated source; metadata identifies an uploaded 1,187,753,165-byte EXE with SHA-256
+  `ce571b3351652e905523362f7b37ce2986473d8dcb54d646e96f3860d587d0ca`. Anonymous HEAD
+  requests redirected to the asset CDN, but the sandbox could not download the binary.
+  Metadata for the checksum sidecar matches the digest of the expected 92-byte checksum text;
+  neither the actual sidecar nor the EXE bytes were downloaded and independently verified.
+- The successful publication job includes an attestation verification gate, but this review
+  could not independently inspect or verify an attestation. Do not equate the release author
+  or tag with cryptographically verified provenance. On an authorized machine, download the
+  installer, independently compute its SHA-256, and verify its build attestation against the
+  repository, workflow and source commit before trusting it.
+- A SQLite simulation with two connections serialized by `BEGIN IMMEDIATE` was run, but it
+  does **not** exercise production database `SELECT ... FOR UPDATE` or Frappe submission and
+  is not accepted as the required real concurrent payroll test. Run the test in a representative
+  Frappe/ERPNext deployment with two independent production-database sessions before release.
+- The publication workflow hardening in this review is a proposed branch change, not yet
+  merged into main or proven against GitHub. Existing releases were not overwritten.
