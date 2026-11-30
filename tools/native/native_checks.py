@@ -9241,6 +9241,9 @@ def main():
             assert before=={dt:frappe.db.count(dt) for dt in before}
             return dict(five_role_http_refusals=refused,business_records_unchanged=True,client_flags_cannot_enable=True)
         check('native-deferred-refund-recovery-server-gate',traced(deferred_refund_recovery_server_gate))
+        from payroll_settlement_probe import run as qualify_payroll_settlement
+        check('native-payroll-multi-period-settlement-and-cancellation', traced(
+            lambda: qualify_payroll_settlement(cfx['company'])))
         report['status']='pass'
 
     except Exception as exc:

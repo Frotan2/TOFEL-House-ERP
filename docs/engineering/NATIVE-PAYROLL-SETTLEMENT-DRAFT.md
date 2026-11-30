@@ -17,3 +17,15 @@ validate native submitted GL legs and receipt, and prove cancellation behavior.
 Real native settlement and all release/owner gates remain required. Initial
 support is deliberately limited to one base currency, one cost center, no
 project, no alternate finance book and no custom accounting dimensions.
+
+## Native qualification added
+
+The disposable native lifecycle runner now creates a new synthetic employee,
+salary component, salary structure, payable account and two HRMS Payroll
+Entries. It submits genuine native accrual journals, applies three partial
+settlements and one two-period native Journal Entry, independently verifies
+GL reference amounts and total debits/credits, refuses overpayment and checks
+that native cancellation restores the liability. It restores the prior
+synthetic payroll settings. This is test tooling, not a production payout
+command; passing this scenario will not prove safe concurrent production
+writes, approval, print receipt or customer installation.
