@@ -894,6 +894,14 @@ def work():
             *finance_sections(),
             *expense_sections(day),
             *refund_sections("finance"),
+            section("daily-financial-review", "Daily financial review", "facts",
+                    facts=cash_section.pop("executive_facts", []),
+                    empty_title="No verified daily cash scope",
+                    empty_body="Configure the authorized physical Cash accounts first."),
+            section("monthly-financial-review", "Monthly financial review", "facts",
+                    facts=history_section.pop("executive_facts", []),
+                    empty_title="No monthly cash facts available",
+                    empty_body="Native cash scope and GL access are required."),
             *report_section(FINANCE_REPORTS),
             section("today", "Today", "queue", items=payment_items,
                     empty_title="No payments recorded today",
@@ -1241,8 +1249,8 @@ def _cash_close_sections(day):
 
     reader = month_opening if frappe.has_permission("GL Entry", "read", user=frappe.session.user) else None
     daily_facts, monthly_facts = executive_cash_facts(day, position, history, reader)
-    cash["facts"].extend(daily_facts)
-    history_section["facts"] = monthly_facts
+    cash["executive_facts"] = daily_facts
+    history_section["executive_facts"] = monthly_facts
     return cash, tax_section, history_section
 
 
