@@ -2,7 +2,7 @@
 
 **Source commit (released):** `185c6ff2d090774541a16c6f553c958e5e128d95` (branch `main`)
 **Release tag:** `internal-setup-185c6ff2d090`
-**Release type:** Internal Windows Setup prerelease, **not fully qualified or approved for production**: independent-session payroll concurrency, physical-machine acceptance and explicit Owner authorization remain outstanding (see §9 and §11).
+**Release type:** Internal Windows Setup prerelease, **not fully qualified or approved for production**: physical-machine acceptance, safe upgrade acceptance and explicit Owner authorization remain outstanding (see §9 and §11).
 **Release Manager:** Autonomous Principal Engineer / ERPNext-Frappe Architect agent
 **Date:** 2026-11-30
 
@@ -85,8 +85,9 @@ passed. `main` now contains the guard.
   cancelled, mismatched, duplicate, or unrelated legs are refused (unit-verified).
 - Backdated reductions cannot overdraw a later native posting (chronological balance replay).
 - Cancellation restores the liability (verified in the native synthetic scenario).
-- Payroll concurrency is reduced to a single locking GL read per submit; full independent
-  cross-session idempotency and live dual-writer benchmarking remain a bench-only gate (§9).
+- Independent-session native payroll concurrency passed on a synthetic Frappe/MariaDB site
+  in run `46382386410` (see §11). A preceding run surfaced a database transaction conflict;
+  operator-facing handling of that conflict is not demonstrated by the test.
 
 ## 5. Security & data protection
 
@@ -130,8 +131,8 @@ minimal training. Continued UX polish is operational, not release-blocking.
 
 > Note: bench-backed integration tests, concurrent cross-session payroll benchmarking, and
 > physical Windows acceptance cannot run in this Linux sandbox (no Docker/Frappe bench/Windows).
-> Do not infer that concurrent cross-session testing is gated in CI; independent-session
-> acceptance and owner-machine testing remain outstanding (§9).
+> Independent-session payroll acceptance was later run on a hosted Frappe/MariaDB site;
+> physical owner-machine testing remains outstanding (§9).
 
 ## 9. Known limitations & outstanding acceptance
 
@@ -139,8 +140,9 @@ minimal training. Continued UX polish is operational, not release-blocking.
    installer is exercised by CI PowerShell contracts, not a real institute PC.
 2. **Explicit Owner authorization / production activation** — the graphical Owner activation
    and real financial go-live require the institute Owner on the target PC. Withheld by design.
-3. **Live concurrent dual-writer payroll** — the guard serializes via locking reads; full
-   independent-session idempotency benchmarking remains a bench gate.
+3. **Concurrent payroll conflict handling** — independent-session native safety test passed;
+   a previous attempt produced MariaDB 1020. Operator-facing handling and any automatic retry
+   are not proven; never retry a failed financial transaction without checking its outcome.
 4. **End-to-end UI acceptance** — automated role-desk contracts pass; manual trainer sign-off
    on the physical machine is recommended.
 5. **PR #197 carryover** — the payroll guard reached `main` via a recovery PR because the
@@ -152,10 +154,10 @@ minimal training. Continued UX polish is operational, not release-blocking.
 |---|---|
 | Essential workflows implemented & verified | ✅ (code + mocked unit suite + CI) |
 | Financial calc & ledger reconciliation correct | ✅ (native ledger single source; proposals/receipts guard-verified) |
-| No critical/high release-blocking defects | ⚠️ Not established: independent concurrency and physical acceptance remain outstanding |
+| No critical/high release-blocking defects | ⚠️ Not established: physical acceptance and upgrade safety remain outstanding |
 | Required security controls validated | ✅ (CI security + Windows contracts) |
 | Cohesive, professional, efficient UI | ✅ (operational polish ongoing, non-blocking) |
-| Required automated/integration tests pass | ⚠️ Reported mocked/CI results; independent-session concurrency acceptance outstanding |
+| Required automated/integration tests pass | ⚠️ Mocked/CI results and real payroll concurrency passed; physical acceptance outstanding |
 | Backup & recovery verified | ✅ (CI PowerShell + native restore rehearsal) |
 | Install/upgrade qualified | ⚠️ CI contracts pass; physical-machine sign-off outstanding |
 | Exact approved revision has a verified artifact | ⚠️ Last code-bearing main revision has an independently verified artifact; documentation-only main revision differs |
@@ -163,8 +165,8 @@ minimal training. Continued UX polish is operational, not release-blocking.
 | Operational acceptance documented | ✅ (Dari install + backup guides) |
 | Outstanding acceptance explicitly identified | ✅ (§9) |
 
-**Verdict:** Published internal prerelease, not fully qualified for production. Complete the
-independent-session payroll test, physical Windows acceptance and explicit Owner authorization. No production activation is authorized here.
+**Verdict:** Published internal prerelease, not fully qualified for production. Complete
+physical Windows and upgrade acceptance and obtain explicit Owner authorization. No production activation is authorized here.
 
 
 ## 11. Recovery review and evidence limits (2026-11-30)
@@ -199,7 +201,11 @@ independent-session payroll test, physical Windows acceptance and explicit Owner
   then failed on `QueryDeadlockError` / MariaDB 1020 (record changed since last read) while
   reading locked GL rows. This is a real concurrent-transaction conflict, not a pass or proof
   of overpayment. A further probe records the conflict, rolls back the entire losing transaction,
-  then tests a fresh-session retry and the committed ledger outcome. Its result must be reviewed
-  before this gate can pass; the application may surface the database conflict to the operator.
+  then tests a fresh-session retry and the committed ledger outcome. Hosted native lifecycle
+  [run 46382386410](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46382386410)
+  passed this probe: two distinct connections, overlapping submissions, only one 8000 debit
+  against a 10000 liability, and refusal of the excess submission (or after a full-rollback
+  fresh-session retry if a transaction conflict occurred). This is not a production automatic
+  retry; the application may surface a database conflict to the operator.
 - The publication workflow hardening in this review is a proposed branch change, not yet
   merged into main or proven against GitHub. Existing releases were not overwritten.
