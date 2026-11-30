@@ -182,6 +182,27 @@ def run(company):
         else:
             raise AssertionError("Overpayment proposal was accepted")
         assert frappe.db.count("Journal Entry", {"company": company}) == before
+        # Bypass the proposal builder deliberately. The native document
+        # hook must refuse an excessive debit even through normal native UI.
+        frappe.db.savepoint("payroll_overdraw_probe")
+        try:
+            direct = frappe.get_doc({
+                "doctype": "Journal Entry", "company": company,
+                "voucher_type": "Cash Entry", "posting_date": "2026-11-25",
+                "accounts": [
+                    {"account": payable, "party_type": "Employee", "party": employee,
+                     "reference_type": "Payroll Entry", "reference_name": runs[1],
+                     "debit_in_account_currency": 7501, "cost_center": center},
+                    {"account": cash, "credit_in_account_currency": 7501, "cost_center": center},
+                ]}).insert()
+            direct.submit()
+        except frappe.ValidationError as exc:
+            assert "Payroll settlement exceeds" in str(exc), str(exc)
+        else:
+            raise AssertionError("Direct native payroll overdraw was submitted")
+        finally:
+            frappe.db.rollback(save_point="payroll_overdraw_probe")
+        assert [r["outstanding"] for r in state("2026-11-25")] == [Decimal(0), Decimal(7500)]
         from toefl_house.finance.payroll_receipt import posted_receipt
         receipt_header = dict(frappe.db.get_value("Journal Entry", combined.name,
             ["name", "company", "posting_date", "docstatus", "voucher_type",
@@ -209,7 +230,7 @@ def run(company):
         return {"currency": currency, "native_payroll_entries": runs,
                 "native_payment_journals": payment_docs, "combined_journal": combined.name,
                 "balance_before_combined": 12500, "balance_after_combined": 7500,
-                "balance_after_cancel": 12500, "overpayment_refused": True,
+                "balance_after_cancel": 12500, "overpayment_refused": True, "direct_native_overdraw_refused": True,
                 "native_gl_balanced": True, "posted_receipt_verified": True,
                 "cancelled_receipt_refused": True, "production_authorized": False}
     finally:
