@@ -185,10 +185,11 @@ acceptance and explicit Owner authorization. No production activation is authori
   requests redirected to the asset CDN, but the sandbox could not download the binary.
   Metadata for the checksum sidecar matches the digest of the expected 92-byte checksum text;
   neither the actual sidecar nor the EXE bytes were downloaded and independently verified.
-- The successful publication job includes an attestation verification gate, but this review
-  could not independently inspect or verify an attestation. Do not equate the release author
-  or tag with cryptographically verified provenance. On an authorized machine, download the
-  installer, independently compute its SHA-256, and verify its build attestation against the
+- A GitHub attestation exists for the EXE digest. Its decoded statement identifies the product
+  image workflow, main source commit `185c6ff2d090774541a16c6f553c958e5e128d95`, and run
+  `46364909291`. The successful publication job included an attestation verification gate.
+  Inspecting the statement is not independent cryptographic verification. Independently
+  download the installer, compute its SHA-256, and verify its build attestation against the
   repository, workflow and source commit before trusting it.
 - A SQLite simulation with two connections serialized by `BEGIN IMMEDIATE` was run, but it
   does **not** exercise production database `SELECT ... FOR UPDATE` or Frappe submission and

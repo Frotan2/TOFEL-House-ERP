@@ -3,7 +3,10 @@
 This is acceptance tooling, not an installed application endpoint. All
 transactions belong to an explicitly synthetic qualification site and actor.
 """
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from decimal import Decimal
+import threading
+import time
 
 import frappe
 
@@ -150,6 +153,90 @@ def run(company):
         payment_docs.append(journal.name)
         return journal
 
+    def race_native_submissions():
+        # Both real documents exist before the race. Only submit races; do not
+        # take a database lock outside the production payroll hook.
+        drafts = []
+        for _ in range(2):
+            doc = frappe.get_doc({
+                "doctype": "Journal Entry", "company": company,
+                "voucher_type": "Cash Entry", "posting_date": "2026-11-25",
+                "accounts": [
+                    {"account": payable, "party_type": "Employee", "party": employee,
+                     "reference_type": "Payroll Entry", "reference_name": runs[1],
+                     "debit_in_account_currency": 8000, "cost_center": center},
+                    {"account": cash, "credit_in_account_currency": 8000, "cost_center": center},
+                ]}).insert()
+            drafts.append(doc.name)
+        frappe.db.commit()
+        site, sites_path = frappe.local.site, str(frappe.local.sites_path)
+        acquired, contender_entered, release = threading.Event(), threading.Event(), threading.Event()
+
+        def worker(name, first):
+            import frappe as worker_frappe
+            from toefl_house.security import SYNTHETIC, site_mode
+            from tuition_refund_races import _connect_worker
+            _connect_worker(worker_frappe, site, sites_path, None)
+            try:
+                worker_frappe.local.doc_events_hooks = worker_frappe._load_app_hooks()["doc_events"]
+                assert site_mode() == SYNTHETIC and not worker_frappe.conf.get("toefl_house_production_active")
+                worker_frappe.set_user("Administrator")
+                connection = worker_frappe.db.sql("select connection_id()")[0][0]
+                original_sql = worker_frappe.db.sql
+                def trace_lock(query, *args, **kwargs):
+                    is_lock = "from `tabPayroll Entry`" in query and "for update" in query.lower()
+                    if is_lock and not first:
+                        contender_entered.set()
+                    result = original_sql(query, *args, **kwargs)
+                    if is_lock and first:
+                        acquired.set()
+                        if not release.wait(30):
+                            raise RuntimeError("Timed out waiting to release first payroll lock")
+                    return result
+                worker_frappe.db.sql = trace_lock
+                started = time.monotonic()
+                try:
+                    worker_frappe.get_doc("Journal Entry", name).submit()
+                    worker_frappe.db.commit()
+                    return {"status": "committed", "connection": connection, "started": started, "finished": time.monotonic()}
+                except worker_frappe.ValidationError as exc:
+                    worker_frappe.db.rollback()
+                    return {"status": "refused", "message": str(exc), "connection": connection, "started": started, "finished": time.monotonic()}
+            finally:
+                worker_frappe.db.rollback()
+                worker_frappe.destroy()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(worker, drafts[0], True)
+            try:
+                if not acquired.wait(30):
+                    raise AssertionError("First native submit never acquired the guard row lock")
+                second = pool.submit(worker, drafts[1], False)
+                if not contender_entered.wait(30):
+                    raise AssertionError("Second native submit never attempted the guard row lock")
+                try:
+                    second.result(timeout=2)
+                except TimeoutError:
+                    pass  # The guard's database query remains blocked while the first holds its lock.
+                else:
+                    raise AssertionError("Second native submit did not block on the guard row lock")
+            finally:
+                release.set()
+            outcomes = [first.result(timeout=90), second.result(timeout=90)]
+        assert len({result["connection"] for result in outcomes}) == 2, outcomes
+        assert outcomes[0]["status"] == "committed" and outcomes[1]["status"] == "refused", outcomes
+        assert "Payroll settlement exceeds" in outcomes[1]["message"], outcomes
+        assert max(r["started"] for r in outcomes) < min(r["finished"] for r in outcomes), outcomes
+        frappe.db.rollback()  # discard the observer's old repeatable-read snapshot
+        posted = frappe.get_all("GL Entry", filters={"company": company, "account": payable,
+            "party_type": "Employee", "party": employee, "against_voucher_type": "Payroll Entry",
+            "against_voucher": runs[1], "voucher_type": "Journal Entry", "voucher_no": ["in", drafts],
+            "is_cancelled": 0}, fields=["voucher_no", "debit", "credit"], limit_page_length=10)
+        assert len(posted) == 1 and Decimal(str(posted[0].debit)) == Decimal(8000), posted
+        assert [r["outstanding"] for r in state("2026-11-25")] == [Decimal(2500), Decimal(2000)]
+        return {"outcomes": outcomes, "payroll_row_lock_contended": True,
+                "posted_payroll_debit": 8000, "remaining_liability": 2000}
+
     try:
         frappe.db.set_single_value("Payroll Settings", settings[0], 1)
         frappe.db.set_single_value("Payroll Settings", settings[1], 0)
@@ -227,12 +314,14 @@ def run(company):
         else:
             raise AssertionError("Cancelled native journal produced a receipt")
         assert [r["outstanding"] for r in state("2026-11-25")] == [Decimal(2500), Decimal(10000)]
+        race = race_native_submissions()
         return {"currency": currency, "native_payroll_entries": runs,
                 "native_payment_journals": payment_docs, "combined_journal": combined.name,
                 "balance_before_combined": 12500, "balance_after_combined": 7500,
                 "balance_after_cancel": 12500, "overpayment_refused": True, "direct_native_overdraw_refused": True,
                 "native_gl_balanced": True, "posted_receipt_verified": True,
-                "cancelled_receipt_refused": True, "production_authorized": False}
+                "cancelled_receipt_refused": True, "independent_session_race": race,
+                "production_authorized": False}
     finally:
         for key, value in original.items():
             frappe.db.set_single_value("Payroll Settings", key, value)
