@@ -17,6 +17,9 @@ def guard_student_journal(doc, method=None):
         return
     protect_bound_artifact(doc)
     lock_cash_accounts([row.get("account") for row in (doc.get("accounts") or [])])
+    # Preserve the existing cash-first lock order for native journal writers.
+    from toefl_house.finance.payroll_journal_guard import lock_and_validate_payroll_journal
+    lock_and_validate_payroll_journal(doc, method)
     if not student_journal_write_allowed(doc.get("accounts") or [], method):
         raise frappe.ValidationError(
             "Student/Fees Journal Entries require a qualified tuition refund workflow. "
