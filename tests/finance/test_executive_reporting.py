@@ -101,7 +101,7 @@ class ExecutiveCashTests(unittest.TestCase):
 
     def test_companies_not_combined_and_duplicates_count_once(self):
         period = REPORT.shamsi.month_key(DAY)
-        title = REPORT.shamsi.solar_month_label(period)
+        title = f"Solar Hijri {period}"
         daily, monthly = REPORT.executive_cash_facts(
             DAY, [position(), position("B")],
             [close(), close(), close("B"), close(day="2026-01-01")])
