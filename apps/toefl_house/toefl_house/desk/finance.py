@@ -906,6 +906,7 @@ def work():
         ("Financial position", "Balance Sheet", "GL Entry"),
         ("Trial balance", "Trial Balance", "GL Entry"),
         ("Cash flow statement", "Cash Flow", "GL Entry"),
+        ("Monthly cash control calendar", "TH Monthly Cash Control", "GL Entry"),
         ("Supplier and other payables", "Accounts Payable", "Purchase Invoice"),
         ("Budget versus actual", "Budget Variance Report", "Cost Center"),
     ))

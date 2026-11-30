@@ -816,13 +816,40 @@ def cashier_history(companies=None, limit=MAX_HISTORY):
         order_by="date desc, creation desc",
         limit_page_length=min(max(int(limit), 0), MAX_HISTORY),
     )
+    return _validate_cash_history(rows, MAX_HISTORY)
+
+
+def cashier_period_history(company, first_day, last_day):
+    """Complete authorized header slice for at most one month, not a preview."""
+    start, end = _date.fromisoformat(str(first_day)), _date.fromisoformat(str(last_day))
+    if not 0 <= (end - start).days <= 30:
+        raise frappe.ValidationError("Select a cash control period of at most 31 days.")
+    if not company or not _company_permitted(company):
+        raise frappe.PermissionError("Selected cash control company is outside your scope.")
+    filters = {"docstatus": 1, "company": company,
+               "date": ["between", [start.isoformat(), end.isoformat()]]}
+    rows = frappe.get_list(
+        DAY, filters=filters,
+        fields=["name", "date", "company", "cashier", "total_expected",
+                "total_counted", "total_variance", "reconciled_on"],
+        order_by="date desc, creation desc", limit_page_length=32,
+    )
+    if len(rows) > 31:
+        raise frappe.ValidationError("Too many submitted closes for one month; review duplicate documents.")
+    if frappe.db.count(DAY, filters=filters) != len(rows):
+        raise frappe.PermissionError("Complete authorized cash close coverage is unavailable.")
+    return _validate_cash_history(rows, 31)
+
+
+def _validate_cash_history(rows, max_rows):
+    """Validate native saved counts using the shared historical integrity rules."""
     history = [dict(row) for row in (rows or [])]
     if not history:
         return history
     # A second submitted close for the same Company/day invalidates BOTH
     # historical records, not only the active daily desk projection. Query
     # beyond the displayed history page so an older duplicate is still seen.
-    # All values are bound; the scopes and date sets are bounded by MAX_HISTORY.
+    # All values are bound; the scopes and date sets are bounded by max_rows.
     company_names = sorted({row["company"] for row in history})
     business_dates = sorted({str(row["date"]) for row in history})
     company_marks = ", ".join(["%s"] * len(company_names))
@@ -847,13 +874,13 @@ def cashier_history(companies=None, limit=MAX_HISTORY):
         filters={"parenttype": DAY, "parent": ["in", names]},
         fields=["parent", "account", "expected_amount", "counted_amount",
                 "variance", "note"],
-        limit_page_length=MAX_HISTORY * MAX_DRAWERS + 1,
+        limit_page_length=max_rows * MAX_DRAWERS + 1,
     )
     by_parent = {name: [] for name in names}
     for child in child_rows or []:
         if child.get("parent") in by_parent:
             by_parent[child["parent"]].append(child)
-    truncated = len(child_rows or []) > MAX_HISTORY * MAX_DRAWERS
+    truncated = len(child_rows or []) > max_rows * MAX_DRAWERS
     historical_accounts = {
         child.get("account") for child in child_rows or []
         if isinstance(child.get("account"), str) and child.get("account")
@@ -865,7 +892,7 @@ def cashier_history(companies=None, limit=MAX_HISTORY):
         filters={"name": ["in", sorted(historical_accounts)]},
         fields=["name", "company", "account_type", "root_type",
                 "account_currency"],
-        limit_page_length=MAX_HISTORY * MAX_DRAWERS + 1,
+        limit_page_length=max_rows * MAX_DRAWERS + 1,
     ) if historical_accounts else [])
     accounts = {a["name"]: a for a in account_rows or []}
     companies_currency = {}
