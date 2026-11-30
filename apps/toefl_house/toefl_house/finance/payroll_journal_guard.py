@@ -50,7 +50,13 @@ def lock_and_validate_payroll_journal(doc, method=None):
             if row.get("reference_type") == "Payroll Entry"]
     if not rows:
         return
-    refs = sorted({_identity(row.get("reference_name")) for row in rows})
+    submitting = method == "validate" and doc.get("docstatus") == 1
+    if submitting:
+        refs = sorted({_identity(row.get("reference_name")) for row in rows})
+    else:
+        refs = sorted({_identity(row.get("reference_name")) for row in rows if row.get("reference_name")})
+    if not refs:
+        return
     if len(refs) > MAX_REFS:
         raise frappe.ValidationError("Payroll journal exceeds the qualified reference limit.")
     locked = frappe.db.sql(
@@ -59,7 +65,7 @@ def lock_and_validate_payroll_journal(doc, method=None):
         (tuple(refs),), as_dict=True)
     if method == "before_cancel":
         return
-    if method != "validate" or doc.get("docstatus") != 1:
+    if not submitting:
         return
     references = {row["name"]: row for row in locked}
     if set(references) != set(refs):
@@ -82,7 +88,7 @@ def lock_and_validate_payroll_journal(doc, method=None):
             raise frappe.ValidationError("A payroll reduction cannot also be a credit.")
         employee = _identity(row.get("party"))
         account = _identity(row.get("account"))
-        ref = row["reference_name"]
+        ref = row.get("reference_name")
         payroll = references[ref]
         if (payroll.get("company") != company or payroll.get("docstatus") != 1
                 or payroll.get("payroll_payable_account") != account
