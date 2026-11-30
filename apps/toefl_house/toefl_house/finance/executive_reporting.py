@@ -55,10 +55,19 @@ def _status(row):
         return "Integrity review"
     if row.get("drift"):
         return "Ledger drift"
-    if row.get("drawer_variance"):
-        return "Variance review"
     if "close" in row and not row.get("close"):
         return "Open"
+    close = row.get("close", row)
+    try:
+        expected = _money(close.get("total_expected"))
+        counted = _money(close.get("total_counted"))
+        variance = _money(close.get("total_variance"))
+        if counted - expected != variance:
+            return "Integrity review"
+    except (ValueError, InvalidOperation):
+        return "Integrity review"
+    if row.get("drawer_variance") or variance != 0:
+        return "Variance review"
     return "Balanced"
 
 
@@ -79,15 +88,16 @@ def executive_cash_facts(day, positions, history, opening_reader=None):
         if not company:
             continue
         state = _status(position)
-        daily.append(_fact(
+        control = _fact(
             company, "Daily cash control", state,
             "Submitted physical count and native cash ledger integrity; "
             "individual drawer differences are never netted away.",
             "Finance Auditor" if state not in ("Open", "Balanced") else "Finance Officer",
-        ))
+        )
+        daily.append(control)
         drawers = position.get("drawers") or []
         try:
-            if position.get("currency_issue") or position.get("integrity_review"):
+            if state in ("Cash-account review", "Integrity review"):
                 raise ValueError("Cash control not trustworthy")
             accounts = _identities(drawers)
             opening = _sum(drawers, "opening")
@@ -99,6 +109,9 @@ def executive_cash_facts(day, positions, history, opening_reader=None):
             ):
                 raise ValueError("Cash roll-forward mismatch")
         except (ValueError, InvalidOperation):
+            if state != "Cash-account review":
+                control["value"] = "Integrity review"
+                control["owner"] = "Finance Auditor"
             daily.append(_fact(company, "Daily ledger position", "Unavailable",
                                "Review native drawer scope and ledger integrity.", "Finance Auditor"))
             monthly.append(_fact(company, f"{title} cash movement", "Unavailable",
@@ -126,6 +139,8 @@ def executive_cash_facts(day, positions, history, opening_reader=None):
                 daily.append(_fact(company, "Recorded net variance", _format(variance),
                                    "Counted minus expected. Review individual drawer variances separately."))
             except (ValueError, InvalidOperation):
+                control["value"] = "Integrity review"
+                control["owner"] = "Finance Auditor"
                 daily.append(_fact(company, "Physical cash counted", "Review required",
                                    "Submitted count does not reconcile to the current ledger.", "Finance Auditor"))
         else:
