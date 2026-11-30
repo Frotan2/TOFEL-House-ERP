@@ -2,7 +2,7 @@
 
 **Source commit (released):** `185c6ff2d090774541a16c6f553c958e5e128d95` (branch `main`)
 **Release tag:** `internal-setup-185c6ff2d090`
-**Release type:** Internal Windows Setup — *qualified internal release candidate* (pre-release). Not an approved production deployment: physical-machine acceptance and explicit Owner authorization remain outstanding (see §9).
+**Release type:** Internal Windows Setup prerelease, **not fully qualified or approved for production**: physical-machine acceptance, safe upgrade acceptance and explicit Owner authorization remain outstanding (see §9 and §11).
 **Release Manager:** Autonomous Principal Engineer / ERPNext-Frappe Architect agent
 **Date:** 2026-11-30
 
@@ -22,9 +22,10 @@ A stacked-PR merge glitch initially landed PR #196 on the feature-branch line in
 `main`. It was recovered cleanly via PR #197 (identical 5-file change set applied onto
 current `main`), which is now merged.
 
-The Windows installer (`TOEFL-House-ERP-Setup.exe`) is produced and published automatically
-by the `product-image.yml` pipeline on each `main` push, with SHA-256 checksum and build
-attestation. The release for this commit is `internal-setup-185c6ff2d090`.
+The Windows installer (`TOEFL-House-ERP-Setup.exe`) is produced by the `product-image.yml`
+pipeline on qualifying `main` pushes, with a SHA-256 checksum and an attestation verification
+gate. The release for this commit is `internal-setup-185c6ff2d090`; an independent hosted
+check verified its anonymous download, binary hash and build attestation (see §11).
 
 ## 2. Implementation baseline (as found)
 
@@ -84,8 +85,9 @@ passed. `main` now contains the guard.
   cancelled, mismatched, duplicate, or unrelated legs are refused (unit-verified).
 - Backdated reductions cannot overdraw a later native posting (chronological balance replay).
 - Cancellation restores the liability (verified in the native synthetic scenario).
-- Payroll concurrency is reduced to a single locking GL read per submit; full independent
-  cross-session idempotency and live dual-writer benchmarking remain a bench-only gate (§9).
+- Independent-session native payroll concurrency passed on a synthetic Frappe/MariaDB site
+  in run `46382386410` (see §11). A preceding run surfaced a database transaction conflict;
+  operator-facing handling of that conflict is not demonstrated by the test.
 
 ## 5. Security & data protection
 
@@ -129,7 +131,8 @@ minimal training. Continued UX polish is operational, not release-blocking.
 
 > Note: bench-backed integration tests, concurrent cross-session payroll benchmarking, and
 > physical Windows acceptance cannot run in this Linux sandbox (no Docker/Frappe bench/Windows).
-> They are gated in CI and on the owner's machine (§9).
+> Independent-session payroll acceptance was later run on a hosted Frappe/MariaDB site;
+> physical owner-machine testing remains outstanding (§9).
 
 ## 9. Known limitations & outstanding acceptance
 
@@ -137,8 +140,9 @@ minimal training. Continued UX polish is operational, not release-blocking.
    installer is exercised by CI PowerShell contracts, not a real institute PC.
 2. **Explicit Owner authorization / production activation** — the graphical Owner activation
    and real financial go-live require the institute Owner on the target PC. Withheld by design.
-3. **Live concurrent dual-writer payroll** — the guard serializes via locking reads; full
-   independent-session idempotency benchmarking remains a bench gate.
+3. **Concurrent payroll conflict handling** — independent-session native safety test passed;
+   a previous attempt produced MariaDB 1020. Operator-facing handling and any automatic retry
+   are not proven; never retry a failed financial transaction without checking its outcome.
 4. **End-to-end UI acceptance** — automated role-desk contracts pass; manual trainer sign-off
    on the physical machine is recommended.
 5. **PR #197 carryover** — the payroll guard reached `main` via a recovery PR because the
@@ -150,18 +154,58 @@ minimal training. Continued UX polish is operational, not release-blocking.
 |---|---|
 | Essential workflows implemented & verified | ✅ (code + mocked unit suite + CI) |
 | Financial calc & ledger reconciliation correct | ✅ (native ledger single source; proposals/receipts guard-verified) |
-| No known critical/high release-blocking defects | ✅ (integration glitch recovered; all gates green) |
+| No critical/high release-blocking defects | ⚠️ Not established: physical acceptance and upgrade safety remain outstanding |
 | Required security controls validated | ✅ (CI security + Windows contracts) |
 | Cohesive, professional, efficient UI | ✅ (operational polish ongoing, non-blocking) |
-| Required automated/integration tests pass | ✅ (1,585 local + CI) |
+| Required automated/integration tests pass | ⚠️ Mocked/CI results and real payroll concurrency passed; physical acceptance outstanding |
 | Backup & recovery verified | ✅ (CI PowerShell + native restore rehearsal) |
 | Install/upgrade qualified | ⚠️ CI contracts pass; physical-machine sign-off outstanding |
-| Exact approved revision has a verified artifact | ✅ (`internal-setup-185c6ff2d090`) |
-| Installer published & downloadable | ✅ (GitHub Releases, anonymous download) |
+| Exact approved revision has a verified artifact | ⚠️ Last code-bearing main revision has an independently verified artifact; documentation-only main revision differs |
+| Installer published & downloadable | ✅ Complete anonymous download and hash verified by independent hosted run |
 | Operational acceptance documented | ✅ (Dari install + backup guides) |
 | Outstanding acceptance explicitly identified | ✅ (§9) |
 
-**Verdict:** *Qualified internal release candidate.* Safe for the institute Owner to install,
-activate, and operate on the Windows PC after the physical-machine and Owner-authorization
-acceptance steps in §9 are completed. Not yet an approved *production* deployment until those
-two steps are signed off on the target hardware.
+**Verdict:** Published internal prerelease, not fully qualified for production. Complete
+physical Windows and upgrade acceptance and obtain explicit Owner authorization. No production activation is authorized here.
+
+
+## 11. Recovery review and evidence limits (2026-11-30)
+
+- PR #198 merged at `79242259d5aae0f47f79092c00b877c03590166a` and adds documentation;
+  the installer source is its code-bearing parent `185c6ff2d090774541a16c6f553c958e5e128d95`.
+  It is not built from the exact current main commit.
+- The historical recovery run [46258339659](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46258339659)
+  passed its artifact authentication steps and failed in the publication step. Its detailed
+  logs could not be retrieved (EOF). The precise failure, including whether draft discovery,
+  metadata validation or upload caused it, is **unknown**; do not attribute it to a GitHub
+  storage outage without logs. The release was subsequently recovered without rebuilding.
+- The final [publication run](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46364909291)
+  succeeded, and release `463008937` is public, non-draft and prerelease. Its tag points to
+  the stated source; metadata identifies an uploaded 1,187,753,165-byte EXE with SHA-256
+  `ce571b3351652e905523362f7b37ce2986473d8dcb54d646e96f3860d587d0ca`. Anonymous HEAD
+  requests redirected to the asset CDN, but the sandbox could not download the binary.
+  Independent GitHub-hosted [run 46379753359](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46379753359)
+  subsequently downloaded the complete EXE and sidecar without credentials, checked their
+  bytes, file size, SHA-256, tag and release metadata, and verified the build attestation.
+- A GitHub attestation exists for the EXE digest. Its decoded statement identifies the product
+  image workflow, main source commit `185c6ff2d090774541a16c6f553c958e5e128d95`, and run
+  `46364909291`. The successful publication job included an attestation verification gate;
+  independent run `46379753359` verified the downloaded binary with `gh attestation verify`,
+  restricted to the repository, workflow and exact source digest.
+- A SQLite simulation with two connections serialized by `BEGIN IMMEDIATE` was run, but it
+  does **not** exercise production database `SELECT ... FOR UPDATE` or Frappe submission and
+  is not accepted as the required real concurrent payroll test. A subsequent real-site run
+  [46379753256](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46379753256) failed
+  because the initial probe timed out waiting for the second submission to enter a specific
+  instrumented query. Revised real-site run [46381083229](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46381083229)
+  then failed on `QueryDeadlockError` / MariaDB 1020 (record changed since last read) while
+  reading locked GL rows. This is a real concurrent-transaction conflict, not a pass or proof
+  of overpayment. A further probe records the conflict, rolls back the entire losing transaction,
+  then tests a fresh-session retry and the committed ledger outcome. Hosted native lifecycle
+  [run 46382386410](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46382386410)
+  passed this probe: two distinct connections, overlapping submissions, only one 8000 debit
+  against a 10000 liability, and refusal of the excess submission (or after a full-rollback
+  fresh-session retry if a transaction conflict occurred). This is not a production automatic
+  retry; the application may surface a database conflict to the operator.
+- The publication workflow hardening in this review is a proposed branch change, not yet
+  merged into main or proven against GitHub. Existing releases were not overwritten.
