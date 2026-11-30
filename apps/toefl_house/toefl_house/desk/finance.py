@@ -1232,6 +1232,8 @@ def _cash_close_sections(day):
     # Use the same already scoped cashier records. Additional month-opening
     # GL reads are only available to a login with native GL read permission.
     def month_opening(company, accounts, first_day):
+        if len(accounts) > cashier_money.MAX_DRAWERS:
+            return []
         try:
             return cashier_money.drawer_balances(company, accounts, first_day)
         except (frappe.PermissionError, frappe.ValidationError):
