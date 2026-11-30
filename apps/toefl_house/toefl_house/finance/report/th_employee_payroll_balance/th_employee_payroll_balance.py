@@ -98,8 +98,14 @@ def execute(filters=None):
     # Aggregate payroll without employee parties cannot be attributed to an
     # individual. A permission-filtered read must not assign such amounts.
     ambiguous = _rows("GL Entry", ["name"], dict(common, party_type=["!=", "Employee"]), limit=1)
-    if ambiguous:
+    unassigned = _rows("GL Entry", ["name"], dict(common, party_type="Employee",
+                                                   party=["is", "not set"]), limit=1)
+    if ambiguous or unassigned:
         _fail("Unattributed or non-employee postings exist in this account; reconcile separately.")
+    if not _rows("Payroll Entry", ["name"], {
+            "company": company, "payroll_payable_account": account, "docstatus": 1,
+            "end_date": ["<=", cutoff.isoformat()]}, limit=LIMIT):
+        _fail("No submitted payroll run in scope for this account; absence is not a verified zero.")
     ledger = _rows("GL Entry", [
         "name", "company", "account", "account_currency", "party_type", "party",
         "posting_date", "against_voucher_type", "against_voucher", "voucher_type",
