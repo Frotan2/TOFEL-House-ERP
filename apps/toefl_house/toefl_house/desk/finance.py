@@ -906,10 +906,15 @@ def work():
         ("Financial position", "Balance Sheet", "GL Entry"),
         ("Trial balance", "Trial Balance", "GL Entry"),
         ("Cash flow statement", "Cash Flow", "GL Entry"),
-        ("Monthly cash control calendar", "TH Monthly Cash Control", "GL Entry"),
         ("Supplier and other payables", "Accounts Payable", "Purchase Invoice"),
         ("Budget versus actual", "Budget Variance Report", "Cost Center"),
     ))
+    if (not scope_filters("finance").get("branch")
+            and all(frappe.has_permission(doctype, "read", user=user)
+                    for doctype in ("GL Entry", "TH Cashier Day", "Company", "Account"))):
+        management_links.extend(native_report_links((
+            ("Monthly cash control calendar", "TH Monthly Cash Control", "GL Entry"),
+        )))
     management_reports = [section(
         "management-financial-statements", "Financial statements and planning", "links",
         items=management_links,

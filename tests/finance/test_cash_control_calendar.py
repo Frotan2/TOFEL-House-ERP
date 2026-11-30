@@ -82,5 +82,36 @@ class CalendarTests(unittest.TestCase):
                 M.monthly_cash_rows("TH", "1405-01", start, [item])
 
 
+class PeriodHistoryReadTests(unittest.TestCase):
+    def setUp(self):
+        from tests.finance.test_cashier import load_cashier
+        # The legacy loader injects stubs globally; keep those mutations
+        # inside the same module-isolation pattern as other finance tests.
+        with patch.dict(sys.modules):
+            self.cashier = load_cashier()
+
+    def test_period_header_read_includes_31st_day_and_checks_cardinality(self):
+        from unittest.mock import Mock
+        records = [{"name": str(i)} for i in range(31)]
+        self.cashier.frappe.get_list = Mock(return_value=records)
+        self.cashier.frappe.db.count = Mock(return_value=31)
+        with patch.object(self.cashier, "_validate_cash_history", return_value=records) as validator:
+            result = self.cashier.cashier_period_history("TH", "2026-03-21", "2026-04-20")
+        self.assertEqual(len(result), 31)
+        validator.assert_called_once_with(records, 31)
+        options = self.cashier.frappe.get_list.call_args.kwargs
+        self.assertEqual(options["limit_page_length"], 32)
+        self.assertEqual(options["filters"]["date"], ["between", ["2026-03-21", "2026-04-20"]])
+
+    def test_overflow_and_permission_filtered_omission_refuse_report(self):
+        self.cashier.frappe.get_list = lambda *a, **k: [{}] * 32
+        with self.assertRaises(self.cashier.frappe.ValidationError):
+            self.cashier.cashier_period_history("TH", "2026-03-21", "2026-04-20")
+        self.cashier.frappe.get_list = lambda *a, **k: []
+        self.cashier.frappe.db.count = lambda *a, **k: 1
+        with self.assertRaises(self.cashier.frappe.PermissionError):
+            self.cashier.cashier_period_history("TH", "2026-03-21", "2026-04-20")
+
+
 if __name__ == "__main__":
     unittest.main()
