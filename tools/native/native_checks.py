@@ -4459,6 +4459,82 @@ def main():
                     'unexplained_variance_refused':unexplained['denied'],
                     'duplicate_refused':duplicate['denied'],'drift':position['drift']}
         fin_close=check('finance-cashier-day-close-native-ledger',traced(cashier_close_fixture))
+        def finance_integrated_report_acceptance():
+            # Use real submitted native records from the preceding fixture.
+            # The existing book_seller holds both the Finance Manager role
+            # and native Accounts Manager authority; do not grant new roles.
+            from frappe.desk.query_report import run as native_report
+            from toefl_house.finance.shamsi import month_key, month_bounds
+            from toefl_house.finance.report.th_annual_financial_performance import (
+                th_annual_financial_performance as annual_report)
+            from toefl_house.finance.report.th_monthly_cash_control import (
+                th_monthly_cash_control as cash_report)
+            frappe.set_user('Administrator')
+            company=fin['company']
+            day=frappe.utils.today()
+            currency=frappe.db.get_value('Company',company,'default_currency')
+            protected=('GL Entry','Journal Entry','Payment Entry','TH Cashier Day','Fees')
+            before={dt:frappe.db.count(dt) for dt in protected}
+            cash_filters={'company':company,'month_date':day}
+            annual_filters={'company':company,'year_date':day}
+            try:
+                _,rows,message=as_user('book_seller',lambda:cash_report.execute(cash_filters))
+                assert rows and rows[-1]['date']==day,rows
+                start,_end=month_bounds(month_key(day))
+                assert len(rows)==(frappe.utils.getdate(day)-start).days+1,rows
+                actual=rows[-1]
+                assert actual['state']=='Balanced',actual
+                assert actual['close']==fin_close['cashier_day'],actual
+                assert abs(actual['counted']-fin_close['total_expected'])<0.01,actual
+                assert actual['currency']==currency,actual
+                assert 'not a cash-flow or profit statement' in message,message
+                cash_ui=as_user('book_seller',lambda:native_report(
+                    'TH Monthly Cash Control',filters=cash_filters,
+                    ignore_prepared_report=True,are_default_filters=False))
+                assert len(cash_ui.get('result') or [])==len(rows),cash_ui
+                _,annual,message,chart,summary=as_user(
+                    'book_seller',lambda:annual_report.execute(annual_filters))
+                assert annual and annual[-1]['period']==month_key(day),annual
+                assert annual[-1]['to_date']==day,annual[-1]
+                assert len(chart['data']['labels'])==len(annual),chart
+                assert len(summary)==3,summary
+                # Independent native GL proof for the current solar month:
+                # only base/default-finance-book P&L accounts, excluding
+                # cancelled entries and period closing vouchers.
+                frappe.set_user('Administrator')
+                book=frappe.db.get_value('Company',company,'default_finance_book') or ''
+                gl=frappe.db.sql("""select a.root_type, sum(g.debit) as debits,
+                            sum(g.credit) as credits
+                       from `tabGL Entry` g join `tabAccount` a on a.name=g.account
+                       where g.company=%s and a.company=%s and g.is_cancelled=0
+                         and g.posting_date between %s and %s
+                         and g.voucher_type!='Period Closing Voucher'
+                         and ifnull(g.finance_book,'') in ('',%s)
+                         and a.root_type in ('Income','Expense')
+                       group by a.root_type""",
+                    (company,company,str(start),day,book),as_dict=True)
+                amounts={r['root_type']:float(r['credits'] or 0)-float(r['debits'] or 0)
+                         for r in gl}
+                income=amounts.get('Income',0.0)
+                expense=-amounts.get('Expense',0.0)
+                assert abs(annual[-1]['income']-income)<=0.01,(annual[-1],amounts)
+                assert abs(annual[-1]['expense']-expense)<=0.01,(annual[-1],amounts)
+                assert abs(annual[-1]['profit']-(income-expense))<=0.01,(annual[-1],amounts)
+                annual_ui=as_user('book_seller',lambda:native_report(
+                    'TH Annual Financial Performance',filters=annual_filters,
+                    ignore_prepared_report=True,are_default_filters=False))
+                assert len(annual_ui.get('result') or [])==len(annual),annual_ui
+                assert denied(lambda:as_user('outsider',lambda:cash_report.execute(cash_filters)))
+                assert denied(lambda:as_user('outsider',lambda:annual_report.execute(annual_filters)))
+            finally:
+                frappe.set_user('Administrator')
+            after={dt:frappe.db.count(dt) for dt in protected}
+            assert before==after,('Read-only reports mutated native transactions',before,after)
+            return {'cash_calendar_days':len(rows),'native_count_matches':True,
+                    'solar_month_slices':len(annual),'native_gl_matches':True,
+                    'native_report_entry_points':True,'unauthorized_denied':True,
+                    'no_financial_writes':True}
+        check('finance-integrated-native-report-acceptance',traced(finance_integrated_report_acceptance))
         def cashier_close_wrong_role():
             from toefl_house.finance import cashier as fin_cash
             return denied(lambda:as_user('book_unauthorized',

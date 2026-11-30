@@ -19,6 +19,14 @@ class BillingVisibilityTests(unittest.TestCase):
         self.assertFalse(getattr(self.finance._billing_blocker,
                                  "__frappe_whitelisted__", False))
 
+    def test_finance_review_sections_use_visible_fact_renderer(self):
+        payload = self.finance.work()
+        sections = {row["id"]: row for row in payload["sections"]}
+        for name in ("daily-financial-review", "monthly-financial-review"):
+            self.assertEqual(sections[name]["kind"], "facts")
+            self.assertIn("facts", sections[name])
+            self.assertIn("empty", sections[name])
+
     def test_posted_fee_hides_only_its_issued_enrollment(self):
         issued, drafts = self.finance._billing_documents_by_enrollment([
             {"name": "FEE-POSTED", "program_enrollment": "ENR-1", "docstatus": 1},
