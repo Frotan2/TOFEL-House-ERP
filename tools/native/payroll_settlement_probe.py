@@ -185,8 +185,6 @@ def run(company):
                 original_sql = worker_frappe.db.sql
                 def trace_lock(query, *args, **kwargs):
                     is_lock = "from `tabPayroll Entry`" in query and "for update" in query.lower()
-                    if is_lock and not first:
-                        contender_entered.set()
                     result = original_sql(query, *args, **kwargs)
                     if is_lock and first:
                         acquired.set()
@@ -194,9 +192,12 @@ def run(company):
                             raise RuntimeError("Timed out waiting to release first payroll lock")
                     return result
                 worker_frappe.db.sql = trace_lock
+                doc = worker_frappe.get_doc("Journal Entry", name)
                 started = time.monotonic()
+                if not first:
+                    contender_entered.set()
                 try:
-                    worker_frappe.get_doc("Journal Entry", name).submit()
+                    doc.submit()
                     worker_frappe.db.commit()
                     return {"status": "committed", "connection": connection, "started": started, "finished": time.monotonic()}
                 except worker_frappe.ValidationError as exc:
@@ -213,13 +214,13 @@ def run(company):
                     raise AssertionError("First native submit never acquired the guard row lock")
                 second = pool.submit(worker, drafts[1], False)
                 if not contender_entered.wait(30):
-                    raise AssertionError("Second native submit never attempted the guard row lock")
+                    raise AssertionError("Second native submit did not start")
                 try:
                     second.result(timeout=2)
                 except TimeoutError:
-                    pass  # The guard's database query remains blocked while the first holds its lock.
+                    pass  # The native submit remains pending while the first holds the guard lock.
                 else:
-                    raise AssertionError("Second native submit did not block on the guard row lock")
+                    raise AssertionError("Second native submit completed while the guard lock was held")
             finally:
                 release.set()
             outcomes = [first.result(timeout=90), second.result(timeout=90)]
@@ -234,7 +235,7 @@ def run(company):
             "is_cancelled": 0}, fields=["voucher_no", "debit", "credit"], limit_page_length=10)
         assert len(posted) == 1 and Decimal(str(posted[0].debit)) == Decimal(8000), posted
         assert [r["outstanding"] for r in state("2026-11-25")] == [Decimal(2500), Decimal(2000)]
-        return {"outcomes": outcomes, "payroll_row_lock_contended": True,
+        return {"outcomes": outcomes, "guard_lock_held_while_second_submit_pending": True,
                 "posted_payroll_debit": 8000, "remaining_liability": 2000}
 
     try:

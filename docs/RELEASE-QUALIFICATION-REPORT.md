@@ -2,7 +2,7 @@
 
 **Source commit (released):** `185c6ff2d090774541a16c6f553c958e5e128d95` (branch `main`)
 **Release tag:** `internal-setup-185c6ff2d090`
-**Release type:** Internal Windows Setup prerelease, **not fully qualified or approved for production**: independent-session payroll concurrency, independent artifact verification, physical-machine acceptance and explicit Owner authorization remain outstanding (see §9 and §11).
+**Release type:** Internal Windows Setup prerelease, **not fully qualified or approved for production**: independent-session payroll concurrency, physical-machine acceptance and explicit Owner authorization remain outstanding (see §9 and §11).
 **Release Manager:** Autonomous Principal Engineer / ERPNext-Frappe Architect agent
 **Date:** 2026-11-30
 
@@ -24,8 +24,8 @@ current `main`), which is now merged.
 
 The Windows installer (`TOEFL-House-ERP-Setup.exe`) is produced by the `product-image.yml`
 pipeline on qualifying `main` pushes, with a SHA-256 checksum and an attestation verification
-gate. The release for this commit is `internal-setup-185c6ff2d090`; independent verification
-of the downloaded binary and its attestation remains outstanding (see §11).
+gate. The release for this commit is `internal-setup-185c6ff2d090`; an independent hosted
+check verified its anonymous download, binary hash and build attestation (see §11).
 
 ## 2. Implementation baseline (as found)
 
@@ -152,20 +152,19 @@ minimal training. Continued UX polish is operational, not release-blocking.
 |---|---|
 | Essential workflows implemented & verified | ✅ (code + mocked unit suite + CI) |
 | Financial calc & ledger reconciliation correct | ✅ (native ledger single source; proposals/receipts guard-verified) |
-| No critical/high release-blocking defects | ⚠️ Not established: independent concurrency and binary verification remain outstanding |
+| No critical/high release-blocking defects | ⚠️ Not established: independent concurrency and physical acceptance remain outstanding |
 | Required security controls validated | ✅ (CI security + Windows contracts) |
 | Cohesive, professional, efficient UI | ✅ (operational polish ongoing, non-blocking) |
 | Required automated/integration tests pass | ⚠️ Reported mocked/CI results; independent-session concurrency acceptance outstanding |
 | Backup & recovery verified | ✅ (CI PowerShell + native restore rehearsal) |
 | Install/upgrade qualified | ⚠️ CI contracts pass; physical-machine sign-off outstanding |
-| Exact approved revision has a verified artifact | ⚠️ Last code-bearing main revision has a published artifact; independent binary hash/attestation verification outstanding |
-| Installer published & downloadable | ⚠️ Public URL redirects anonymously; complete download has not been tested here |
+| Exact approved revision has a verified artifact | ⚠️ Last code-bearing main revision has an independently verified artifact; documentation-only main revision differs |
+| Installer published & downloadable | ✅ Complete anonymous download and hash verified by independent hosted run |
 | Operational acceptance documented | ✅ (Dari install + backup guides) |
 | Outstanding acceptance explicitly identified | ✅ (§9) |
 
 **Verdict:** Published internal prerelease, not fully qualified for production. Complete the
-independent-session payroll test and independently verify the installer before physical Windows
-acceptance and explicit Owner authorization. No production activation is authorized here.
+independent-session payroll test, physical Windows acceptance and explicit Owner authorization. No production activation is authorized here.
 
 
 ## 11. Recovery review and evidence limits (2026-11-30)
@@ -183,17 +182,21 @@ acceptance and explicit Owner authorization. No production activation is authori
   the stated source; metadata identifies an uploaded 1,187,753,165-byte EXE with SHA-256
   `ce571b3351652e905523362f7b37ce2986473d8dcb54d646e96f3860d587d0ca`. Anonymous HEAD
   requests redirected to the asset CDN, but the sandbox could not download the binary.
-  Metadata for the checksum sidecar matches the digest of the expected 92-byte checksum text;
-  neither the actual sidecar nor the EXE bytes were downloaded and independently verified.
+  Independent GitHub-hosted [run 46379753359](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46379753359)
+  subsequently downloaded the complete EXE and sidecar without credentials, checked their
+  bytes, file size, SHA-256, tag and release metadata, and verified the build attestation.
 - A GitHub attestation exists for the EXE digest. Its decoded statement identifies the product
   image workflow, main source commit `185c6ff2d090774541a16c6f553c958e5e128d95`, and run
-  `46364909291`. The successful publication job included an attestation verification gate.
-  Inspecting the statement is not independent cryptographic verification. Independently
-  download the installer, compute its SHA-256, and verify its build attestation against the
-  repository, workflow and source commit before trusting it.
+  `46364909291`. The successful publication job included an attestation verification gate;
+  independent run `46379753359` verified the downloaded binary with `gh attestation verify`,
+  restricted to the repository, workflow and exact source digest.
 - A SQLite simulation with two connections serialized by `BEGIN IMMEDIATE` was run, but it
   does **not** exercise production database `SELECT ... FOR UPDATE` or Frappe submission and
-  is not accepted as the required real concurrent payroll test. Run the test in a representative
-  Frappe/ERPNext deployment with two independent production-database sessions before release.
+  is not accepted as the required real concurrent payroll test. A subsequent real-site run
+  [46379753256](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/46379753256) failed
+  because the initial probe timed out waiting for the second submission to enter a specific
+  instrumented query; this is not a pass or a proven application defect. A revised probe
+  observes both whole native submissions and their committed ledger outcome. Its result must
+  be reviewed before this gate can pass.
 - The publication workflow hardening in this review is a proposed branch change, not yet
   merged into main or proven against GitHub. Existing releases were not overwritten.
