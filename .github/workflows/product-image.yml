@@ -2399,10 +2399,33 @@ jobs:
             echo 'Main advanced during upload; leave the draft unpublished.'
             exit 0
           fi
-          # Check tag identity before publication, not after exposing the release.
-          test "$(gh api "$base/git/ref/tags/$tag" --jq '.object.sha')" = "$GITHUB_SHA" || { echo 'Release tag does not point to exact source.' >&2; exit 1; }
+          # A draft release does not create its tag. Create a lightweight ref
+          # only on a confirmed 404; other lookup failures must fail closed.
+          if ! gh api --include "$base/git/ref/tags/$tag" > "$RUNNER_TEMP/tag-response" 2> "$RUNNER_TEMP/tag-error"; then
+            if grep -Eq '^HTTP/[0-9.]+ 404([[:space:]]|$)' "$RUNNER_TEMP/tag-response"; then
+              [ "$(jq -r .draft "$RUNNER_TEMP/release.json")" = true ] || { echo 'Published release has no tag; refusing modification.' >&2; exit 1; }
+              if ! gh api --method POST "$base/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" > /dev/null; then
+                echo 'Tag creation failed or response was lost; checking its identity.' >&2
+              fi
+            else
+              cat "$RUNNER_TEMP/tag-error" >&2
+              echo 'Tag lookup failed; refusing to create or publish.' >&2
+              exit 1
+            fi
+          fi
+          verify_tag() {
+            gh api "$base/git/ref/tags/$tag" | jq -e --arg rev "$GITHUB_SHA" '.object.type == "commit" and .object.sha == $rev' >/dev/null || {
+              echo 'Release tag does not point to exact source as a lightweight tag.' >&2; return 1;
+            }
+          }
+          verify_tag
+          # Recheck main after creating the tag and before exposing the release.
+          if [ "$(gh api "$base/git/ref/heads/main" --jq '.object.sha')" != "$GITHUB_SHA" ]; then
+            echo 'Main advanced before publication; leave the draft unpublished.'
+            exit 0
+          fi
           if [ "$(jq -r .draft "$RUNNER_TEMP/release.json")" = true ]; then
             gh api --method PATCH "$base/releases/$id" -F draft=false -F prerelease=true > /dev/null
           fi
-          test "$(gh api "$base/git/ref/tags/$tag" --jq '.object.sha')" = "$GITHUB_SHA"
+          verify_tag
           gh api "$base/releases/$id" --jq '{tag_name,draft,prerelease,assets:[.assets[]|{name,digest,size,browser_download_url}]}'

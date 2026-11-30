@@ -40,7 +40,18 @@ elif a[0] == 'api':
         if s.get('hidden', 0): s['hidden'] -= 1; save(); output([])
         else: output([s['release']] if s.get('release') else [])
     elif any('/git/ref/heads/main' in v for v in a): print(os.environ['GITHUB_SHA'])
-    elif any('/git/ref/tags/' in v for v in a): print(s.get('tag_sha', os.environ['GITHUB_SHA']))
+    elif '--method' in a and a[a.index('--method') + 1] == 'POST' and any(v.endswith('/git/refs') for v in a):
+        if s.get('fail_tag_create'): sys.exit(1)
+        s['tag_sha'] = os.environ['GITHUB_SHA']; s['tag_type'] = 'commit'
+        s['tag_creates'] = s.get('tag_creates', 0) + 1; save()
+        if s.get('lost_tag_create'): sys.exit(1)
+        output({'object': {'type': s['tag_type'], 'sha': s['tag_sha']}})
+    elif any('/git/ref/tags/' in v for v in a):
+        if s.get('tag_lookup_error') or not s.get('tag_sha'):
+            status = s.get('tag_lookup_error', 404)
+            if '--include' in a: print('HTTP/2 ' + str(status) + '\n')
+            print('gh: tag lookup failed', file=sys.stderr); sys.exit(1)
+        output({'object': {'type': s.get('tag_type', 'commit'), 'sha': s['tag_sha']}})
     elif '--method' in a and a[a.index('--method') + 1] == 'PATCH':
         s['release']['draft'] = False; s['patches'] = s.get('patches', 0) + 1; save(); output(s['release'])
     elif any('/releases/99' in v for v in a): output(s['release'])
@@ -85,12 +96,16 @@ class PublicationStateMachine(unittest.TestCase):
         state = json.loads(self.state.read_text())
         self.assertEqual(state['uploads'], 2)
         self.assertEqual(state['patches'], 1)
+        self.assertEqual(state['tag_creates'], 1)
+        self.assertEqual(state['tag_sha'], 'a' * 40)
+        self.assertEqual(state['tag_type'], 'commit')
         self.assertFalse(state['release']['draft'])
         result = self.run_job()
         self.assertEqual(result.returncode, 0, result.stderr)
         state = json.loads(self.state.read_text())
         self.assertEqual(state['uploads'], 2)
         self.assertEqual(state['patches'], 1)
+        self.assertEqual(state['tag_creates'], 1)
 
     def test_wrong_existing_asset_never_overwritten(self):
         self.assertEqual(self.run_job().returncode, 0)
@@ -131,6 +146,79 @@ class PublicationStateMachine(unittest.TestCase):
         state = json.loads(self.state.read_text())
         self.assertTrue(state['release']['draft'])
         self.assertEqual(state.get('patches', 0), 0)
+
+    def test_tag_lookup_error_never_creates_or_publishes(self):
+        state = json.loads(self.state.read_text())
+        state['tag_lookup_error'] = 403
+        self.state.write_text(json.dumps(state))
+        result = self.run_job()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Tag lookup failed', result.stderr)
+        state = json.loads(self.state.read_text())
+        self.assertNotIn('tag_creates', state)
+        self.assertEqual(state.get('patches', 0), 0)
+        self.assertTrue(state['release']['draft'])
+
+    def test_existing_draft_with_uploaded_assets_and_no_tag_recovers(self):
+        state = json.loads(self.state.read_text())
+        state['tag_lookup_error'] = 403
+        self.state.write_text(json.dumps(state))
+        self.assertNotEqual(self.run_job().returncode, 0)
+        state = json.loads(self.state.read_text())
+        self.assertEqual(state['uploads'], 2)
+        self.assertTrue(state['release']['draft'])
+        del state['tag_lookup_error']
+        self.state.write_text(json.dumps(state))
+        result = self.run_job()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        state = json.loads(self.state.read_text())
+        self.assertEqual(state['uploads'], 2)
+        self.assertEqual(state['tag_creates'], 1)
+        self.assertEqual(state['patches'], 1)
+        self.assertFalse(state['release']['draft'])
+
+    def test_failed_tag_create_never_publishes(self):
+        state = json.loads(self.state.read_text())
+        state['fail_tag_create'] = True
+        self.state.write_text(json.dumps(state))
+        result = self.run_job()
+        self.assertNotEqual(result.returncode, 0)
+        state = json.loads(self.state.read_text())
+        self.assertNotIn('tag_sha', state)
+        self.assertEqual(state.get('patches', 0), 0)
+        self.assertTrue(state['release']['draft'])
+
+    def test_lost_tag_create_response_is_verified_before_publication(self):
+        state = json.loads(self.state.read_text())
+        state['lost_tag_create'] = True
+        self.state.write_text(json.dumps(state))
+        result = self.run_job()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        state = json.loads(self.state.read_text())
+        self.assertEqual(state['tag_creates'], 1)
+        self.assertFalse(state['release']['draft'])
+
+    def test_annotated_tag_is_not_accepted(self):
+        state = json.loads(self.state.read_text())
+        state.update(tag_sha='a' * 40, tag_type='tag')
+        self.state.write_text(json.dumps(state))
+        result = self.run_job()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('lightweight tag', result.stderr)
+        state = json.loads(self.state.read_text())
+        self.assertNotIn('tag_creates', state)
+        self.assertEqual(state.get('patches', 0), 0)
+        self.assertTrue(state['release']['draft'])
+
+    def test_missing_tag_on_published_release_is_not_recreated(self):
+        self.assertEqual(self.run_job().returncode, 0)
+        state = json.loads(self.state.read_text())
+        del state['tag_sha']
+        self.state.write_text(json.dumps(state))
+        result = self.run_job()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Published release has no tag', result.stderr)
+        self.assertEqual(json.loads(self.state.read_text())['tag_creates'], 1)
 
 
 if __name__ == '__main__':

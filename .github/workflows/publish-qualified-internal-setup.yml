@@ -1,0 +1,48 @@
+name: Finalize direct internal Setup filename
+on:
+  push:
+    branches: [release/publish-qualified-internal-setup]
+    paths: ['.github/workflows/publish-qualified-internal-setup.yml']
+permissions:
+  contents: write
+concurrency:
+  group: publish-internal-setup-a85510756373
+  cancel-in-progress: false
+jobs:
+  finalize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Keep verified binary and finalize its download name
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="repos/$GITHUB_REPOSITORY"
+          tag=internal-setup-a85510756373
+          rev=a85510756373ef28b3b587d2ae5f8e861a32536f
+          hash=3bde3292fbcf81df311b8e6ae404c8681c268eebafd76197f80d047f6691a1b5
+          exe=TOEFL-House-ERP-Setup.exe
+          test "$(gh api "$base/git/ref/tags/$tag" --jq '.object.sha')" = "$rev"
+          gh api "$base/releases/462304932" > "$RUNNER_TEMP/before.json"
+          jq -e --arg tag "$tag" --arg rev "$rev" --arg digest "sha256:$hash" '
+            .id == 462304932 and .tag_name == $tag and .target_commitish == $rev
+            and .draft == false and .prerelease == true
+            and any(.assets[]; .id == 808174227 and .name == "TOEFL-House-ERP-Setup-TEST.exe" and .state == "uploaded" and .size == 1187672391 and .digest == $digest)
+            and any(.assets[]; .id == 808174230 and .name == "TOEFL-House-ERP-Setup-TEST.exe.sha256" and .digest == "sha256:095d32a5fd3e0fe1b28d5c057cc64d424ba930ebae01ef4ae9d547a40853e919")
+            and (.assets|length) == 2
+          ' "$RUNNER_TEMP/before.json" >/dev/null
+          printf '%s  %s\n' "$hash" "$exe" > "$RUNNER_TEMP/$exe.sha256"
+          checksum_digest="sha256:$(sha256sum "$RUNNER_TEMP/$exe.sha256" | cut -d' ' -f1)"
+          gh release upload "$tag" "$RUNNER_TEMP/$exe.sha256" --repo "$GITHUB_REPOSITORY"
+          gh api "$base/releases/462304932" | jq -e --arg name "$exe.sha256" --arg digest "$checksum_digest" 'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' >/dev/null
+          gh api --method PATCH "$base/releases/assets/808174227" -f name="$exe" -f label="Windows Setup (internal Owner activation required)" | jq -e --arg name "$exe" --arg digest "sha256:$hash" '.id == 808174227 and .name == $name and .digest == $digest and .size == 1187672391' >/dev/null
+          # Delete only the superseded checksum sidecar, not any executable.
+          gh api --method DELETE "$base/releases/assets/808174230"
+          gh api "$base/releases/462304932" | jq -e --arg name "$exe" --arg hash "sha256:$hash" --arg checksum "$checksum_digest" '
+            .draft == false and .prerelease == true and (.assets|length) == 2
+            and any(.assets[]; .name == $name and .digest == $hash and .id == 808174227)
+            and any(.assets[]; .name == ($name + ".sha256") and .digest == $checksum)
+          ' >/dev/null
+          gh api "$base/releases/462304932" --jq '{name,prerelease,assets:[.assets[]|{name,digest,size,browser_download_url}]}'
