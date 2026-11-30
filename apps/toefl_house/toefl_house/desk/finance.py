@@ -894,6 +894,10 @@ def work():
             ("Employee payroll balance and settlement proposal",
              "TH Employee Payroll Balance", "GL Entry"),
         ))
+        if frappe.has_permission("Journal Entry", "read", user=user):
+            payroll_links.extend(native_report_links((
+                ("Posted payroll settlement voucher", "TH Payroll Settlement Voucher", "GL Entry"),
+            )))
         if payroll_links:
             payroll_reports = [section(
                 "employee-payroll-report", "Employee payroll account", "links",
