@@ -915,6 +915,12 @@ def work():
         management_links.extend(native_report_links((
             ("Monthly cash control calendar", "TH Monthly Cash Control", "GL Entry"),
         )))
+    if (not scope_filters("finance").get("branch")
+            and all(frappe.has_permission(dt, "read", user=user)
+                    for dt in ("GL Entry", "Company"))):
+        management_links.extend(native_report_links((
+            ("Solar Hijri annual financial performance", "TH Annual Financial Performance", "GL Entry"),
+        )))
     management_reports = [section(
         "management-financial-statements", "Financial statements and planning", "links",
         items=management_links,
