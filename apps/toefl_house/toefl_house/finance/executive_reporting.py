@@ -81,7 +81,7 @@ def executive_cash_facts(day, positions, history, opening_reader=None):
     end = date.fromisoformat(str(day))
     period = shamsi.month_key(end.isoformat())
     start, _ = shamsi.month_bounds(period)
-    title = shamsi.solar_month_label(period)
+    title = f"Solar Hijri {period}"
     daily, monthly = [], []
     for position in positions:
         company = position.get("company")
