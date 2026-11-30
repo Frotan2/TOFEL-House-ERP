@@ -22,6 +22,11 @@ def _rows(doctype, fields, filters, limit=LIMIT):
                            order_by="name asc", limit_page_length=limit + 1)
     if len(rows) > limit:
         _fail("Authorized report slice exceeds its safety limit; narrow the scope.")
+    # A permission-filtered subset is not proof of the employee's balance.
+    # Compare cardinality only, after the company-wide role/scope gate. Never
+    # return hidden rows, identities, counts or amounts to the report client.
+    if frappe.db.count(doctype, filters=filters) != len(rows):
+        raise frappe.PermissionError("Complete authorized native report coverage is unavailable.")
     return rows
 
 
@@ -141,4 +146,6 @@ def execute(filters=None):
                "Unlinked opening balances and non-employee postings are unsupported. "
                "Proposal is read-only, not a payment authorization; reconcile independently before posting. "
                "Current submitted ledger view, not a historical snapshot of cancelled entries.")
+    if not data:
+        message += " No linked employee postings in this slice; do not infer a verified zero salary."
     return columns, data, message
