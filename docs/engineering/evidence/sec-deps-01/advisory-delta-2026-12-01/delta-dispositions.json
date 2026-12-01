@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-01",
+  "kind": "additive_advisory_delta_no_register_mutation",
+  "basis": "Foundation runtime 46735490757 on integrated candidate 9d2c2a86d6be96c2acc25f3aa54016f08de2c770 failed closed on six advisories published on 2026-12-01. Five (terser 1251040, websocket-driver 1251024/1251025/1251026, ws 1251030) are fixed by actual lock uplifts in the reviewed overlays (see npm-advisory-remediation-2026-12-01/README.md) and receive no disposition here. Only minimatch 1251034 has no release inside the declared ^9/^10 consumer ranges, so it alone receives a scoped BUILD_ONLY record.",
+  "packages": [
+    {
+      "package": "npm:minimatch@9.0.3,10.2.6",
+      "advisories": [
+        {
+          "id": "GHSA-c859-jr93-m5j4",
+          "aliases": [
+            "CVE-2026-140006",
+            "1251034"
+          ],
+          "severity": "moderate",
+          "vulnerable_range": ">=7.4.0, <=11.0.7",
+          "first_patched": "11.0.8 (new major relative to the ^9.0.1 and ^10.x consumer ranges)",
+          "summary": "minimatch.escape() output can match more or less than the literal input.",
+          "runtime_disposition": "BUILD_ONLY",
+          "runtime_disposition_evidence": "Same reachability class as the 2026-10-31 GHSA-g3hv-75wg-m249 record. The matching installed copies are 9.0.3 (Education frontend: glob 10.3.10 <- sucrase, Tailwind's config loader) and 10.2.6 (ERPNext banking: eslint, @eslint/config-array and @typescript-eslint/typescript-estree; HRMS frontend: glob 11.1.0 <- workbox-build). The 3.1.x and 5.1.9 copies are below 7.4.0 and outside this range. Every consumer is a provider-side asset build or lint tool operating on repository-owned source and fixed patterns; minimatch.escape() never receives student or staff input. Pinned Frappe 988e54f3 realtime executes a transitive production graph that contains neither glob nor minimatch, and tools/native/security_acceptance.py resolves that installed graph and fails Native acceptance if either package enters it. Product ingress product/web.cjs imports only node:http and node:child_process. This is build-tool reachability analysis, not a patched-version claim. Reassess if the runtime graph, ingress imports, consumers or build-input trust change.",
+          "fix_path": "Adopt a patched minimatch when the pinned consumers (glob/sucrase, workbox-build, eslint and typescript-eslint) accept it; keep the Native runtime dependency-boundary check and both dependency audits active. Do not blanket-approve new advisories or new runtime consumers."
+        }
+      ]
+    }
+  ]
+}

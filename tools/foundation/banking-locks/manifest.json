@@ -4,12 +4,12 @@
   "files": {
     "banking/package.json": {
       "upstream_sha256": "2cd68f311e9662e0b44daf58ca40eee35d8516eca71c042e241014ae4fc890e7",
-      "security_sha256": "ebe30de0bb6c2a175241a405eab709be17b735a87a3856caed0ae4fe9c409af7"
+      "security_sha256": "1a34d7ff300352c5b95a77809ecb55091887f8e4b296506f1486f9ecf0cc453a"
     },
     "banking/yarn.lock": {
       "upstream_sha256": "33963765905e6174f7838f42f3f67dffc563c564427cf559378c000db1aa6411",
-      "security_sha256": "022a9196bdffa35dd49dd8ef5dddd640156d9bdae35847b02647edbe0499637e"
+      "security_sha256": "ce6e3680cb1ea74b7847cd942bd00305bc3ad31cde887bda98d8eb4290b33e08"
     }
   },
-  "purpose": "2026-10-19: resolve ws 8.21.3 for the banking frontend (ws 8.17.1 is inside GHSA-96hv-2xvq-fx4p, first patched 8.21.0, and GHSA-58qx-3vcg-4xpx, first patched 8.20.1). 2026-10-31: follow-redirects 1.16.2 fixes cross-realm sensitiveHeaders credential forwarding (GHSA-mrwp-f3q8-3g9p). 2026-12-01: resolve cross-spawn 7.1.0 (npm 1250823, GHSA-ghv9-86vm-4v8m command injection on Windows when spawning batch files, first patched 7.1.0) and react-router 8.5.1 (npm 1250825, GHSA-2rq8-3rm6-2w8f unauthenticated SSR route-manifest DoS; npm 1250827, GHSA-qhgm-jj2j-75wj prototype pollution via vendored turbo-stream deserializer, both first patched 8.5.1). Both releases keep identical dependency sets and engine constraints."
+  "purpose": "2026-10-19: resolve ws 8.21.3 for the banking frontend (ws 8.17.1 is inside GHSA-96hv-2xvq-fx4p, first patched 8.21.0, and GHSA-58qx-3vcg-4xpx, first patched 8.20.1). 2026-10-31: follow-redirects 1.16.2 fixes cross-realm sensitiveHeaders credential forwarding (GHSA-mrwp-f3q8-3g9p). 2026-12-01: resolve cross-spawn 7.1.0 (npm 1250823, GHSA-ghv9-86vm-4v8m command injection on Windows when spawning batch files, first patched 7.1.0) and react-router 8.5.1 (npm 1250825, GHSA-2rq8-3rm6-2w8f unauthenticated SSR route-manifest DoS; npm 1250827, GHSA-qhgm-jj2j-75wj prototype pollution via vendored turbo-stream deserializer, both first patched 8.5.1). Both releases keep identical dependency sets and engine constraints. 2026-12-01 (second review, Foundation 46735490757): raise ws to 8.23.1 (npm 1251030, GHSA-37g9-w4hg-h9qr memory-exhaustion DoS via unbounded automatic pong responses, first patched 8.23.0; 8.23.1 adds upstream frame/header validation fixes and is advisory-clean; ws has no dependencies and the same node >=10.0.0 engine)."
 }
