@@ -6158,9 +6158,10 @@ def main():
                 odcp_learners['scope']['student']))
             as_user('course_owner',lambda:acm.set_discount_rule_status(
                 'odcp-activate-gen-000001','SYN-DISC-GEN',1))
+            scoped_post=frappe.utils.today();scoped_due=frappe.utils.add_days(scoped_post,29)
             fees=as_user('finance_officer',lambda:fin_m.issue_tuition_fees(
                 'odcp-fee-scoped-live-01',odcp_learners['scope']['program_enrollment'],fsx['fs2'],
-                '2026-09-06','2026-10-06',backdate_reason='SYN historical scoped discount fixture'))
+                scoped_post,scoped_due))
             assert fees['grand_total']==15000.0,fees
             applied={d['fee_category']:d['rule_code'] for d in fees['discounts_applied']}
             assert applied=={'SYN-Tuition':'SYN-DISC-GEN','SYN-Books':'SYN-DISC-GEN'},applied
@@ -6189,9 +6190,10 @@ def main():
             fs3.save()
             assert len(frappe.get_doc('Fees',fdisc['fees']).components)==2
             assert float(frappe.db.get_value('Fees',fdisc['fees'],'grand_total'))==26000
+            retire_post=frappe.utils.today();retire_due=frappe.utils.add_days(retire_post,29)
             fees=as_user('finance_officer',lambda:fin_m.issue_tuition_fees(
                 'odcp-fee-post-retire-01',odcp_learners['retirement']['program_enrollment'],fs3.name,
-                '2026-09-07','2026-10-07',backdate_reason='SYN historical discount retirement fixture'))
+                retire_post,retire_due))
             assert 'discounts_applied' not in fees,fees
             assert fees['grand_total']==25000.0,fees
             assert denied(lambda:as_user('finance_officer',lambda:acm.set_discount_rule_status(
@@ -7692,9 +7694,10 @@ def main():
             assert second['docstatus']==1 and second['student']==prior.name,second
             assert frappe.db.get_value('Program Enrollment',second['program_enrollment'],'academic_term')==term2
             assert frappe.db.count('Program Enrollment',{'student':prior.name,'docstatus':1})==2
+            s7_post=frappe.utils.today();s7_due=frappe.utils.add_days(s7_post,29)
             fees=as_user('finance_officer',lambda:fin_m.issue_tuition_fees(
                 's7_tuit00000000001',second['program_enrollment'],fin['fee_structure'],
-                '2026-09-01','2026-09-30',backdate_reason='SYN historical returning-student fixture'))
+                s7_post,s7_due))
             assert fees['student']==prior.name and float(fees['grand_total'])>0,fees
             frappe.db.commit()
             return {'student':prior.name,'customer':prior.customer,
