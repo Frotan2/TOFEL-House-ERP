@@ -13,9 +13,10 @@ import sys
 
 from portable_backup import (FPR, HEX, SET, SUFFIXES, read_json, regular,
                              require, sha, unique, verify_backup_receipt_authentication)
+from native_gpg import GpgProbeError, probe_gpg_decrypt  # noqa: E402
 
 
-def verify(directory, manifest_hash, config, fingerprint):
+def verify(directory, manifest_hash, config, fingerprint, *, probe_native=False):
     require(bool(HEX.fullmatch(manifest_hash)), "Trusted export digest required")
     require(bool(FPR.fullmatch(fingerprint)), "Trusted recovery fingerprint required")
     directory = directory.absolute()
@@ -61,8 +62,18 @@ def verify(directory, manifest_hash, config, fingerprint):
         names.add(expected_name)
     require(seen == set(roles) and {p.name for p in directory.iterdir()} == names,
             "Incomplete export or unexpected files")
+    if probe_native:
+        # Reuse the native restore preflight: bounded decryption with the
+        # key on stdin, no retained plaintext, and tar magic for file sets.
+        for role, suffix in SUFFIXES.items():
+            artifact = directory / (name + suffix)
+            probe_gpg_decrypt(artifact, config["backup_encryption_key"],
+                              expect_tar=role != "database")
+            require(sha(artifact) == native[role]["sha256"],
+                    "Artifact changed during decrypt probe")
     return {"status": "export bytes and native receipt verified; restore not performed",
-            "backup_set": name, "verified_artifacts": len(seen)}
+            "backup_set": name, "verified_artifacts": len(seen),
+            "native_decrypt_probes": len(SUFFIXES) if probe_native else 0}
 
 
 def main():
@@ -75,10 +86,11 @@ def main():
         raw = sys.stdin.buffer.read(1024 * 1024 + 1)
         require(0 < len(raw) <= 1024 * 1024, "Invalid recovery config size")
         config = json.loads(raw, object_pairs_hook=unique)
-        result = verify(args.directory, args.manifest_sha256, config, args.fingerprint)
+        result = verify(args.directory, args.manifest_sha256, config, args.fingerprint,
+                        probe_native=True)
         print(json.dumps(result))
         return 0
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, GpgProbeError):
         print("Export verification refused. No restore or activation attempted.", file=sys.stderr)
         return 1
 

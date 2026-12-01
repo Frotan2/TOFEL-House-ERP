@@ -132,3 +132,12 @@ or certify a database restore. Never run it with private recovery key material
 on a production host. Independently convey the export digest through an
 approved trusted channel. A synthetic GPG round-trip test validates public-key
 recovery of a configuration fixture; it is not an actual institutional restore.
+
+The receiver CLI additionally decrypt-probes the database and both native file
+archives with the existing bounded, credential-safe Frappe restore helper.
+The archive probes require a tar header; plaintext is streamed and discarded.
+A real GnuPG test exports a synthetic encrypted three-artifact set to a second
+filesystem, recovers the config with a separate test key, checks all ciphertext
+and HMAC identities, and refuses a wrong key or duplicate export. This proves
+portable cryptographic transport for the fixture, not a Frappe database import,
+actual owner key custody, remote durability, or production activation.

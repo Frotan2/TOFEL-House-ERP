@@ -65,7 +65,10 @@ def sha(path):
 def authenticated_source(source, name):
     require(bool(SET.fullmatch(name)), "Unsafe backup set name")
     receipts = source / (name + "-receipt.json")
-    receipt = read_json(receipts, 64 * 1024)
+    regular(receipts, 64 * 1024)
+    receipt_bytes = receipts.read_bytes()
+    require(len(receipt_bytes) <= 64 * 1024, "Receipt exceeds metadata limit")
+    receipt = json.loads(receipt_bytes, object_pairs_hook=unique)
     matches = list(source.glob(name + "-site_config_backup*.json"))
     require(len(matches) == 1, "Exactly one source recovery sidecar required")
     sidecar = matches[0]
@@ -88,6 +91,8 @@ def authenticated_source(source, name):
         require(type(entry["bytes"]) is int and regular(path).st_size == entry["bytes"]
                 and sha(path) == entry["sha256"], "Native artifact integrity failed")
         found[role] = (path, entry)
+    require(sha(receipts) == hashlib.sha256(receipt_bytes).hexdigest(),
+            "Receipt changed during validation")
     return found, sidecar, receipts
 
 
@@ -166,6 +171,12 @@ def export(source, name, destination, public_key, fingerprint):
         entries.append({"role": "recovery_config", "name": encrypted.name,
                         "sha256": sha(encrypted), "bytes": encrypted.stat().st_size})
         copy_verified(receipt, final / receipt.name, receipt_hash)
+        copied_receipt = read_json(final / receipt.name, 64 * 1024)
+        config = read_json(sidecar, 1024 * 1024)
+        verify_backup_receipt_authentication(copied_receipt, config["backup_encryption_key"])
+        require(copied_receipt["artifacts"] == entries[:3]
+                and copied_receipt["backup_set"] == name
+                and sha(sidecar) == sidecar_hash, "Export receipt or config changed")
         manifest = {"schema_version": 1, "type": "portable-native-backup-export",
                     "backup_set": name, "source_receipt_sha256": receipt_hash,
                     "recovery_fingerprint": fingerprint, "artifacts": entries,

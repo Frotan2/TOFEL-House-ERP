@@ -25,6 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v gpg
+          test "$(stat -c %d .)" != "$(stat -c %d /dev/shm)"
           python3 tools/foundation/annotated_step.py "Compile Linux tools" -- python3 -m py_compile tools/deployment/linux_host.py tools/deployment/portable_backup.py tools/deployment/verify_portable_backup.py
           python3 tools/foundation/annotated_step.py "Linux deployment contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_host_qualification.py -v
           python3 tools/foundation/annotated_step.py "Portable backup contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_portable_backup.py -v
