@@ -41,6 +41,21 @@ try {
         $env:PSExecutionPolicyPreference = $savedProcessPolicy
     }
 
+    # Staff setup creates only a URL shortcut, never a local ERP payload.
+    $staffDesktop = Join-Path $temp 'staff-desktop'
+    [void][IO.Directory]::CreateDirectory($staffDesktop)
+    [CustomerSetup]::CreateStaffShortcut($staffDesktop)
+    $staffLink = Join-Path $staffDesktop 'TOEFL House ERP Online.url'
+    $expectedStaff = "[InternetShortcut]" + [Environment]::NewLine + "URL=https://erp.toeflhouse.com/" + [Environment]::NewLine
+    if ([IO.File]::ReadAllText($staffLink) -cne $expectedStaff) { throw 'Wrong staff shortcut destination.' }
+    [CustomerSetup]::CreateStaffShortcut($staffDesktop)
+    [IO.File]::WriteAllText($staffLink, 'user-owned shortcut')
+    $refusedStaff = $false
+    try { [CustomerSetup]::CreateStaffShortcut($staffDesktop) } catch { $refusedStaff = $true }
+    if (-not $refusedStaff -or [IO.File]::ReadAllText($staffLink) -cne 'user-owned shortcut') {
+        throw 'Staff setup overwrote a conflicting shortcut.'
+    }
+
     # Reopening the identical factory payload may resume only before any
     # local data exists. These are real .NET filesystem tests on Windows.
     $resumeTarget = Join-Path $temp 'resume'

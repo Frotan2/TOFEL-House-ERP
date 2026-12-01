@@ -5,7 +5,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
-$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     [System.Windows.Forms.MessageBox]::Show('Administrator approval is required on the central computer.', 'TOEFL House ERP') | Out-Null
     exit 1
@@ -37,38 +38,38 @@ function Get-ConnectorService {
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'TOEFL House ERP - online access'
 $form.StartPosition = 'CenterScreen'
-$form.ClientSize = New-Object Drawing.Size(600, 370)
+$form.ClientSize = New-Object System.Drawing.Size(600, 370)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 function Add-Label([string]$message, [int]$y, [int]$height) {
     $label = New-Object System.Windows.Forms.Label
-    $label.Location = New-Object Drawing.Point(24, $y)
-    $label.Size = New-Object Drawing.Size(552, $height)
+    $label.Location = New-Object System.Drawing.Point(24, $y)
+    $label.Size = New-Object System.Drawing.Size(552, $height)
     $label.Text = $message
     $form.Controls.Add($label)
     return $label
 }
 $heading = Add-Label 'Connect the ONE central ERP computer' 18 32
-$heading.Font = New-Object Drawing.Font('Segoe UI', 15, [Drawing.FontStyle]::Bold)
-$heading.ForeColor = [Drawing.Color]::FromArgb(228, 6, 19)
+$heading.Font = New-Object System.Drawing.Font('Segoe UI', 15, [System.Drawing.FontStyle]::Bold)
+$heading.ForeColor = [System.Drawing.Color]::FromArgb(228, 6, 19)
 $null = Add-Label '1. Start ERP locally. Open the Cloudflare dashboard, select toeflhouse-erp-private, and copy ONLY its tunnel token (not the installation command). Never send the token by email or chat.' 60 65
 $open = New-Object System.Windows.Forms.Button
-$open.Text = 'Open Cloudflare dashboard'
-$open.Location = New-Object Drawing.Point(24, 126)
-$open.Size = New-Object Drawing.Size(250, 34)
+$open.Text = 'Copy Cloudflare dashboard URL'
+$open.Location = New-Object System.Drawing.Point(24, 126)
+$open.Size = New-Object System.Drawing.Size(250, 34)
 $form.Controls.Add($open)
-$open.Add_Click({ Start-Process 'https://one.dash.cloudflare.com/' })
+$open.Add_Click({ [System.Windows.Forms.Clipboard]::SetText('https://one.dash.cloudflare.com/'); $status.Text = 'Dashboard URL copied. Open it in your normal browser.' })
 $null = Add-Label '2. Paste the secret token here. Setup downloads and verifies the official connector and installs it as a Windows service.' 173 42
 $tokenBox = New-Object System.Windows.Forms.TextBox
-$tokenBox.Location = New-Object Drawing.Point(24, 218)
-$tokenBox.Size = New-Object Drawing.Size(552, 26)
+$tokenBox.Location = New-Object System.Drawing.Point(24, 218)
+$tokenBox.Size = New-Object System.Drawing.Size(552, 26)
 $tokenBox.UseSystemPasswordChar = $true
 $tokenBox.MaxLength = 4096
 $form.Controls.Add($tokenBox)
 $install = New-Object System.Windows.Forms.Button
 $install.Text = 'Connect this computer'
-$install.Location = New-Object Drawing.Point(24, 255)
-$install.Size = New-Object Drawing.Size(250, 38)
+$install.Location = New-Object System.Drawing.Point(24, 255)
+$install.Size = New-Object System.Drawing.Size(250, 38)
 $form.Controls.Add($install)
 $status = Add-Label 'Access remains subject to Cloudflare and ERP permissions. The computer must stay awake and connected.' 304 58
 $script:busy = $false
@@ -117,8 +118,9 @@ $install.Add_Click({
         if (Get-ConnectorService) { throw 'An existing service was preserved.' }
         $status.Text = 'Registering the official Windows service...'
         $form.Refresh()
-        # Cloudflare's official service install command. The vendor service stores
-        # its credential locally; never print, persist in ERP, or log process output.
+        # Cloudflare's official service install command. Windows/Cloudflare may
+        # retain the credential in service configuration or system audit events.
+        # Do not print it, persist it in ERP, or log vendor process output.
         $psi = New-Object Diagnostics.ProcessStartInfo
         $psi.FileName = $connectorExe
         $psi.Arguments = 'service install ' + $token
