@@ -74,6 +74,11 @@ jobs:
             }
           }
           Write-Host "Customer PowerShell scripts parsed successfully."
+      - name: Test private connector input parsing without running a service
+        shell: powershell
+        run: |
+          & powershell.exe -NoLogo -NoProfile -NonInteractive -File 'tests/foundation/test_windows_online_access_input.ps1'
+          if ($LASTEXITCODE -ne 0) { throw "Connector input regression failed." }
       - name: Prove signed Windows update workflow refuses unconfigured channel
         shell: powershell
         run: |
