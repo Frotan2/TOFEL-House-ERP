@@ -21,7 +21,7 @@ from tools.foundation import secure_realtime
 ROOT = Path(__file__).resolve().parents[2]
 OVERLAY = ROOT / "tools/foundation/realtime-locks"
 MANIFEST = json.loads((OVERLAY / "manifest.json").read_text(encoding="utf-8"))
-FIXED = {"engine.io": (6, 6, 7), "ws": (8, 21, 0), "socket.io-parser": (4, 2, 7)}
+FIXED = {"engine.io": (6, 6, 12), "ws": (8, 21, 0), "socket.io-parser": (4, 2, 7)}
 
 
 def _tuple(text: str) -> tuple[int, ...]:
@@ -61,7 +61,7 @@ class OverlayContentTests(unittest.TestCase):
         package = json.loads((OVERLAY / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(package["dependencies"]["socket.io"], "^4.8.4")
         self.assertEqual(package.get("resolutions"), {
-            "engine.io": "6.6.11", "socket.io-parser": "4.2.7", "ws": "8.21.3"})
+            "engine.io": "6.6.12", "socket.io-parser": "4.2.7", "ws": "8.21.3"})
         for name, minimum in MANIFEST["fixed_minimums"].items():
             self.assertGreaterEqual(_tuple(package["resolutions"][name]), _tuple(minimum), name)
 
@@ -135,14 +135,14 @@ class OverlayFailClosedTests(unittest.TestCase):
         (pkg / "package.json").write_text(json.dumps({"name": name, "version": version}))
 
     def test_installed_vulnerable_ws_is_refused(self):
-        self._fake_package(self.frappe, "engine.io", "6.6.11")
+        self._fake_package(self.frappe, "engine.io", "6.6.12")
         self._fake_package(self.frappe, "socket.io-parser", "4.2.7")
         self._fake_package(self.frappe, "ws", "8.11.0")
         with self.assertRaisesRegex(ValueError, "Vulnerable ws 8.11.0"):
             secure_realtime.verify_installed_realtime(self.frappe)
 
     def test_installed_vulnerable_engine_io_nested_copy_is_refused(self):
-        self._fake_package(self.frappe, "engine.io", "6.6.11")
+        self._fake_package(self.frappe, "engine.io", "6.6.12")
         self._fake_package(self.frappe, "socket.io-parser", "4.2.7")
         self._fake_package(self.frappe, "ws", "8.21.3")
         nested = self.frappe / "node_modules" / "some-client" / "node_modules" / "engine.io"
@@ -152,17 +152,17 @@ class OverlayFailClosedTests(unittest.TestCase):
             secure_realtime.verify_installed_realtime(self.frappe)
 
     def test_fixture_copies_inside_other_packages_do_not_satisfy_the_gate(self):
-        self._fake_package(self.frappe, "engine.io", "6.6.11")
+        self._fake_package(self.frappe, "engine.io", "6.6.12")
         self._fake_package(self.frappe, "socket.io-parser", "4.2.7")
         self._fake_package(self.frappe, "ws", "8.21.3")
         fixture = self.frappe / "node_modules" / "other" / "test" / "fixtures" / "engine.io"
         fixture.mkdir(parents=True)
         (fixture / "package.json").write_text(json.dumps({"name": "engine.io", "version": "1.0.0"}))
         report = secure_realtime.verify_installed_realtime(self.frappe)
-        self.assertEqual(report["installed"]["engine.io"], {"node_modules/engine.io/package.json": "6.6.11"})
+        self.assertEqual(report["installed"]["engine.io"], {"node_modules/engine.io/package.json": "6.6.12"})
 
     def test_all_fixed_copies_pass_and_report_versions(self):
-        self._fake_package(self.frappe, "engine.io", "6.6.11")
+        self._fake_package(self.frappe, "engine.io", "6.6.12")
         self._fake_package(self.frappe, "socket.io-parser", "4.2.7")
         self._fake_package(self.frappe, "ws", "8.21.3")
         report = secure_realtime.verify_installed_realtime(self.frappe)
