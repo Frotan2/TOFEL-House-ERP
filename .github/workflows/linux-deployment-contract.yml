@@ -17,10 +17,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Compile and test refusal paths without starting Docker
         run: |
-          python3 -m py_compile tools/deployment/linux_host.py
-          python3 -m unittest discover -s tests/foundation -p test_linux_host_qualification.py -v
+          python3 tools/foundation/annotated_step.py "Compile Linux tools" -- python3 -m py_compile tools/deployment/linux_host.py tools/deployment/portable_backup.py
+          python3 tools/foundation/annotated_step.py "Linux deployment contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_host_qualification.py -v
+          python3 tools/foundation/annotated_step.py "Portable backup contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_portable_backup.py -v

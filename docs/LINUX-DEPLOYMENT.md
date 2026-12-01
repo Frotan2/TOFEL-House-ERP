@@ -90,3 +90,29 @@ A full synthetic Linux host rehearsal, secure cloud access, platform-specific
 activation/backup policy, independent off-site restore, migration rehearsal
 and Owner authorization are outstanding. Windows release gates remain
 unchanged. No claim of production readiness is made.
+
+## Portable encrypted backup export (engineering candidate)
+
+The new `tools/deployment/portable_backup.py` consumes an existing native
+backup set with its authenticated receipt and exactly one protected recovery
+sidecar. It verifies artifact hashes and the receipt using the existing native
+HMAC helper, then copies the three already-encrypted artifacts and encrypts
+the recovery configuration to an independently confirmed Owner public key.
+It requires a private separately mounted destination, refuses existing output,
+and writes a separate transport manifest last. No source material is deleted.
+The source must remain quiescent and under exclusive authorized control while
+exporting. A separately mounted filesystem is not by itself proof of off-site
+custody. The public key fingerprint must be verified independently by the Owner.
+
+Example (authorized test set only; supply actual paths and verified fingerprint):
+
+    sudo python3 tools/deployment/portable_backup.py --source /protected/native-backups --backup-set EXACT_SET --destination /mnt/private-export --public-key /protected/recovery-public.asc --fingerprint VERIFIED_FINGERPRINT
+
+Transfer the completed set outside the hosting account using an approved secure
+transport; independently verify every digest and decrypt with the Owner's
+separately held recovery key on an isolated recovery host. The export manifest
+is not a Windows backup receipt, production approval, or proof of recoverability.
+The native plaintext recovery sidecar remains protected at the source and must
+be handled through an approved cleanup procedure; never upload it. This tool
+does not run native backup, configure schedules/retention, activate production,
+or automatically restore. Those remain separate acceptance requirements.
