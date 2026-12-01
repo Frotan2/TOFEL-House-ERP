@@ -1,0 +1,88 @@
+# Linux deployment qualification
+
+Status: engineering candidate; synthetic trial only. No production authorization.
+
+## Architecture
+
+Use the same qualified Linux/amd64 application image, Compose services, MariaDB
+and Redis digests as the Windows product. A dedicated Ubuntu LTS host with
+Docker Engine and Compose v2 replaces Docker Desktop, not the application.
+Only one authoritative writable production ERP may exist. No public database,
+Redis or direct application ports. The existing Compose publishes loopback
+8000 and 9000; authorized access must use a separately qualified tunnel.
+
+## Trial procedure
+
+Use an isolated, dedicated amd64 host. Start with nominal 4 GiB RAM, two vCPUs,
+and at least 30 GiB free on both the checkout and Docker storage filesystems.
+These are trial admission limits, not production capacity claims. Use Python
+3.11+ and a supported Docker Engine/Compose version installed through the
+approved Ubuntu/provider procedure. Verify secure administrative access and
+the existing zero-public-inbound firewall before considering a tunnel. Do not
+change public website DNS or connect a second live tunnel origin.
+
+1. Obtain the exact qualified Git source revision, matching application image
+   archive, release manifest, CI evidence and independently trusted manifest
+   SHA-256 via the release process. Verify provenance independently, including
+   the actual artifact attestation where required. The hash checks below do
+   not establish publisher identity by themselves.
+2. Use a root-owned clean source checkout and a separate root-owned release
+   directory, neither writable by untrusted users. Do not use a personal
+   machine, existing installation, or shared Docker host.
+3. Run `sudo python3 tools/deployment/linux_host.py preflight`.
+4. Run `python3 tools/deployment/linux_host.py verify --release /path/to/release
+   --manifest-sha256 VERIFIED_SHA256 --revision EXACT_COMMIT` as one command.
+5. On the authorized disposable host only, repeat with sudo, command
+   `fresh-trial` and `--synthetic-only`. The command inventories existing ERP
+   storage, claims a new data directory, creates credentials without printing
+   them, imports the verified image, pulls digest-pinned runtime dependencies,
+   and starts the existing Compose stack without building from source.
+6. Use secure administrative access to check bootstrap exit, Compose health,
+   local HTTP, worker/scheduler, database and realtime. Do not share raw logs,
+   credentials, site configuration or tokens. A failed/partial installation
+   must be preserved and diagnosed; never rerun fresh setup or delete volumes.
+   No production activation, firewall change or Cloudflare access grant is
+   performed by this tool.
+
+## Required qualification before release
+
+- Measure baseline and peak RAM, CPU, disk and swap, OOM events, concurrent
+  admissions/collections/reporting, job backlog, response time and startup
+  during synthetic workload. Record conditions and exact source/image digest.
+  A 4 GiB trial is not proof of sufficient capacity; do not add hard caps
+  before measuring database/worker behavior.
+- Confirm restart after server reboot, intentional stop behavior, loopback
+  exposure, encrypted credential storage, authorized and denied access,
+  WebSocket, HTTPS/CSRF, upload/download, session expiry and logout.
+- Existing production activation verifies Windows-specific backup-drive and
+  scheduled-task evidence. It must reject Linux until a separately reviewed
+  platform-aware backup policy, authenticated receipt and independent recovery
+  gate are implemented. Never emulate drive letters, forge receipts, patch
+  the site mode or reuse Windows evidence to activate Linux.
+- The native Frappe backup adapter produces encrypted database and public/
+  private file archives; the host recovery configuration encryption,
+  independent destination, schedule, retention and authenticated host
+  receipt still require Linux qualification. A native backup alone does not
+  qualify restoration or activation. Do not export plaintext site config.
+- Rehearse migration in an isolated destination using the existing guarded
+  restore adapter and exact compatible release, compare synthetic financial
+  totals, attachments, permissions and academic history; preserve the source.
+  Cutover must stop source writes and scheduled work before a final verified
+  backup and restoration. Never connect two independent writable origins.
+  Obtain separate approval before changing tunnel access or real data.
+
+## Infrastructure budget
+
+No provisioning is performed by the qualification tool. Confirm the actual
+Free Plan balance, expiry, eligible plan and projected consumption before
+launching any cloud resource. Keep encrypted recovery copies outside the
+hosting account and establish a tested exit path before expiry. Pricing and
+promotional credits belong in the deployment decision record, not ERP code.
+
+## Remaining gates
+
+The tool's unit tests cover refusal paths, not a booted Linux appliance.
+A full synthetic Linux host rehearsal, secure cloud access, platform-specific
+activation/backup policy, independent off-site restore, migration rehearsal
+and Owner authorization are outstanding. Windows release gates remain
+unchanged. No claim of production readiness is made.

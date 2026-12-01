@@ -1,0 +1,26 @@
+name: Linux deployment contract
+on:
+  pull_request:
+    paths:
+      - tools/deployment/**
+      - tests/foundation/test_linux_host_qualification.py
+      - docs/LINUX-DEPLOYMENT.md
+      - .github/workflows/linux-deployment-contract.yml
+  push:
+    branches:
+      - fix/linux-deployment-qualification
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Compile and test refusal paths without starting Docker
+        run: |
+          python3 -m py_compile tools/deployment/linux_host.py
+          python3 -m unittest discover -s tests/foundation -p test_linux_host_qualification.py -v

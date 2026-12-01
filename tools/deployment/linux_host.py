@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Fail-closed, synthetic-only Linux appliance qualification entry point.
+
+Uses the existing product Compose and release-verification contract. Never
+activates a site, grants access, changes a firewall or deletes data.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "release"))
+from create_customer_package import archive_identity, load_gate_evidence  # noqa: E402
+
+TAG = "toefl-house-erp-app:local"
+PROJECT = "toefl-house-erp"
+HEX = re.compile(r"[0-9a-f]{64}\Z")
+REV = re.compile(r"[0-9a-f]{40}\Z")
+ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "LANG": "C.UTF-8", "HOME": "/root", "DOCKER_CONFIG": "/root/.docker"}
+DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
+GIB = 1024**3
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def run(args, timeout=60, capture=True):
+    return subprocess.run(args, env=ENV, cwd=ROOT, check=True, timeout=timeout,
+                          stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, text=True).stdout
+
+
+def docker(*args, timeout=60):
+    return run([*DOCKER, *args], timeout=timeout)
+
+
+def verify_release(release, trusted_manifest, revision):
+    require(bool(HEX.fullmatch(trusted_manifest)), "A trusted manifest SHA-256 is required")
+    require(bool(REV.fullmatch(revision)), "An exact source revision is required")
+    manifest_path = release / "release-manifest.json"
+    require(manifest_path.stat().st_size <= 1024**2, "Manifest is too large")
+    raw = manifest_path.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == trusted_manifest,
+            "Manifest differs from independently trusted release record")
+    m = json.loads(raw)
+    require(m.get("schema_version") == 1 and m.get("product") == "TOEFL House ERP"
+            and m.get("release_status") == "TEST PACKAGE - NO REAL DATA"
+            and m.get("production_authorization") == "REJECT"
+            and m.get("source_revision") == revision, "Release identity or safety scope mismatch")
+    image = m["image"]
+    archive = release / "toefl-house-erp-app.tar"
+    require(image["tag"] == TAG and image["archive"] == "product/release/toefl-house-erp-app.tar"
+            and image["size_bytes"] == archive.stat().st_size
+            and digest(archive) == image["sha256"], "Image archive integrity failed")
+    labels = image["labels"]
+    require(labels.get("org.toefl-house.source-revision") == revision
+            and labels.get("org.toefl-house.release-version") == m["version"]
+            and labels.get("org.toefl-house.source-eol") == "lf-v1", "Image labels mismatch")
+    actual_labels, config_digest = archive_identity(archive, labels)
+    require(actual_labels == labels and config_digest == image["config_digest"],
+            "Image config or layer identity mismatch")
+    evidence = release / "ci-gates.json"
+    q = m["qualification"]
+    require(digest(evidence) == q["sha256"], "CI evidence hash mismatch")
+    gates = load_gate_evidence(evidence, revision)
+    require(gates["gates"] == q["gates"] and gates["source_revision"] == revision
+            and gates["repository"] == q["repository"] and gates["scope"] == q["scope"],
+            "Manifest qualification mismatch")
+    return m
+
+
+def assert_local_engine():
+    require(sys.platform == "linux" and os.geteuid() == 0,
+            "Use a dedicated Linux host and authorized root administration")
+    sock = Path("/var/run/docker.sock")
+    require(stat.S_ISSOCK(sock.stat().st_mode), "Local Docker socket is unavailable")
+    info = json.loads(docker("info", "--format", "{{json .}}"))
+    require(info.get("OSType") == "linux" and info.get("Architecture") in ("x86_64", "amd64"),
+            "Linux amd64 Docker Engine is required")
+    require(not info.get("Swarm", {}).get("LocalNodeState") == "active",
+            "Do not use a shared Swarm host")
+    require(info.get("MemTotal", 0) >= 3500 * 1024**2,
+            "At least a nominal 4 GiB host is needed for this trial")
+    require(info.get("NCPU", 0) >= 2, "At least two vCPUs are required for the trial")
+    require(shutil.disk_usage(ROOT).free >= 30 * GIB,
+            "At least 30 GiB free in the installation filesystem is required")
+    require(shutil.disk_usage(info["DockerRootDir"]).free >= 30 * GIB,
+            "At least 30 GiB free in the Docker filesystem is required")
+    docker("compose", "version")
+    return info
+
+
+def assert_fresh(data, volumes, containers):
+    # A missing password never establishes freshness. Any partial data
+    # directory, named volume or container is a preservation hold.
+    require(not os.path.lexists(data), "Existing or partial installation data; stop")
+    require(not any(n.startswith(PROJECT + "_") or n.startswith(PROJECT + "-")
+                    for n in volumes), "Existing ERP volume; stop")
+    require(not any(n.startswith(PROJECT + "-") or n.startswith(PROJECT + "_")
+                    for n in containers), "Existing ERP container; stop")
+
+
+def assert_trusted_path(path):
+    # Privileged scripts and release archives must not be replaceable by an
+    # unrelated user. The release directory is copied into a root-owned location.
+    for part in (path, *path.parents):
+        st = part.lstat()
+        require(not stat.S_ISLNK(st.st_mode) and st.st_uid == 0
+                and not st.st_mode & 0o022, "Use root-owned, non-writable deployment paths")
+
+
+def compose(*args, timeout=60):
+    return docker("compose", "--project-name", PROJECT, "--env-file", "/dev/null",
+                  "-f", str(ROOT / "product" / "docker-compose.yml"), *args, timeout=timeout)
+
+
+def fresh_trial(release, manifest_hash, revision):
+    assert_local_engine()
+    assert_trusted_path(ROOT)
+    assert_trusted_path(release)
+    for f in (ROOT / "product" / "docker-compose.yml",
+              ROOT / "tools" / "release" / "create_customer_package.py",
+              ROOT / "tools" / "release" / "verify_ci_gates.py",
+              release / "release-manifest.json", release / "ci-gates.json",
+              release / "toefl-house-erp-app.tar"):
+        assert_trusted_path(f)
+    require(run(["git", "rev-parse", "HEAD"]).strip() == revision,
+            "Checkout does not match qualified source")
+    require(not run(["git", "status", "--porcelain", "--untracked-files=normal"]).strip(),
+            "Use an exact clean release checkout and separate release directory")
+    m = verify_release(release, manifest_hash, revision)
+    data = ROOT / "product" / "data"
+    # The directory is an atomic, durable fresh-install claim. Never remove it
+    # on failure. The next invocation refuses instead of rotating credentials.
+    assert_fresh(data, docker("volume", "ls", "--format", "{{.Name}}").splitlines(),
+                 docker("ps", "-a", "--format", "{{.Names}}").splitlines())
+    require(not docker("image", "ls", "--quiet", TAG).strip(),
+            "Existing application image; use a clean dedicated trial host")
+    data.mkdir(mode=0o700)
+    (data / ".installation-claim").mkdir(mode=0o700)
+    for name in ("sites", "logs", "activation", "secrets"):
+        (data / name).mkdir(mode=0o700 if name == "secrets" else 0o755)
+    # Bootstrap runs as frappe (UID 1000). Its bind-mounted credential file
+    # must be readable by that UID, while host traversal stays root-only.
+    secret = data / "secrets" / "db.env"
+    with secret.open("x", encoding="ascii") as f:
+        os.fchmod(f.fileno(), 0o600)
+        f.write("MARIADB_ROOT_PASSWORD=" + secrets.token_hex(32) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+        os.fchown(f.fileno(), 1000, 1000)
+    docker("load", "-i", str(release / "toefl-house-erp-app.tar"), timeout=1800)
+    loaded = json.loads(docker("image", "inspect", TAG))[0]
+    require(loaded["Id"] == m["image"]["config_digest"]
+            and loaded["Config"]["Labels"] == m["image"]["labels"]
+            and loaded["Os"] == "linux" and loaded["Architecture"] == "amd64",
+            "Imported image identity mismatch; preserved trial storage")
+    # Resolve only the two digest-pinned infrastructure images; no app build.
+    compose("pull", "db", "redis-cache", "redis-queue", timeout=1800)
+    compose("up", "-d", "--no-build", "--pull", "never", timeout=3600)
+    print("Synthetic trial started. Readiness, activation and recovery are NOT established.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("verify", "preflight", "fresh-trial"))
+    parser.add_argument("--release", type=Path)
+    parser.add_argument("--manifest-sha256")
+    parser.add_argument("--revision")
+    parser.add_argument("--synthetic-only", action="store_true")
+    a = parser.parse_args()
+    try:
+        if a.command == "preflight":
+            info = assert_local_engine()
+            print(json.dumps({"ram_bytes": info["MemTotal"], "cpus": info["NCPU"],
+                              "status": "trial preflight only"}))
+            return 0
+        require(a.release and a.manifest_sha256 and a.revision, "Release identity arguments required")
+        if a.command == "verify":
+            verify_release(a.release.absolute(), a.manifest_sha256, a.revision)
+            print("Release bytes and recorded gates match the supplied trusted identity.")
+        else:
+            require(a.synthetic_only, "Explicit --synthetic-only is required")
+            fresh_trial(a.release.absolute(), a.manifest_sha256, a.revision)
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        print("Qualification refused or interrupted. No cleanup attempted; "
+              "preserve existing and partial storage. Review securely.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
