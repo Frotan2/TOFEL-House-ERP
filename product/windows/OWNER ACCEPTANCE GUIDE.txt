@@ -13,6 +13,15 @@ Use exact-release automated results and applicable documented physical tests.
 Historical results do not prove the current installed build works on the
 central computer. Complete all applicable installation and recovery checks.
 
+ALREADY PROVEN - DO NOT REPEAT
+------------------------------
+Retain the earlier Windows and automated evidence for installation, startup,
+repair, practice student lifecycle, cashier and finance operations, payroll,
+role restrictions and recovery into a separate practice database. Repeat a
+check only when a change or an actual failure invalidates that evidence; do
+not re-run an already-proven check against live data for demonstration.
+The new graphical first-run flow still needs a real Windows installation.
+
 PRESERVATION
 ------------
 * DO NOT reinstall over an existing site, reset credentials, delete data,

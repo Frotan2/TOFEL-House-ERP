@@ -8,8 +8,8 @@
     },
     "banking/yarn.lock": {
       "upstream_sha256": "33963765905e6174f7838f42f3f67dffc563c564427cf559378c000db1aa6411",
-      "security_sha256": "12460a2db32047f1f1d1fab64505766c16a9feab4992227d596e0fa6702c92b3"
+      "security_sha256": "022a9196bdffa35dd49dd8ef5dddd640156d9bdae35847b02647edbe0499637e"
     }
   },
-  "purpose": "2026-10-19: resolve ws 8.21.3 for the banking frontend (ws 8.17.1 is inside GHSA-96hv-2xvq-fx4p, first patched 8.21.0, and GHSA-58qx-3vcg-4xpx, first patched 8.20.1). 2026-10-31: follow-redirects 1.16.2 fixes cross-realm sensitiveHeaders credential forwarding (GHSA-mrwp-f3q8-3g9p)."
+  "purpose": "2026-10-19: resolve ws 8.21.3 for the banking frontend (ws 8.17.1 is inside GHSA-96hv-2xvq-fx4p, first patched 8.21.0, and GHSA-58qx-3vcg-4xpx, first patched 8.20.1). 2026-10-31: follow-redirects 1.16.2 fixes cross-realm sensitiveHeaders credential forwarding (GHSA-mrwp-f3q8-3g9p). 2026-12-01: resolve cross-spawn 7.1.0 (npm 1250823, GHSA-ghv9-86vm-4v8m command injection on Windows when spawning batch files, first patched 7.1.0) and react-router 8.5.1 (npm 1250825, GHSA-2rq8-3rm6-2w8f unauthenticated SSR route-manifest DoS; npm 1250827, GHSA-qhgm-jj2j-75wj prototype pollution via vendored turbo-stream deserializer, both first patched 8.5.1). Both releases keep identical dependency sets and engine constraints."
 }
