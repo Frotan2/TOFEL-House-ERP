@@ -31,6 +31,18 @@ public class CustomerSetup {
             string parent = Path.Combine(localAppData, "TOEFL House ERP");
             string target = Path.Combine(parent, "Customer");
             bool existing = Directory.Exists(target);
+#if INTERNAL_UNSIGNED_SETUP
+            if (!existing && !serviceRequested) {
+                var mode = MessageBox.Show("Is this the ONE central computer that will host the ERP and its database?\n\nYes: install the central ERP server (8 GB RAM minimum).\nNo: create a staff shortcut only (no Docker or database).\nCancel: make no changes.", "TOEFL House ERP - installation type", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button3);
+                if (mode == DialogResult.Cancel) return;
+                if (mode == DialogResult.No) {
+                    string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    CreateStaffShortcut(desktop);
+                    MessageBox.Show("Staff shortcut ready. Open TOEFL House ERP Online on your desktop after the central server is connected and your administrator grants access. No local ERP was installed.", "TOEFL House ERP", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+            }
+#endif
             if (serviceRequested && !existing)
                 throw new Exception("No existing ERP installation was found. No site was created.");
             byte[] expected = new byte[32];
@@ -133,6 +145,21 @@ public class CustomerSetup {
         } finally {
             if (progress != null) progress.Dispose();
             try { if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* An interrupted staging directory is never published. */ }
+        }
+    }
+    public static void CreateStaffShortcut(string desktop) {
+        if (String.IsNullOrWhiteSpace(desktop) || !Directory.Exists(desktop))
+            throw new Exception("Windows Desktop folder is not available. Open https://erp.toeflhouse.com in your browser instead.");
+        string path = Path.Combine(desktop, "TOEFL House ERP Online.url");
+        const string content = "[InternetShortcut]\r\nURL=https://erp.toeflhouse.com/\r\n";
+        if (File.Exists(path)) {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || File.ReadAllText(path) != content)
+                throw new Exception("A different desktop shortcut already exists. It was preserved.");
+            return;
+        }
+        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+            byte[] bytes = Encoding.ASCII.GetBytes(content);
+            stream.Write(bytes, 0, bytes.Length);
         }
     }
     public static bool CanResumeUnclaimedSetup(string target) {

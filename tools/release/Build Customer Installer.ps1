@@ -255,7 +255,7 @@ try {
         } else {
             $operatorFiles += @(
                 'Owner Activation Request.ps1', 'Owner Activation Request.vbs', 'Prepare Internal Activation.ps1',
-                'Apply Internal Activation.ps1', 'Apply Internal Activation.vbs'
+                'Apply Internal Activation.ps1', 'Apply Internal Activation.vbs', 'Online Access Setup.ps1'
             )
             Copy-Item -LiteralPath (Join-Path $sourceWindows 'Activate TOEFL House ERP.cmd') -Destination $windowsTools
             $dariSuffix = [string]([char]0x062F) + [char]0x0631 + [char]0x06CC

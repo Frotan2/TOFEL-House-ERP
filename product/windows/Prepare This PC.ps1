@@ -16,7 +16,7 @@ if ($Preflight) {
         }
         $hardware = Get-CimInstance Win32_ComputerSystem
         if ($hardware.TotalPhysicalMemory -lt 8GB -and $windows.TotalVisibleMemorySize -lt (7GB / 1KB)) {
-            throw 'This computer has less than 8 GB of memory (RAM). TOEFL House ERP needs at least 8 GB.'
+            throw 'The central ERP server needs at least 8 GB RAM (16 GB recommended). Staff computers do not need this installer: open https://erp.toeflhouse.com in a browser instead.'
         }
         $virtualization = $hardware.HypervisorPresent -or @(
             Get-CimInstance Win32_Processor | Where-Object VirtualizationFirmwareEnabled
@@ -107,6 +107,20 @@ try {
         $manifest = Get-Content -LiteralPath $catalogPath -Raw | ConvertFrom-Json
     }
     if ($manifest.schema_version -ne 1) { throw 'Unsupported prerequisites manifest.' }
+    $restart = $false
+    foreach ($name in @('VirtualMachinePlatform', 'Microsoft-Windows-Subsystem-Linux')) {
+        $feature = Get-WindowsOptionalFeature -Online -FeatureName $name
+        if ($feature.State -eq 'EnablePending' -or $feature.State -eq 'DisablePending') {
+            $restart = $true
+        } elseif ($feature.State -ne 'Enabled') {
+            # Refuse missing Windows source rather than silently downloading it.
+            $result = Enable-WindowsOptionalFeature -Online -FeatureName $name -All -LimitAccess -NoRestart
+            $restart = $restart -or $result.RestartNeeded
+        }
+    }
+    # Finish Windows feature servicing before starting either vendor installer.
+    # RunOnce resumes the same verified Setup after Windows sign-in.
+    if ($restart) { exit 3010 }
     $paths = @{}
     foreach ($entry in $entries) {
         if (-not $needs[$entry.key]) { continue }
@@ -146,23 +160,13 @@ try {
         }
         $paths[$entry.key] = Get-VerifiedPrerequisite $entry $path ([string]$package.sha256)
     }
-    $restart = $false
-    foreach ($name in @('VirtualMachinePlatform', 'Microsoft-Windows-Subsystem-Linux')) {
-        $feature = Get-WindowsOptionalFeature -Online -FeatureName $name
-        if ($feature.State -eq 'EnablePending' -or $feature.State -eq 'DisablePending') {
-            $restart = $true
-        } elseif ($feature.State -ne 'Enabled') {
-            # Refuse missing Windows source rather than silently downloading it.
-            $result = Enable-WindowsOptionalFeature -Online -FeatureName $name -All -LimitAccess -NoRestart
-            $restart = $restart -or $result.RestartNeeded
-        }
-    }
     if ($needs.wsl) {
         $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @(
             '/i', ('"' + $paths.wsl + '"'), '/qn', '/norestart'
         ) -Wait -PassThru
         if ($process.ExitCode -notin @(0, 3010)) { throw 'Microsoft WSL installation failed.' }
         $restart = $restart -or $process.ExitCode -eq 3010
+        if ($restart) { exit 3010 }
     }
     if ($needs.docker) {
         # Keep Docker's own license/setup UI; never silently accept its agreement.

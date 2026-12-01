@@ -132,6 +132,8 @@ $customerDelivery = $internalTools -and
 $ownerActivation = New-LauncherButton "Activate for Daily Use" 30 559 318
 $privateHttps = New-LauncherButton "Private HTTPS" 358 559 142
 $dariGuide = New-LauncherButton "Owner Guide - Dari" 510 559 172
+$onlineAccess = New-LauncherButton "Connect Online Access" 30 607 318
+$onlineAccess.Visible = $internalTools -and (-not $customerDelivery)
 foreach ($button in @($ownerActivation, $privateHttps, $dariGuide)) {
     $button.Visible = $internalTools
 }
@@ -140,14 +142,14 @@ if ($customerDelivery) {
 }
 $script:outputTask = $null
 $script:errorTask = $null
-if ($internalTools) { $form.ClientSize = New-Object System.Drawing.Size(720, 703) }
+if ($internalTools) { $form.ClientSize = New-Object System.Drawing.Size(720, 726) }
 
 $disclaimer = New-Object System.Windows.Forms.Label
 $disclaimer.Text = "Windows setup uses the included installers. Real business use requires owner configuration and release approval."
 $disclaimer.Font = New-Object System.Drawing.Font("Segoe UI", 9)
 $disclaimer.ForeColor = [System.Drawing.Color]::FromArgb(96, 105, 119)
 $disclaimer.Location = if ($internalTools) {
-    New-Object System.Drawing.Point(30, 629)
+    New-Object System.Drawing.Point(30, 660)
 } else { New-Object System.Drawing.Point(30, 583) }
 if ($internalTools) {
     $disclaimer.Text = "Setup verifies Windows prerequisites. Use practice records only until the Course Owner selects Activate for Daily Use."
@@ -256,6 +258,7 @@ function Set-Busy([bool]$busy) {
     # The first-run wizard behind this button resumes at the first unfinished step.
     $ownerActivation.Enabled = (-not $customerDelivery) -and (-not $busy) -and $siteConfigured
     $privateHttps.Enabled = (-not $busy) -and $siteConfigured
+    $onlineAccess.Enabled = (-not $busy) -and $siteConfigured -and $internalTools -and (-not $customerDelivery)
     $dariGuide.Enabled = -not $busy
     $credentials.Enabled = (-not $busy) -and (Test-Path -LiteralPath $credentialFile -PathType Leaf)
     $guideButton.Enabled = (-not $busy) -and (Test-Path -LiteralPath $guideFile -PathType Leaf)
@@ -984,6 +987,14 @@ function Start-FirstRunWizard {
 
 $ownerActivation.Add_Click({ Start-FirstRunWizard })
 $privateHttps.Add_Click({ Start-InternalSetupForm 'Private HTTPS Setup.ps1' })
+$onlineAccess.Add_Click({
+    if (-not $internalTools -or $customerDelivery -or $script:process) { return }
+    $tool = Join-Path $PSScriptRoot 'Online Access Setup.ps1'
+    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { $status.Text = 'Online access tool is missing. Use the verified installer.'; return }
+    try {
+        Start-Process -FilePath $powershellExe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoLogo','-NoProfile','-STA','-File',('"' + $tool + '"'))
+    } catch { $status.Text = 'Online access setup was cancelled. ERP data was not changed.' }
+})
 $dariGuide.Add_Click({
     $guide = Join-Path $PSScriptRoot 'Owner Guide - Dari.md'
     if (Test-Path -LiteralPath $guide -PathType Leaf) {
