@@ -134,6 +134,11 @@ $privateHttps = New-LauncherButton "Private HTTPS" 358 559 142
 $dariGuide = New-LauncherButton "Owner Guide - Dari" 510 559 172
 $onlineAccess = New-LauncherButton "Connect Online Access" 30 607 318
 $onlineAccess.Visible = $internalTools -and (-not $customerDelivery)
+$powerButton = New-LauncherButton "Server power settings" 358 607 324
+$advancedButton = New-LauncherButton "Advanced settings" 30 705 318
+$powerButton.Visible = $internalTools -and (-not $customerDelivery)
+$advancedButton.Visible = $internalTools -and (-not $customerDelivery)
+$script:advancedView = $false
 foreach ($button in @($ownerActivation, $privateHttps, $dariGuide)) {
     $button.Visible = $internalTools
 }
@@ -142,7 +147,7 @@ if ($customerDelivery) {
 }
 $script:outputTask = $null
 $script:errorTask = $null
-if ($internalTools) { $form.ClientSize = New-Object System.Drawing.Size(720, 726) }
+if ($internalTools) { $form.ClientSize = New-Object System.Drawing.Size(720, 768) }
 
 $disclaimer = New-Object System.Windows.Forms.Label
 $disclaimer.Text = "Windows setup uses the included installers. Real business use requires owner configuration and release approval."
@@ -156,6 +161,51 @@ if ($internalTools) {
 }
 $disclaimer.Size = New-Object System.Drawing.Size(655, 47)
 $form.Controls.Add($disclaimer)
+
+# A compact owner view reuses the same guarded actions; advanced controls
+# are not duplicated or reimplemented. Provider/signed delivery is unchanged.
+$advancedOnly = @($repair, $stop, $dockerButton, $credentials, $logButton,
+    $guideButton, $dailyGuideButton, $copyStatusButton, $handbookButton,
+    $updateButton, $installUpdateButton, $verifyBackupButton, $privateHttps, $dariGuide)
+$allOwnerButtons = @($install, $open, $backupButton, $checkButton, $ownerActivation,
+    $onlineAccess, $powerButton) + $advancedOnly
+$originalBounds = @{}
+foreach ($b in $allOwnerButtons) { $originalBounds[$b] = $b.Bounds }
+function Set-OwnerView {
+    if (-not $internalTools -or $customerDelivery -or $SmokeTest) { return }
+    $site = Test-Path -LiteralPath (Join-Path $productRoot 'data\sites\toeflhouse.localhost\site_config.json') -PathType Leaf
+    $hasClaim = (Test-Path -LiteralPath (Join-Path $productRoot 'data\.installation-claim')) -or
+        (Test-Path -LiteralPath (Join-Path $productRoot 'data\secrets\db.env')) -or $site
+    $form.MinimumSize = New-Object System.Drawing.Size(736, 480)
+    if ($script:advancedView) {
+        foreach ($b in $allOwnerButtons) { $b.Bounds = $originalBounds[$b]; $b.Visible = $true }
+        $advancedButton.Text = 'Back to simple view'
+        $advancedButton.Location = New-Object System.Drawing.Point(30, 717)
+        $disclaimer.Location = New-Object System.Drawing.Point(30, 660)
+        $form.ClientSize = New-Object System.Drawing.Size(720, 768)
+        return
+    }
+    foreach ($b in $allOwnerButtons) { $b.Visible = $false }
+    $primary = if ($hasClaim) { $open } else { $install }
+    $primary.Bounds = New-Object System.Drawing.Rectangle(30, 229, 652, 46)
+    $primary.Visible = $true
+    $checkButton.Bounds = New-Object System.Drawing.Rectangle(30, 287, 318, 39)
+    $checkButton.Visible = $true
+    $powerButton.Bounds = New-Object System.Drawing.Rectangle(364, 287, 318, 39)
+    $powerButton.Visible = $true
+    if ($site) {
+        $backupButton.Bounds = New-Object System.Drawing.Rectangle(30, 337, 318, 39)
+        $backupButton.Visible = $true
+        $onlineAccess.Bounds = New-Object System.Drawing.Rectangle(364, 337, 318, 39)
+        $onlineAccess.Visible = $true
+        $ownerActivation.Bounds = New-Object System.Drawing.Rectangle(30, 387, 652, 39)
+        $ownerActivation.Visible = (Test-FirstRunPending)
+    }
+    $advancedButton.Text = 'Advanced settings and support'
+    $advancedButton.Location = New-Object System.Drawing.Point(30, 437)
+    $disclaimer.Location = New-Object System.Drawing.Point(30, 491)
+    $form.ClientSize = New-Object System.Drawing.Size(720, 552)
+}
 
 # The read-only check can finish writing its complete report before the
 # wrapper process has exited. Do not make safe copying depend on ExitCode,
@@ -259,6 +309,8 @@ function Set-Busy([bool]$busy) {
     $ownerActivation.Enabled = (-not $customerDelivery) -and (-not $busy) -and $siteConfigured
     $privateHttps.Enabled = (-not $busy) -and $siteConfigured
     $onlineAccess.Enabled = (-not $busy) -and $siteConfigured -and $internalTools -and (-not $customerDelivery)
+    $powerButton.Enabled = (-not $busy) -and $internalTools -and (-not $customerDelivery)
+    $advancedButton.Enabled = -not $busy
     $dariGuide.Enabled = -not $busy
     $credentials.Enabled = (-not $busy) -and (Test-Path -LiteralPath $credentialFile -PathType Leaf)
     $guideButton.Enabled = (-not $busy) -and (Test-Path -LiteralPath $guideFile -PathType Leaf)
@@ -273,6 +325,7 @@ function Set-Busy([bool]$busy) {
     } else {
         $progress.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
     }
+    Set-OwnerView
 }
 
 function Test-DockerClient {
@@ -985,6 +1038,18 @@ function Start-FirstRunWizard {
     }
 }
 
+$advancedButton.Add_Click({
+    $script:advancedView = -not $script:advancedView
+    Set-OwnerView
+})
+$powerButton.Add_Click({
+    if (-not $internalTools -or $customerDelivery -or $script:process) { return }
+    $tool = Join-Path $PSScriptRoot 'Central PC Power Setup.ps1'
+    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { $status.Text = 'Power setup is unavailable in this package.'; return }
+    try {
+        Start-Process -FilePath $powershellExe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoLogo','-NoProfile','-STA','-File',('"' + $tool + '"'))
+    } catch { $status.Text = 'Power setup was cancelled.' }
+})
 $ownerActivation.Add_Click({ Start-FirstRunWizard })
 $privateHttps.Add_Click({ Start-InternalSetupForm 'Private HTTPS Setup.ps1' })
 $onlineAccess.Add_Click({
@@ -1378,7 +1443,7 @@ if ($SmokeTest) {
 }
 Set-Busy $false
 if ($internalTools -and -not (Test-DockerClient)) {
-    $status.Text = "Docker Desktop is missing. Select Install on a new PC, or select Check This PC for details."
+    $status.Text = "This computer needs preparation. Select Install to set up the required components automatically, or Check This PC for details."
 }
 if ($AutoInstall) {
     $form.Add_Shown({

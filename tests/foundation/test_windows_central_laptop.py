@@ -31,3 +31,15 @@ class CentralLaptopContracts(unittest.TestCase):
         assert "cloudflare.com/" in connector
         assert "2026.11.2" in connector
         assert "555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113" in connector
+
+    def test_compact_view_and_power_safety(self):
+        launcher = (ROOT / "product/windows/TOEFL House ERP.ps1").read_text(encoding="utf-8-sig")
+        assert "function Set-OwnerView" in launcher
+        assert "Advanced settings and support" in launcher
+        power = (ROOT / "tools/release/windows/Central PC Power Setup.ps1").read_text(encoding="utf-8-sig")
+        assert "/duplicatescheme" in power
+        assert "/setacvalueindex" in power
+        assert "/setdcvalueindex" not in power
+        assert "/setactive" in power
+        assert "/delete" in power
+        assert "if ($SmokeTest)" in power
