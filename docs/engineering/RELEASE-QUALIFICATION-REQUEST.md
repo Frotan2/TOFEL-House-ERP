@@ -31,3 +31,11 @@ installer gates. Include compact owner view, first-run choices, disk capacity
 and progress, private connector input validation, reversible AC power plan,
 and bounded read-only central PC health. Preserve the same production hold,
 image and backup authorization checks. Candidate artifacts remain test-only.
+
+## Documentation and packaging consistency
+
+Qualify the exact source with the maintained, device-independent operator
+manuals. Verify that the internal package includes the canonical Dari guide,
+that signed factory guidance remains separate, and that release instructions
+use the trusted release index rather than stale build identifiers. Retain the
+existing operational authorization and recovery gates.

@@ -91,6 +91,47 @@ class CustomerDocumentationContractTests(unittest.TestCase):
                     self.assertTrue((parent / unquote(address)).is_file(),
                                     f"Broken reference: {path} -> {address}")
 
+    def test_packaged_guides_are_device_independent_and_current(self):
+        # The source policy forbids development conversation and personal
+        # machine identity in operational content, not security warnings.
+        paths = CUSTOMER_PATHS + (
+            "docs/INSTALL-NEW-INSTITUTE-PC.md",
+            "docs/DARI-INSTALL-GUIDE.md",
+            "docs/DARI-BACKUP-RECOVERY.md",
+            "docs/DARI-WINDOWS-ACCEPTANCE-CHECKLIST.md",
+            "docs/owner-decisions.json",
+            "tools/release/windows/Factory Owner Guide - Dari.md",
+            "product/windows/Run TOEFL House ERP.ps1",
+            "product/windows/TOEFL House ERP.ps1",
+        )
+        private_context = re.compile(
+            r"(?i)\b(?:HP\s*Envy|RTX\s*4060|ChatGPT|Codex|"
+            r"this chat|previous chat|owner directive|Arena session)\b"
+            r"|[A-Za-z]:[\\/]Users[\\/][^\\/\s]+"
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertNotRegex(source(path), private_context)
+        for path in (
+            "docs/DARI-INSTALL-GUIDE.md",
+            "docs/DARI-WINDOWS-ACCEPTANCE-CHECKLIST.md",
+        ):
+            self.assertNotRegex(source(path), r"internal-setup-[0-9a-f]{12}")
+            self.assertNotRegex(source(path), r"\b[0-9a-f]{64}\b")
+        builder = source("tools/release/Build Customer Installer.ps1")
+        self.assertIn(r"docs\DARI-INSTALL-GUIDE.md", builder)
+        self.assertNotIn("$dariGuides", builder)
+        self.assertNotIn("$dariSuffix", builder)
+        guide = source("docs/DARI-INSTALL-GUIDE.md")
+        for action in (
+            "Install central ERP", "Institute and Owner", "Recovery kit",
+            "Back Up Now", "Activate for Daily Use", "Verify Backup",
+            "Connect Online Access", "Server power settings", "System health",
+        ):
+            self.assertIn(action, guide)
+        self.assertNotIn("Sign Internal Activation", guide)
+        self.assertNotIn("View Administrator Login", guide)
+
     def test_no_customer_records_are_seeded_by_preset(self):
         preset = json.loads(source(
             "apps/toefl_house/toefl_house/setup_presets/"
