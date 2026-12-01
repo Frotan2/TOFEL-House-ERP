@@ -23,10 +23,13 @@ institute's actual computer.
    and separate staff accounts before entering real records.
 
 **Existing installation:** preserve the existing Frappe site, credentials,
-Docker volumes, encrypted backups and recovery keys. Do not use the fresh-install
-procedure to change an existing site, or reinstall or reset its data.
+Docker volumes, encrypted backups and recovery keys. Do not reinstall or reset
+an existing site or its data, and do not use the fresh-install procedure to
+change an existing site.
 Use the [protected update procedure](docs/CUSTOMER-UPDATES.md) or trusted
 support. Fresh-install authorization does not authorize updates or restore.
+
+**Existing-installation preservation/restore hold:** this is a separate preservation/restore hold from the fresh-install activation path; while it is in force, do not activate or change an existing site, and do not run backup, restore or retention cleanup against live institutional data without explicit authorization, a verified recent encrypted backup, and completed physical-host acceptance. Fresh-install activation and an existing-installation change are distinct authorizations; one does not grant the other.
 
 ## Product scope
 
