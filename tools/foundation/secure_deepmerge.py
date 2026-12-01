@@ -16,7 +16,9 @@ REQUIRED_CONSUMERS = ("education/frontend", "hrms/frontend")
 SHIPPED_APPS = ("frappe", "erpnext", "education", "payments", "hrms", "foundation_security", "toefl_house")
 # The reviewed Tiptap overlay removes Education's trailing-node dependency.
 # Absence is allowed only for this exact reviewed dependency graph.
-EDUCATION_WITHOUT_DEEPMERGE = "0b43016c9285f967f6602fbaba989fb864c7f3712bd0ad7ae02d80497d97b998"
+# 2026-12-01: refreshed for the cross-spawn 7.1.0 uplift
+# (sec-deps-01/npm-advisory-remediation-2026-12-01/README.md).
+EDUCATION_WITHOUT_DEEPMERGE = "fcb2b6f9879bd8719656f65a47095bfe7547b4db39ad2e435f90f06f989343a2"
 
 
 def _linked(path: Path) -> bool:
