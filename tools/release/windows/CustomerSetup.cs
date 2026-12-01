@@ -78,6 +78,13 @@ public class CustomerSetup {
                         MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                         return;
                 }
+#if INTERNAL_UNSIGNED_SETUP
+                if (!existing) {
+                    var drive = new DriveInfo(Path.GetPathRoot(localAppData));
+                    if (!drive.IsReady) throw new Exception("The Windows installation drive is unavailable.");
+                    RequireFreshInstallDisk(drive.AvailableFreeSpace);
+                }
+#endif
                 Directory.CreateDirectory(parent);
                 staging = CreateStagingDirectory(localAppData);
                 string payload = Path.Combine(staging, "payload.zip");
@@ -91,7 +98,10 @@ public class CustomerSetup {
                 Label label = new Label();
                 label.Text = existing ? "Preparing the protected update. Please wait..." : "Preparing your installation. Please wait...";
                 label.Dock = DockStyle.Fill; label.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-                progress.Controls.Add(label); progress.Show(); Application.DoEvents();
+                var fileProgress = new ProgressBar { Dock = DockStyle.Bottom, Height = 18, Minimum = 0, Maximum = 100 };
+                progress.Controls.Add(label);
+                progress.Controls.Add(fileProgress);
+                progress.Show(); Application.DoEvents();
                 input.Position = footer - length;
                 using (SHA256 hash = SHA256.Create())
                 using (FileStream output = File.Create(payload)) {
@@ -100,11 +110,17 @@ public class CustomerSetup {
                         int count = input.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
                         if (count == 0) throw new Exception("Truncated installer.");
                         output.Write(buffer, 0, count); hash.TransformBlock(buffer, 0, count, buffer, 0);
-                        remaining -= count; Application.DoEvents();
+                        remaining -= count;
+                        fileProgress.Value = (int)((length - remaining) * 100L / length);
+                        label.Text = "Checking installer files: " + fileProgress.Value + "%";
+                        Application.DoEvents();
                     }
                     hash.TransformFinalBlock(new byte[0], 0, 0);
                     if (BitConverter.ToString(hash.Hash) != BitConverter.ToString(expected)) throw new Exception("Installer integrity check failed.");
                 }
+                label.Text = "Preparing verified application files...";
+                fileProgress.Style = ProgressBarStyle.Marquee;
+                Application.DoEvents();
                 string extracted = Path.Combine(staging, "p"); Directory.CreateDirectory(extracted);
                 ExtractPayload(payload, extracted);
                 // The Windows prerequisite check needs the post-extraction disk
@@ -146,6 +162,10 @@ public class CustomerSetup {
             if (progress != null) progress.Dispose();
             try { if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* An interrupted staging directory is never published. */ }
         }
+    }
+    public static void RequireFreshInstallDisk(long availableBytes) {
+        if (availableBytes < 30L * 1024 * 1024 * 1024)
+            throw new Exception("This central computer needs at least 30 GB of free space on the Windows installation drive. Free space first, then reopen Setup. No files have been installed.");
     }
     private static DialogResult ChooseInstallationMode() {
         using (var dialog = new Form()) {

@@ -171,18 +171,22 @@ $allOwnerButtons = @($install, $open, $backupButton, $checkButton, $ownerActivat
     $onlineAccess, $powerButton) + $advancedOnly
 $originalBounds = @{}
 foreach ($b in $allOwnerButtons) { $originalBounds[$b] = $b.Bounds }
-function Set-OwnerView {
-    if (-not $internalTools -or $customerDelivery -or $SmokeTest) { return }
+function Set-OwnerView([switch]$LayoutSmokeTest) {
+    if (-not $LayoutSmokeTest -and (-not $internalTools -or $customerDelivery -or $SmokeTest)) { return }
     $site = Test-Path -LiteralPath (Join-Path $productRoot 'data\sites\toeflhouse.localhost\site_config.json') -PathType Leaf
     $hasClaim = (Test-Path -LiteralPath (Join-Path $productRoot 'data\.installation-claim')) -or
         (Test-Path -LiteralPath (Join-Path $productRoot 'data\secrets\db.env')) -or $site
-    $form.MinimumSize = New-Object System.Drawing.Size(736, 480)
+    if ($LayoutSmokeTest) { $site = $true; $hasClaim = $true }
+    $form.MinimumSize = New-Object System.Drawing.Size(680, 440)
+    $form.AutoScroll = $true
+    $availableHeight = [Math]::Max(350, [System.Windows.Forms.Screen]::FromControl($form).WorkingArea.Height - 90)
     if ($script:advancedView) {
         foreach ($b in $allOwnerButtons) { $b.Bounds = $originalBounds[$b]; $b.Visible = $true }
         $advancedButton.Text = 'Back to simple view'
         $advancedButton.Location = New-Object System.Drawing.Point(30, 717)
         $disclaimer.Location = New-Object System.Drawing.Point(30, 660)
-        $form.ClientSize = New-Object System.Drawing.Size(720, 768)
+        $form.AutoScrollMinSize = New-Object System.Drawing.Size(0, 768)
+        $form.ClientSize = New-Object System.Drawing.Size(720, ([Math]::Min(768, $availableHeight)))
         return
     }
     foreach ($b in $allOwnerButtons) { $b.Visible = $false }
@@ -204,7 +208,8 @@ function Set-OwnerView {
     $advancedButton.Text = 'Advanced settings and support'
     $advancedButton.Location = New-Object System.Drawing.Point(30, 437)
     $disclaimer.Location = New-Object System.Drawing.Point(30, 491)
-    $form.ClientSize = New-Object System.Drawing.Size(720, 552)
+    $form.AutoScrollMinSize = New-Object System.Drawing.Size(0, 552)
+    $form.ClientSize = New-Object System.Drawing.Size(720, ([Math]::Min(552, $availableHeight)))
 }
 
 # The read-only check can finish writing its complete report before the
@@ -1309,11 +1314,17 @@ $timer.Add_Tick({
             } elseif ($completedAction -eq "Stop") {
                 $status.Text = "TOEFL House ERP has stopped safely. Your data remains stored."
             } elseif ($completedAction -eq "OwnerActivate") {
-                $status.Text = "TOEFL House ERP is activated for daily use on this computer. Opening in your browser."
-                [System.Windows.Forms.MessageBox]::Show(
-                    "TOEFL House ERP is now ready for the institute's real records. Keep Back Up Now on the separate backup disk as scheduled.",
-                    "Activated for daily use") | Out-Null
-                [System.Diagnostics.Process]::Start("http://127.0.0.1:8000/") | Out-Null
+                $status.Text = "Local ERP activated. Online staff access is a separate step."
+                if ($internalTools -and -not $customerDelivery) {
+                    $next = [System.Windows.Forms.MessageBox]::Show(
+                        "Local setup is complete. Connect online staff access now? You can also do this later. Staff access requires permission and testing. Keep the separate backup disk connected.",
+                        "Next step: online access", [System.Windows.Forms.MessageBoxButtons]::YesNo,
+                        [System.Windows.Forms.MessageBoxIcon]::Question, [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+                    if ($next -eq [System.Windows.Forms.DialogResult]::Yes) { $onlineAccess.PerformClick() }
+                    else { [System.Diagnostics.Process]::Start("http://127.0.0.1:8000/") | Out-Null }
+                } else {
+                    [System.Diagnostics.Process]::Start("http://127.0.0.1:8000/") | Out-Null
+                }
             } elseif ($completedAction -in @("Backup", "VerifyBackup")) {
                 $status.Text = "The current encrypted backup and its separate disk verified. Open View Details."
             } elseif ($completedAction -eq "Check") {
@@ -1438,7 +1449,17 @@ if ($SmokeTest) {
     } finally {
         Remove-Item -LiteralPath $syntheticCheck -ErrorAction SilentlyContinue
     }
-    Write-Host "Windows GUI controls initialized; completed-report copy availability verified."
+    $script:advancedView = $false
+    Set-OwnerView -LayoutSmokeTest
+    if ($open.Bounds.Width -ne 652 -or $powerButton.Bounds.Top -ne 287 -or $advancedButton.Text -ne 'Advanced settings and support') {
+        throw 'Compact owner layout failed.'
+    }
+    $script:advancedView = $true
+    Set-OwnerView -LayoutSmokeTest
+    if ($open.Bounds -ne $originalBounds[$open] -or $advancedButton.Text -ne 'Back to simple view') {
+        throw 'Advanced owner layout did not restore guarded action positions.'
+    }
+    Write-Host "Windows GUI controls initialized; completed-report copy availability and owner layout verified."
     exit 0
 }
 Set-Busy $false

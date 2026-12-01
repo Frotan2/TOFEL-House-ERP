@@ -41,6 +41,12 @@ try {
         $env:PSExecutionPolicyPreference = $savedProcessPolicy
     }
 
+    # Fresh installation capacity is rejected before writing a payload.
+    [CustomerSetup]::RequireFreshInstallDisk([long](30GB))
+    $capacityRefused = $false
+    try { [CustomerSetup]::RequireFreshInstallDisk([long](30GB - 1)) } catch { $capacityRefused = $true }
+    if (-not $capacityRefused) { throw 'Insufficient installation capacity was accepted.' }
+
     # Staff setup creates only a URL shortcut, never a local ERP payload.
     $staffDesktop = Join-Path $temp 'staff-desktop'
     [void][IO.Directory]::CreateDirectory($staffDesktop)
