@@ -116,3 +116,19 @@ The native plaintext recovery sidecar remains protected at the source and must
 be handled through an approved cleanup procedure; never upload it. This tool
 does not run native backup, configure schedules/retention, activate production,
 or automatically restore. Those remain separate acceptance requirements.
+
+The independent receiver can use `verify_portable_backup.py` with a trusted
+export-manifest SHA-256 and the Owner-confirmed public fingerprint. On a
+private recovery host, decrypt the exported site-config ciphertext directly
+into the verifier's standard input (do not redirect to a plaintext file).
+Use a shell with pipeline failure propagation:
+
+    set -o pipefail
+    gpg --decrypt /private/export/EXACT_SET/EXACT_SET-site-config.gpg | python3 tools/deployment/verify_portable_backup.py --directory /private/export/EXACT_SET --manifest-sha256 TRUSTED_EXPORT_SHA256 --fingerprint VERIFIED_FINGERPRINT
+
+The verifier checks the manifest, authenticated native receipt, artifact
+names, hashes, sizes and exact directory inventory. It does not perform
+or certify a database restore. Never run it with private recovery key material
+on a production host. Independently convey the export digest through an
+approved trusted channel. A synthetic GPG round-trip test validates public-key
+recovery of a configuration fixture; it is not an actual institutional restore.
