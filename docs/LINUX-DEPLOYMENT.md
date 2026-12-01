@@ -141,3 +141,33 @@ filesystem, recovers the config with a separate test key, checks all ciphertext
 and HMAC identities, and refuses a wrong key or duplicate export. This proves
 portable cryptographic transport for the fixture, not a Frappe database import,
 actual owner key custody, remote durability, or production activation.
+
+## Schedule and single-authority cutover preparation
+
+Run `sudo python3 tools/deployment/linux_backup_plan.py` on a dedicated trial
+host to read the current Owner-approved backup policy through the existing
+application API. It refuses an off/incomplete policy, checks retention and
+key/policy identity, and computes the next Asia/Kabul schedule and a proposed
+systemd calendar expression. It does not install or enable a timer, run a
+backup, execute retention or alter the policy. The actual Linux backup driver
+and schedule attestation must be accepted before this plan can become a job.
+Re-read the policy before commissioning and after every change; do not select
+an arbitrary default time or delete older sets in the absence of approval.
+
+For the single-authority migration rehearsal, collect local evidence using
+`sudo python3 tools/deployment/linux_cutover_evidence.py --role destination-trial --image-id sha256:QUALIFIED_IMAGE_ID`
+and, on a retired Linux source only, use `--role source-stopped`. These
+commands check local expected service inventory, loopback port bindings,
+application image identity, stopped/running state and whether the source
+restart policy remains enabled. They do not stop or start containers. A
+missing container is not proof a source is fenced. A passing local observation
+cannot prove that there is no other writer, that a restored site is refused,
+or that Cloudflare is disconnected. No distributed lease is implemented.
+
+The migration controller must obtain independent source write fencing (including
+background jobs and restart prevention), a final authenticated encrypted
+backup, successful isolated restore and financial/academic reconciliation,
+explicit destination mode and tunnel checks, and an approved rollback plan.
+Source and destination must not accept writes concurrently. Keep the previous
+host isolated and preserved until acceptance. If any evidence is missing,
+leave the destination unpublished and do not change production activation.
