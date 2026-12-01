@@ -16,11 +16,15 @@ class CentralLaptopContracts(unittest.TestCase):
     def test_staff_mode_and_connector_are_separate_from_database(self):
         setup = (ROOT / "tools/release/windows/CustomerSetup.cs").read_text(encoding="utf-8-sig")
         assert setup.index("CreateStaffShortcut(desktop)") < setup.index("Directory.CreateDirectory(parent)")
+        assert "ChooseInstallationMode()" in setup
+        assert "Install central ERP" in setup
+        assert "Create staff login shortcut" in setup
         assert "FileMode.CreateNew" in setup
         assert "URL=https://erp.toeflhouse.com/" in setup
         connector = (ROOT / "tools/release/windows/Online Access Setup.ps1").read_text(encoding="utf-8-sig")
         assert "Get-FileHash" in connector
         assert "UseSystemPasswordChar = $true" in connector
+        assert "Get-PastedTunnelToken $tokenBox.Text" in connector
         assert "Test-TunnelToken $token" in connector
         assert "service install " in connector
         assert "Get-ConnectorService" in connector

@@ -33,7 +33,7 @@ public class CustomerSetup {
             bool existing = Directory.Exists(target);
 #if INTERNAL_UNSIGNED_SETUP
             if (!existing && !serviceRequested) {
-                var mode = MessageBox.Show("Is this the ONE central computer that will host the ERP and its database?\n\nYes: install the central ERP server (8 GB RAM minimum).\nNo: create a staff shortcut only (no Docker or database).\nCancel: make no changes.", "TOEFL House ERP - installation type", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button3);
+                var mode = ChooseInstallationMode();
                 if (mode == DialogResult.Cancel) return;
                 if (mode == DialogResult.No) {
                     string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -145,6 +145,30 @@ public class CustomerSetup {
         } finally {
             if (progress != null) progress.Dispose();
             try { if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* An interrupted staging directory is never published. */ }
+        }
+    }
+    private static DialogResult ChooseInstallationMode() {
+        using (var dialog = new Form()) {
+            dialog.Text = "TOEFL House ERP | Welcome";
+            dialog.StartPosition = FormStartPosition.CenterScreen;
+            dialog.ClientSize = new System.Drawing.Size(570, 340);
+            dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+            dialog.MaximizeBox = false;
+            dialog.MinimizeBox = false;
+            dialog.AutoScaleMode = AutoScaleMode.Font;
+            dialog.Font = new System.Drawing.Font("Segoe UI", 10);
+            var heading = new Label { Text = "Welcome to TOEFL House ERP", Font = new System.Drawing.Font("Segoe UI", 18, System.Drawing.FontStyle.Bold), ForeColor = System.Drawing.Color.FromArgb(228, 6, 19), AutoSize = true, Location = new System.Drawing.Point(22, 20) };
+            var detail = new Label { Text = "Choose what this computer will be used for.", AutoSize = true, Location = new System.Drawing.Point(24, 66) };
+            var central = new Button { Text = "Install central ERP", Location = new System.Drawing.Point(24, 103), Size = new System.Drawing.Size(522, 48), DialogResult = DialogResult.Yes, AccessibleDescription = "Install ERP on one dedicated computer." };
+            var centralDetail = new Label { Text = "Only one computer. 8 GB RAM minimum; 16 GB recommended.", Location = new System.Drawing.Point(26, 158), Size = new System.Drawing.Size(520, 35) };
+            var staff = new Button { Text = "Create staff login shortcut", Location = new System.Drawing.Point(24, 200), Size = new System.Drawing.Size(522, 48), DialogResult = DialogResult.No, AccessibleDescription = "Create a shortcut without installing ERP." };
+            var staffDetail = new Label { Text = "No database or additional software. Staff can also open erp.toeflhouse.com directly.", Location = new System.Drawing.Point(26, 255), Size = new System.Drawing.Size(520, 42) };
+            var cancel = new Button { Text = "Cancel", Location = new System.Drawing.Point(436, 300), Size = new System.Drawing.Size(110, 32), DialogResult = DialogResult.Cancel };
+            dialog.Controls.AddRange(new Control[] { heading, detail, central, centralDetail, staff, staffDetail, cancel });
+            dialog.CancelButton = cancel;
+            dialog.AcceptButton = cancel;
+            dialog.ActiveControl = cancel;
+            return dialog.ShowDialog();
         }
     }
     public static void CreateStaffShortcut(string desktop) {
