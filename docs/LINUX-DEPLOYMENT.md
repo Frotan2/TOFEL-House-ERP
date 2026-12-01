@@ -49,6 +49,10 @@ change public website DNS or connect a second live tunnel origin.
 - Measure baseline and peak RAM, CPU, disk and swap, OOM events, concurrent
   admissions/collections/reporting, job backlog, response time and startup
   during synthetic workload. Record conditions and exact source/image digest.
+  Use `sudo python3 tools/deployment/linux_host.py resources` before, during
+  and after representative workload. It reports container CPU/memory, OOM
+  state, service status, host memory/swap and free storage without logs or
+  credentials. Each observation is a snapshot, not a capacity certification.
   A 4 GiB trial is not proof of sufficient capacity; do not add hard caps
   before measuring database/worker behavior.
 - Confirm restart after server reboot, intentional stop behavior, loopback

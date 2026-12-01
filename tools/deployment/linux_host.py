@@ -85,7 +85,7 @@ def verify_release(release, trusted_manifest, revision):
     return m
 
 
-def assert_local_engine():
+def assert_local_engine(*, trial_capacity=True):
     require(sys.platform == "linux" and os.geteuid() == 0,
             "Use a dedicated Linux host and authorized root administration")
     sock = Path("/var/run/docker.sock")
@@ -95,13 +95,14 @@ def assert_local_engine():
             "Linux amd64 Docker Engine is required")
     require(not info.get("Swarm", {}).get("LocalNodeState") == "active",
             "Do not use a shared Swarm host")
-    require(info.get("MemTotal", 0) >= 3500 * 1024**2,
-            "At least a nominal 4 GiB host is needed for this trial")
-    require(info.get("NCPU", 0) >= 2, "At least two vCPUs are required for the trial")
-    require(shutil.disk_usage(ROOT).free >= 30 * GIB,
-            "At least 30 GiB free in the installation filesystem is required")
-    require(shutil.disk_usage(info["DockerRootDir"]).free >= 30 * GIB,
-            "At least 30 GiB free in the Docker filesystem is required")
+    if trial_capacity:
+        require(info.get("MemTotal", 0) >= 3500 * 1024**2,
+                "At least a nominal 4 GiB host is needed for this trial")
+        require(info.get("NCPU", 0) >= 2, "At least two vCPUs are required for the trial")
+        require(shutil.disk_usage(ROOT).free >= 30 * GIB,
+                "At least 30 GiB free in the installation filesystem is required")
+        require(shutil.disk_usage(info["DockerRootDir"]).free >= 30 * GIB,
+                "At least 30 GiB free in the Docker filesystem is required")
     docker("compose", "version")
     return info
 
@@ -177,15 +178,58 @@ def fresh_trial(release, manifest_hash, revision):
     print("Synthetic trial started. Readiness, activation and recovery are NOT established.")
 
 
+def resource_snapshot():
+    """Observe existing containers only. No configuration, restart or repair."""
+    assert_local_engine(trial_capacity=False)
+    expected = {PROJECT + "-" + name for name in (
+        "bootstrap", "web", "worker", "scheduler", "socketio", "db",
+        "redis-queue", "redis-cache")}
+    names = set(docker("ps", "-a", "--format", "{{.Names}}").splitlines())
+    present = sorted(expected & names)
+    services = []
+    for name in present:
+        # Do not request container environment, labels, logs or mount details.
+        state = json.loads(docker("inspect", "--type", "container",
+                                  "--format", "{{json .State}}", name))
+        health = state.get("Health") or {}
+        services.append({"name": name, "state": state.get("Status", "unknown"),
+                         "health": health.get("Status", "not configured"),
+                         "oom_killed": state.get("OOMKilled") is True,
+                         "exit_code": state.get("ExitCode")})
+    stats = []
+    running = [item["name"] for item in services if item["state"] == "running"]
+    if running:
+        output = docker("stats", "--no-stream", "--format", "{{json .}}",
+                        *running, timeout=45)
+        for line in output.splitlines():
+            row = json.loads(line)
+            require(row.get("Name") in running, "Unexpected stats container")
+            stats.append({key: row.get(key) for key in
+                          ("Name", "CPUPerc", "MemUsage", "MemPerc", "PIDs")})
+    mem = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        key, _, value = line.partition(":")
+        if key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+            mem[key + "_kib"] = int(value.split()[0])
+    return {"status": "point-in-time observation; not workload qualification",
+            "host_memory": mem, "host_load": os.getloadavg(),
+            "installation_free_bytes": shutil.disk_usage(ROOT).free,
+            "missing_services": sorted(expected - names),
+            "services": services, "container_stats": stats}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("verify", "preflight", "fresh-trial"))
+    parser.add_argument("command", choices=("verify", "preflight", "fresh-trial", "resources"))
     parser.add_argument("--release", type=Path)
     parser.add_argument("--manifest-sha256")
     parser.add_argument("--revision")
     parser.add_argument("--synthetic-only", action="store_true")
     a = parser.parse_args()
     try:
+        if a.command == "resources":
+            print(json.dumps(resource_snapshot(), indent=2))
+            return 0
         if a.command == "preflight":
             info = assert_local_engine()
             print(json.dumps({"ram_bytes": info["MemTotal"], "cpus": info["NCPU"],

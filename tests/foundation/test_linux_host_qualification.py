@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import tempfile
+import json
+from unittest.mock import patch
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,3 +53,28 @@ class LinuxHostQualification(unittest.TestCase):
             self.assertNotIn(forbidden, code)
         self.assertIn('"--no-build", "--pull", "never"', code)
         self.assertIn('"--synthetic-only"', code)
+
+    def test_resources_do_not_start_or_inspect_secrets(self):
+        calls = []
+        def fake_docker(*args, **kwargs):
+            calls.append(args)
+            if args[0] == "ps":
+                return "toefl-house-erp-web\nunrelated\n"
+            if args[0] == "inspect":
+                return json.dumps({"Status": "running", "OOMKilled": False,
+                                   "Health": {"Status": "healthy",
+                                              "Log": ["private diagnostics"]}})
+            if args[0] == "stats":
+                return json.dumps({"Name": "toefl-house-erp-web",
+                                   "CPUPerc": "2%", "MemUsage": "1GiB / 4GiB",
+                                   "PrivateField": "not safe to export"})
+            raise AssertionError("Unexpected command")
+        with patch.object(host, "assert_local_engine") as check, \
+             patch.object(host, "docker", side_effect=fake_docker):
+            report = host.resource_snapshot()
+        check.assert_called_once_with(trial_capacity=False)
+        self.assertEqual(report["services"][0]["health"], "healthy")
+        self.assertNotIn("private diagnostics", json.dumps(report))
+        self.assertNotIn("PrivateField", json.dumps(report))
+        self.assertIn("toefl-house-erp-db", report["missing_services"])
+        self.assertEqual([c[0] for c in calls], ["ps", "inspect", "stats"])
