@@ -3635,14 +3635,16 @@ def main():
         # mentioned installments leaves them OFF, and this runs while the
         # second enrollment is still unbilled, so the refusal below is the
         # installment rule itself and not a duplicate-billing guard.
+        # Exercise the intended authorization guard, not an unrelated rolling
+        # posting-date limit. Use the same current synthetic posting date as
+        # the positive tuition journey; fixed historical dates age out.
         def installments_off_by_default():
             from toefl_house.finance import installments as fin_inst
             return denied_because(
                 lambda:as_user('finance_officer',
                     lambda:fin_inst.issue_tuition_installment_plan(
                         'fin_inst_off_0000001',second['program_enrollment'],
-                        fin['fee_structure'],'2026-09-01','2026-10-01',3,
-                        backdate_reason='SYN historical disabled-installment fixture')),
+                        fin['fee_structure'],tf_post,frappe.utils.add_days(tf_post,30),3)),
                 'Installments are not authorized')
         check('finance-installments-off-by-default-denied',installments_off_by_default)
         def installments_wrong_role():
@@ -3650,7 +3652,7 @@ def main():
             return denied(lambda:as_user('enrollment_officer',
                 lambda:fin_inst.issue_tuition_installment_plan(
                     'fin_inst_role_000001',second['program_enrollment'],
-                    fin['fee_structure'],'2026-09-01','2026-10-01',3)))
+                    fin['fee_structure'],tf_post,frappe.utils.add_days(tf_post,30),3)))
         check('finance-installments-wrong-role-denied',installments_wrong_role)
         def installments_settle_nothing():
             # The refused split wrote nothing: one submitted Fees per
@@ -3675,8 +3677,7 @@ def main():
             fs2.append('components',{'fees_category':'SYN-Tuition','amount':25000})
             fs2.insert()
             return denied_because(lambda:as_user('finance_officer',lambda:fin_m.issue_tuition_fees(
-                'fin_wrongyear_00001',second['program_enrollment'],fs2.name,'2026-09-01','2026-09-30',
-                backdate_reason='SYN historical wrong-year structure fixture')),
+                'fin_wrongyear_00001',second['program_enrollment'],fs2.name,tf_post,tf_due)),
                 'Fee structure does not match the enrollment program/year')
         check('finance-tuition-outside-year-structure-denied',wrong_year_structure)
         check('finance-tuition-outsider-denied',lambda:denied(lambda:as_user('outsider',lambda:fin_m.issue_tuition_fees('fin_out_tuition_00001',second['program_enrollment'],fin['fee_structure'],'2026-09-01','2026-09-30'))))
@@ -3697,8 +3698,7 @@ def main():
             return {'same_result':True,'no_new_fees':True}
         check('finance-tuition-idempotent-replay',tuition_replay)
         check('finance-tuition-duplicate-denied',lambda:denied_because(lambda:as_user('finance_officer',lambda:fin_m.issue_tuition_fees(
-            'fin_tuition_dup_00001',second['program_enrollment'],fin['fee_structure'],'2026-09-01','2026-09-30',
-            backdate_reason='SYN historical duplicate tuition fixture')),
+            'fin_tuition_dup_00001',second['program_enrollment'],fin['fee_structure'],tf_post,tf_due)),
             'Tuition is already billed for this enrollment'))
         def tuition_direct_denied():
             frappe.set_user('Administrator')
@@ -3718,7 +3718,7 @@ def main():
                 return original(*args,**kwargs)
             try:
                 with patch.object(frappe,'get_doc',side_effect=injected):
-                    fin_m.issue_tuition_fees('fin_tuition_atomic_01',enrolled['program_enrollment'],fin['fee_structure'],'2026-09-01','2026-09-30',backdate_reason='SYN historical atomic rollback fixture')
+                    fin_m.issue_tuition_fees('fin_tuition_atomic_01',enrolled['program_enrollment'],fin['fee_structure'],tf_post,tf_due)
             except RuntimeError:frappe.db.rollback(save_point='fin_atomic')
             else:raise AssertionError('Failure injection did not execute')
             assert {dt:frappe.db.count(dt) for dt in old}==old
