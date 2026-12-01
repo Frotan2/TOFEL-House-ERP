@@ -7,13 +7,11 @@ For an existing installation, use the separate update procedure. Do not
 run a fresh Setup over existing data. This guide does not itself authorize
 production use.
 
-ALREADY PROVEN - DO NOT REPEAT
-------------------------------
-Retain the earlier Windows and automated evidence for installation, startup,
-repair, practice student lifecycle, cashier and finance operations, payroll,
-role restrictions and recovery into a separate practice database. Repeat a
-check only when a change or an actual failure invalidates that evidence.
-The new graphical first-run flow still needs a real Windows installation.
+QUALIFICATION EVIDENCE
+----------------------
+Use exact-release automated results and applicable documented physical tests.
+Historical results do not prove the current installed build works on the
+central computer. Complete all applicable installation and recovery checks.
 
 PRESERVATION
 ------------
@@ -61,7 +59,11 @@ Open / Start, sign in with individual staff accounts, and use How to Use.
 Check the latest backup with Verify Backup. Keep the backup disk available.
 Use Check This PC and Copy Safe Support Status for support; Repair is not
 data recovery. Never share raw backups, keys, passwords, student information
-or raw logs. Other computers are optional; local-only operation is supported.
+or raw logs. Staff use an approved HTTPS address. If the installed release
+supports Connect Online Access, validate the connector and permitted/denied
+staff sessions. Check the AC power plan, sign-in restart and separate restore.
+In the compact launcher use Advanced settings and support for detailed tools.
+Local-only operation remains supported.
 
 READINESS
 ---------

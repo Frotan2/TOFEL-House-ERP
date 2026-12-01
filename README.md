@@ -23,10 +23,8 @@ institute's actual computer.
    and separate staff accounts before entering real records.
 
 **Existing installation:** preserve the existing Frappe site, credentials,
-Docker volumes, encrypted backups and recovery keys. The prior Owner test PC
-remains under its separate preservation/restore hold; do not activate or change
-that installation under this new-computer procedure. Do not reinstall or reset
-existing site data.
+Docker volumes, encrypted backups and recovery keys. Do not use the fresh-install
+procedure to change an existing site, or reinstall or reset its data.
 Use the [protected update procedure](docs/CUSTOMER-UPDATES.md) or trusted
 support. Fresh-install authorization does not authorize updates or restore.
 
@@ -82,6 +80,17 @@ including the existing Owner**. The remaining users are the General Manager,
 Finance Manager, Academic Manager, Receptionist and one Instructor. Business
 ownership is distinct from unrestricted application access. Official email
 addresses must not be invented; no invitations are sent to unknown addresses.
+
+## Central deployment
+
+Designate one compatible Windows computer as the ERP host. A laptop, Mini PC
+or desktop meeting the documented requirements may be used. Staff computers
+access the central database through an authorized HTTPS address; they do not
+need a local ERP installation. The central PC must remain powered, connected,
+and signed in to its authorized Windows operator session. Features of a new
+candidate, including the compact launcher and managed online connector, may
+be used only when included in the verified installed release and qualified on
+that host. See the [central deployment contract](docs/engineering/CENTRAL-LAPTOP-DEPLOYMENT.md).
 
 ## Daily operation and support
 

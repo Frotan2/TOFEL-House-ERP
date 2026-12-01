@@ -1,10 +1,9 @@
 # Documentation and release authority
 
-**Documentation language:** English. Customer-facing screens, installation
-guides, labels, support instructions, and maintained product documentation
-must use English. Approved legal names or immutable identifiers in another
-script can remain in the Owner's restricted decision record; they must not
-be mistaken for user-interface language.
+**Documentation language:** English is the canonical interface and reference
+language. Maintained Dari operator guides are localized supporting instructions;
+English control labels are retained so operators can identify the same actions.
+Approved legal names and immutable identifiers may retain their original script.
 
 ## Current operating model
 
@@ -71,6 +70,24 @@ the repository appear short. Remove or consolidate only content with verified
 replacement coverage and verified absence of runtime/test references.
 
 ## Editorial and implementation standards
+
+**Product independence and privacy.** Published documentation, packaged guides,
+interface strings, examples and source comments must describe the product,
+not the development conversation. Use generic device classes and supported
+requirements rather than personal device brands, local account names, personal
+paths, assistant names, chat excerpts or session-specific instructions. Record
+business decisions as approved, versioned requirements, not quotations from
+informal correspondence. Historical evidence may retain necessary technical
+facts, exact source revisions and test results, with identifiers minimized and
+provenance distinguished from independent verification. Do not silently convert
+historical results into current release status.
+
+**Release consistency.** Operator manuals link to the trusted release index
+instead of embedding outdated installer URLs, hashes or build dates. A physical
+acceptance record identifies its own exact release and checksum. Candidate-only
+features must be labeled until the installed release is independently qualified.
+The packaging process uses an explicit maintained source for each operator guide;
+it must not discover a historical engineering report by filename pattern.
 
 1. **One purpose per guide.** Write current behavior and bounded limitations;
    do not append dated status updates or contradictory progress diaries to

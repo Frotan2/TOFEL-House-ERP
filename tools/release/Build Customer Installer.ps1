@@ -258,11 +258,9 @@ try {
                 'Apply Internal Activation.ps1', 'Apply Internal Activation.vbs', 'Online Access Setup.ps1', 'Central PC Power Setup.ps1', 'Central PC Health.ps1'
             )
             Copy-Item -LiteralPath (Join-Path $sourceWindows 'Activate TOEFL House ERP.cmd') -Destination $windowsTools
-            $dariSuffix = [string]([char]0x062F) + [char]0x0631 + [char]0x06CC
-            $dariGuides = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'docs\engineering') -File -Filter '*.md' |
-                Where-Object { $_.BaseName.EndsWith($dariSuffix) })
-            if ($dariGuides.Count -ne 1) { throw 'Expected one Dari Owner guide.' }
-            $dariGuide = $dariGuides[0].FullName
+            # Package the maintained operator guide, never an engineering report.
+            $dariGuide = Join-Path $repoRoot 'docs\DARI-INSTALL-GUIDE.md'
+            if (-not (Test-Path -LiteralPath $dariGuide -PathType Leaf)) { throw 'The maintained Dari operator guide is missing.' }
 
             $signing = Join-Path $kit 'Approval Signing'
             foreach ($relative in @('tools/release/Sign Internal Activation.pyw','tools/release/create_update_bundle.py',

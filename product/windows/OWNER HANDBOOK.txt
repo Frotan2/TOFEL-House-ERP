@@ -23,7 +23,12 @@ Complete the four graphical steps:
 
 Resume an interrupted wizard using Open / Start or Activate for Daily Use.
 Do not bypass a failed check or reinstall over an existing database.
-A single PC is supported; private staff network access is optional.
+Use one compatible central PC; staff need only their authorized browser
+session. Where included in the verified release, Connect Online Access
+configures the private connector; verify external access and denial of
+unauthorized users before staff use. Server power settings offers an opt-in,
+reversible AC-only power plan. After a restart, the Windows operator must
+sign in. System health is a local observation, not a restore or login test.
 
 2. CONFIGURE THE INSTITUTE
 -------------------------
@@ -73,7 +78,8 @@ backup, required recovery approval and rollback protection. Single-Owner
 first-use activation does not remove these separate safeguards.
 If an operation fails, preserve all data and follow the displayed guidance.
 
-Choose Check This PC and Copy Safe Support Status for help. Share only
+In the compact launcher, open Advanced settings and support to access
+maintenance tools. Choose Check This PC and Copy Safe Support Status for help. Share only
 the safe summary and redacted screenshots. Never share passwords,
 private keys, student details, financial documents, raw logs or backups.
 

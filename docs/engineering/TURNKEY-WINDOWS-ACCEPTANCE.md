@@ -1,13 +1,15 @@
-# Turnkey Windows release acceptance status
+# Historical turnkey Windows acceptance record
 
-The f8a851b institute delivery is the only published installer. Its original application and runtime images, protected manifests, encrypted backup evidence, and seven running HP ENVY services were preserved. This checkout contains later source changes for a future build. Those changes have not been installed on either named computer.
+This record documents the historical signed-approval design, not the current internal installation procedure. See [current installation](../INSTALL-NEW-INSTITUTE-PC.md).
+
+At the historical checkpoint, f8a851b was the published institute installer. Its original application and runtime images, protected manifests, encrypted backup evidence, and seven running disposable Windows test-host services were preserved. This checkout contains later source changes for a future build. Those changes have not been installed on the test hosts.
 
 ## Focused verification of changed paths
 
 - Forty-one Linux fixture tests passed for activation, catalog guards, and Owner analytics. The internal activation fixture proves the catalog marker follows the verified authorization path. Generic activation does not issue it. The catalog action requires a production site, backup enabled for the internal route, and the exact confirmed preview. It continues to refuse existing business records and unresolved native accounting prerequisites.
 - Five Owner cockpit fixture tests passed. The new readiness panel reports available checks and points to the existing forms. A count, local setting, or configured schedule alone confers no acceptance.
 - Windows PowerShell parsed nine changed scripts. The launcher and request form passed scratch UI checks. The disk guard accepted different physical disks and refused same-disk partitions, a virtual disk, missing storage, and ambiguous storage.
-- The HTTPS form accepted four private configurations and refused eighteen invalid configurations. An existing Caddyfile was preserved. Stock Caddy 2.11.9 validated the generated configuration. Prior read-only HP ENVY transport tests passed HTTPS, cookie, WebSocket, and unauthenticated namespace denial.
+- The HTTPS form accepted four private configurations and refused eighteen invalid configurations. An existing Caddyfile was preserved. Stock Caddy 2.11.9 validated the generated configuration. Prior read-only disposable Windows test-host transport tests passed HTTPS, cookie, WebSocket, and unauthenticated namespace denial.
 - The offline graphical signing fixture produced two synthetic signatures over the same request bytes. The existing activation engine verified them and rejected altered bytes. Wrong digest, wrong passphrase and overwrite attempts failed. No real signing keys or approvals were used.
 
 ## Required before a new installer can be accepted
