@@ -17,3 +17,14 @@ Reuse one authorized x64 Windows laptop with at least 8 GB RAM (16 GB recommende
 3. Connector: wrong token, missing local ERP, denied UAC, invalid checksum, existing service, cancelled dialog and interrupted connection fail safely. On approved disposable Windows host, verify correct token with dashboard Healthy; ensure no token in ERP logs/support output. Verify expiry/revocation, unauthorized user denial and two authorized role-limited accounts, live Socket.IO, CSRF, attachments and logout.
 4. Restart and reconnect; test sleep, outage, daily encrypted backup and restore to isolated host; qualify actual staff devices.
 5. Do not promote the internal prerelease until physical qualification and Owner approval. No changes to signed customer release or activation gates.
+
+## Central PC health
+
+The compact System health action runs a bounded, read-only check of local
+service readiness, storage location, free disk space, local connector service,
+and presence of a backup receipt. It never opens a tunnel, restarts an
+intentionally stopped service, verifies an external login, claims a database
+restore succeeded, or automatically repairs data. Advanced Check This PC
+and Verify Backup remain available. Existing Compose restart policies and the
+Windows sign-in launcher remain the recovery mechanisms for ordinary process
+failures and signed-in restarts. No auto-login or independent forced repair.

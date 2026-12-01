@@ -22,3 +22,12 @@ by this engineering request.
 See [current installation](../INSTALL-NEW-INSTITUTE-PC.md),
 [current delivery](../CUSTOMER-DELIVERY.md) and
 [documentation authority](../DOCUMENTATION.md).
+
+## Central PC installation qualification (2026-12-01)
+
+Qualify the exact central-laptop candidate and, only following review, the
+resulting main revision using the existing full product image and Windows
+installer gates. Include compact owner view, first-run choices, disk capacity
+and progress, private connector input validation, reversible AC power plan,
+and bounded read-only central PC health. Preserve the same production hold,
+image and backup authorization checks. Candidate artifacts remain test-only.

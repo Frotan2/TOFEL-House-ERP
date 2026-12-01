@@ -135,6 +135,8 @@ $dariGuide = New-LauncherButton "Owner Guide - Dari" 510 559 172
 $onlineAccess = New-LauncherButton "Connect Online Access" 30 607 318
 $onlineAccess.Visible = $internalTools -and (-not $customerDelivery)
 $powerButton = New-LauncherButton "Server power settings" 358 607 324
+$healthButton = New-LauncherButton "System health" 30 287 318
+$healthButton.Visible = $internalTools -and (-not $customerDelivery)
 $advancedButton = New-LauncherButton "Advanced settings" 30 705 318
 $powerButton.Visible = $internalTools -and (-not $customerDelivery)
 $advancedButton.Visible = $internalTools -and (-not $customerDelivery)
@@ -168,7 +170,7 @@ $advancedOnly = @($repair, $stop, $dockerButton, $credentials, $logButton,
     $guideButton, $dailyGuideButton, $copyStatusButton, $handbookButton,
     $updateButton, $installUpdateButton, $verifyBackupButton, $privateHttps, $dariGuide)
 $allOwnerButtons = @($install, $open, $backupButton, $checkButton, $ownerActivation,
-    $onlineAccess, $powerButton) + $advancedOnly
+    $onlineAccess, $powerButton, $healthButton) + $advancedOnly
 $originalBounds = @{}
 foreach ($b in $allOwnerButtons) { $originalBounds[$b] = $b.Bounds }
 function Set-OwnerView([switch]$LayoutSmokeTest) {
@@ -182,6 +184,7 @@ function Set-OwnerView([switch]$LayoutSmokeTest) {
     $availableHeight = [Math]::Max(350, [System.Windows.Forms.Screen]::FromControl($form).WorkingArea.Height - 90)
     if ($script:advancedView) {
         foreach ($b in $allOwnerButtons) { $b.Bounds = $originalBounds[$b]; $b.Visible = $true }
+        $healthButton.Visible = $false
         $advancedButton.Text = 'Back to simple view'
         $advancedButton.Location = New-Object System.Drawing.Point(30, 717)
         $disclaimer.Location = New-Object System.Drawing.Point(30, 660)
@@ -193,8 +196,8 @@ function Set-OwnerView([switch]$LayoutSmokeTest) {
     $primary = if ($hasClaim) { $open } else { $install }
     $primary.Bounds = New-Object System.Drawing.Rectangle(30, 229, 652, 46)
     $primary.Visible = $true
-    $checkButton.Bounds = New-Object System.Drawing.Rectangle(30, 287, 318, 39)
-    $checkButton.Visible = $true
+    $healthButton.Bounds = New-Object System.Drawing.Rectangle(30, 287, 318, 39)
+    $healthButton.Visible = $true
     $powerButton.Bounds = New-Object System.Drawing.Rectangle(364, 287, 318, 39)
     $powerButton.Visible = $true
     if ($site) {
@@ -315,6 +318,7 @@ function Set-Busy([bool]$busy) {
     $privateHttps.Enabled = (-not $busy) -and $siteConfigured
     $onlineAccess.Enabled = (-not $busy) -and $siteConfigured -and $internalTools -and (-not $customerDelivery)
     $powerButton.Enabled = (-not $busy) -and $internalTools -and (-not $customerDelivery)
+    $healthButton.Enabled = (-not $busy) -and $internalTools -and (-not $customerDelivery)
     $advancedButton.Enabled = -not $busy
     $dariGuide.Enabled = -not $busy
     $credentials.Enabled = (-not $busy) -and (Test-Path -LiteralPath $credentialFile -PathType Leaf)
@@ -1046,6 +1050,9 @@ function Start-FirstRunWizard {
 $advancedButton.Add_Click({
     $script:advancedView = -not $script:advancedView
     Set-OwnerView
+})
+$healthButton.Add_Click({
+    if ($internalTools -and -not $customerDelivery) { Start-InternalSetupForm 'Central PC Health.ps1' }
 })
 $powerButton.Add_Click({
     if (-not $internalTools -or $customerDelivery -or $script:process) { return }

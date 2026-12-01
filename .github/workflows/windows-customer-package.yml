@@ -57,6 +57,7 @@ jobs:
             'tools/release/Build Customer Installer.ps1',
             'tools/release/windows/Online Access Setup.ps1',
             'tools/release/windows/Central PC Power Setup.ps1',
+            'tools/release/windows/Central PC Health.ps1',
             'product/windows/Check This PC.ps1',
             'product/windows/Verify Package Image.ps1',
             'product/windows/Prepare Customer Package.ps1',
@@ -85,6 +86,11 @@ jobs:
         run: |
           & powershell.exe -NoLogo -NoProfile -NonInteractive -File 'tools/release/windows/Central PC Power Setup.ps1' -SmokeTest
           if ($LASTEXITCODE -ne 0) { throw "Central PC power plan regression failed." }
+      - name: Verify central PC health summary does not overstate checks
+        shell: powershell
+        run: |
+          & powershell.exe -NoLogo -NoProfile -NonInteractive -File 'tools/release/windows/Central PC Health.ps1' -SmokeTest
+          if ($LASTEXITCODE -ne 0) { throw "Central PC health regression failed." }
       - name: Prove signed Windows update workflow refuses unconfigured channel
         shell: powershell
         run: |
