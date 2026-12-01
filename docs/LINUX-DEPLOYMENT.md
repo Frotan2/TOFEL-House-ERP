@@ -171,3 +171,35 @@ explicit destination mode and tunnel checks, and an approved rollback plan.
 Source and destination must not accept writes concurrently. Keep the previous
 host isolated and preserved until acceptance. If any evidence is missing,
 leave the destination unpublished and do not change production activation.
+
+## One-shot native backup/export rehearsal
+
+A fresh Linux trial now writes a root-owned provenance marker outside the
+activation folder after Compose startup returns. This grants no production
+rights and is not evidence of readiness. The new `linux_trial_backup.py`
+invokes the actual existing native backup adapter, then exports its newly
+created authenticated set using the portable export helper. It is limited to
+an explicitly authorized, disposable trial with no real data. It requires
+an exact clean source checkout, matching image identity, all app containers
+stopped and restart-fenced, DB/Redis running, an enabled Owner preserve-all
+policy, the matching public key and native encryption already enabled. It
+never starts/stops services, enables encryption, changes policy, schedules
+backups, deletes older sets or grants activation. Prepare the disposable
+fixture via the supported qualification procedure; do not manufacture a
+policy or apply this to an existing institutional installation.
+
+With the trial isolated, no other writers/maintenance processes, and a private
+separately mounted destination, execute:
+
+    sudo python3 tools/deployment/linux_trial_backup.py --synthetic-only --destination /mnt/private-export --public-key /protected/recovery-public.asc --fingerprint VERIFIED_FINGERPRINT
+
+The operator must retain exclusive administrative control, including stopping
+all tunnel connectors, fencing any native/manual writers and preventing
+restart, before invoking this tool. The local inventory and lock cannot fence
+external operators or distributed writers. A completed export still requires
+independent receiver verification and actual isolated Frappe restoration.
+The native plaintext sidecar remains protected at source; before another
+backup, authorized secure review/cleanup is required. No automatic deletion
+or repeat scheduling is enabled. Do not restart writers after an incomplete
+backup without review. The guard tests exercise refusal logic and compile the
+native invocation; actual host execution remains to be qualified.

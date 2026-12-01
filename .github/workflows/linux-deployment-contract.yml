@@ -6,6 +6,7 @@ on:
       - tests/foundation/test_linux_host_qualification.py
       - tests/foundation/test_linux_portable_backup.py
       - tests/foundation/test_linux_operations_plan.py
+      - tests/foundation/test_linux_trial_backup.py
       - docs/LINUX-DEPLOYMENT.md
       - .github/workflows/linux-deployment-contract.yml
   push:
@@ -27,7 +28,8 @@ jobs:
           set -euo pipefail
           command -v gpg
           test "$(stat -c %d .)" != "$(stat -c %d /dev/shm)"
-          python3 tools/foundation/annotated_step.py "Compile Linux tools" -- python3 -m py_compile tools/deployment/linux_host.py tools/deployment/portable_backup.py tools/deployment/verify_portable_backup.py tools/deployment/linux_backup_plan.py tools/deployment/linux_cutover_evidence.py
+          python3 tools/foundation/annotated_step.py "Compile Linux tools" -- python3 -m py_compile tools/deployment/linux_host.py tools/deployment/portable_backup.py tools/deployment/verify_portable_backup.py tools/deployment/linux_backup_plan.py tools/deployment/linux_cutover_evidence.py tools/deployment/linux_trial_backup.py
           python3 tools/foundation/annotated_step.py "Linux deployment contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_host_qualification.py -v
           python3 tools/foundation/annotated_step.py "Portable backup contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_portable_backup.py -v
           python3 tools/foundation/annotated_step.py "Linux operations plan" -- python3 -m unittest discover -s tests/foundation -p test_linux_operations_plan.py -v
+          python3 tools/foundation/annotated_step.py "Linux trial backup guards" -- python3 -m unittest discover -s tests/foundation -p test_linux_trial_backup.py -v

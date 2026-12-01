@@ -175,6 +175,16 @@ def fresh_trial(release, manifest_hash, revision):
     # Resolve only the two digest-pinned infrastructure images; no app build.
     compose("pull", "db", "redis-cache", "redis-queue", timeout=1800)
     compose("up", "-d", "--no-build", "--pull", "never", timeout=3600)
+    # This local provenance marker is intentionally outside activation/. It
+    # identifies a fresh, non-production trial; it grants no site privileges.
+    with (data / ".linux-trial.json").open("x", encoding="utf-8") as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        json.dump({"schema_version": 1, "scope": "SYNTHETIC TRIAL ONLY",
+                   "revision": revision, "image_id": m["image"]["config_digest"],
+                   "production_authorization": "REJECT"}, stream, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
     print("Synthetic trial started. Readiness, activation and recovery are NOT established.")
 
 
