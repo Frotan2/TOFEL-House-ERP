@@ -27,7 +27,15 @@ class OfflineInstallerSigningTests(unittest.TestCase):
         self.assertLess(signing, verification)
         self.assertLess(verification, BUILDER.index("if ($verification.ExitCode -ne 0)"))
         self.assertLess(BUILDER.index("if ($verification.ExitCode -ne 0)"),
-                        BUILDER.index("[IO.File]::Move($partial, $output)"))
+                        BUILDER.index("Publish-VerifiedInstaller $partial $output"))
+        publish = BUILDER.split("function Publish-VerifiedInstaller", 1)[1].split(
+            "function Get-InstallerSigningCertificate", 1
+        )[0]
+        self.assertIn("[IO.File]::Move($Source, $Destination)", publish)
+        self.assertIn("$code -notin @(32, 33)", publish)
+        self.assertIn("$timer.Elapsed.TotalSeconds -ge $TimeoutSeconds", publish)
+        self.assertIn("Test-Path -LiteralPath $Destination", publish)
+        self.assertNotIn("Move-Item", publish)
         self.assertIn("The assembled Windows installer failed self-verification.", BUILDER)
         self.assertIn("$manifest.source_revision", BUILDER)
 

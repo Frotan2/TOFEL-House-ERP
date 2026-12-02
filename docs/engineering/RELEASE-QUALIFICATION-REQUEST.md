@@ -54,3 +54,6 @@ Native, Foundation and Linux deployment contract, and the full shared
 image runtime rehearsal before an attested synthetic-only Linux artifact.
 Windows delivery remains an explicit separate target; no cloud artifact
 permits production activation or real records.
+
+Requalify the corrected cloud-first revision with the existing annotated-step,
+action-pin and Windows no-overwrite publication contracts intact.
