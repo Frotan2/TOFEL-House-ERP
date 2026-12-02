@@ -22,6 +22,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
+PYTHON_CONSTRAINTS = ROOT / "tools" / "foundation" / "python-constraints.txt"
 EXPORT_BRANCH = "product-export"
 # Imported, not re-implemented, so the hosted harness and the local regression
 # tests exercise exactly the same fail-closed restore logic.
@@ -414,7 +415,9 @@ def main() -> int:
     secret_file.chmod(0o600)
     processes = []
     env = dict(os.environ, UV_PYTHON_DOWNLOADS="never", UV_NATIVE_TLS="true",
-               PYTHONUNBUFFERED="1", CI="1")
+               PYTHONUNBUFFERED="1", CI="1",
+               # Reviewed resolver constraints bind every bench init/get-app (uv or pip).
+               UV_CONSTRAINT=str(PYTHON_CONSTRAINTS), PIP_CONSTRAINT=str(PYTHON_CONSTRAINTS))
 
     def redact(text):
         values = list(passwords)

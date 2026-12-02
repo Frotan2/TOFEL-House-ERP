@@ -112,6 +112,7 @@ COPY product/realtime.cjs /product/realtime.cjs
 COPY product/entrypoint.sh /product/entrypoint.sh
 COPY tools/foundation/secure_weasyprint.py /product/secure_weasyprint.py
 COPY tools/foundation/secure_frappe_python.py /product/secure_frappe_python.py
+COPY tools/foundation/python-constraints.txt /product/python-constraints.txt
 COPY tools/foundation/secure_hrms.py /product/secure_hrms.py
 COPY tools/foundation/hrms-locks /product/hrms-locks
 COPY tools/foundation/banking-locks /product/banking-locks
@@ -161,6 +162,11 @@ RUN chmod +x /product/entrypoint.sh /product/activate.py /product/update_entrypo
 # installation path — so the frappe user exists before the FIRST bench
 # invocation and stays the image's effective user through the one-shot
 # bootstrap service and long-lived web entrypoint (both run as frappe).
+# Reviewed resolver constraints (tools/foundation/python-constraints.txt) bind
+# every bench init/get-app below, whether bench uses uv or pip, exactly as the
+# Native lifecycle and Foundation runtime paths do. Builder stage only.
+ENV UV_CONSTRAINT=/product/python-constraints.txt \
+    PIP_CONSTRAINT=/product/python-constraints.txt
 RUN useradd --create-home --home-dir /home/frappe --shell /bin/bash frappe \
     && chown -R frappe:frappe /build
 USER frappe

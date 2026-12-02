@@ -1,0 +1,20 @@
+# Reviewed resolver constraints for the commit-pinned Frappe/ERPNext stack.
+#
+# bench installs each pinned app with a separate `uv pip install -e <app>`
+# (or `pip install -e`). Each call re-resolves only that app's floating
+# requirements and can replace a package that an earlier app pinned. This
+# file is exported as both UV_CONSTRAINT and PIP_CONSTRAINT for every bench
+# init/get-app in the Native lifecycle, Foundation runtime and product image
+# builds, so the three paths resolve the same reviewed versions. A constraint
+# only narrows a resolution. It never installs a package, and the fail-closed
+# `uv pip check` stays mandatory on every path.
+#
+# 2026-12-01: holidays 0.110 (PyPI upload 2026-12-01T21:45:58Z) moved to
+# python-dateutil>=4,<5. ERPNext 4048fb70 declares holidays~=0.87, so a fresh
+# `get-app erpnext` upgraded python-dateutil 2.9.0.post0 -> 4.0.0 over Frappe
+# 988e54f3's python-dateutil~=2.9.0.post0, and pip check refused the bench
+# (Native 46777519997, Foundation 46777519927, Product image 46777519963 on
+# e850336). holidays 0.109 is the last release that accepts
+# python-dateutil<3,>=2.9.0.post0. Evidence:
+# docs/engineering/evidence/python-resolver-constraints-2026-12-01/README.md
+holidays==0.109
