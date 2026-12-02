@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
+PYTHON_CONSTRAINTS = ROOT / 'tools' / 'foundation' / 'python-constraints.txt'
 EXPORT_BRANCH = 'product-export'
 
 
@@ -101,6 +102,8 @@ def main():
     )
     env = dict(os.environ, PATH=str(lab/'tools/bin')+os.pathsep+os.environ['PATH'], UV_PYTHON_DOWNLOADS='never',
                UV_NATIVE_TLS='true', PYTHONUNBUFFERED='1', CI='1', PLACEMENT_TEST_PASSWORD=userpw,
+               # Reviewed resolver constraints bind every bench init/get-app (uv or pip).
+               UV_CONSTRAINT=str(PYTHON_CONSTRAINTS), PIP_CONSTRAINT=str(PYTHON_CONSTRAINTS),
                PLACEMENT_REPORT=str(evidence/'native-checks.json'))
     report = dict(scope='Synthetic content-governance backend increment; NOT full Placement qualification',
                   commit=os.environ['GITHUB_SHA'], run_id=os.environ['GITHUB_RUN_ID'], run_attempt=os.environ['GITHUB_RUN_ATTEMPT'],
