@@ -2,6 +2,8 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import hashlib
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/deployment"))
@@ -49,6 +51,35 @@ class TrialBackupContracts(unittest.TestCase):
             (source / "newer-site_config_backup.json").write_text("{}")
             with self.assertRaises(ValueError):
                 trial.set_names(source)
+
+    def test_recovery_preflight_uses_a_private_snapshot_and_probes_encryption(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            public = directory / "owner.asc"
+            public.write_bytes(b"synthetic-public-key\n")
+            with patch.object(trial, "encrypt_sidecar") as encrypt:
+                snapshot, digest = trial.preflight_recovery_key(public, "A" * 40, directory)
+            self.assertEqual(snapshot.read_bytes(), b"synthetic-public-key\n")
+            self.assertEqual(snapshot.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(digest, hashlib.sha256(snapshot.read_bytes().strip()).hexdigest())
+            encrypt.assert_called_once_with(directory / "probe.txt", directory / "probe.gpg",
+                                            snapshot, "A" * 40)
+            public.write_bytes(b"changed")
+            self.assertEqual(snapshot.read_bytes(), b"synthetic-public-key\n")
+
+    def test_recovery_preflight_rejects_invalid_key_and_failed_probe(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            public = directory / "owner.asc"
+            public.write_bytes(b"PRIVATE KEY")
+            with patch.object(trial, "encrypt_sidecar") as encrypt:
+                with self.assertRaises(ValueError):
+                    trial.preflight_recovery_key(public, "A" * 40, directory)
+                encrypt.assert_not_called()
+            public.write_bytes(b"synthetic-public-key")
+            with patch.object(trial, "encrypt_sidecar", side_effect=ValueError("unusable key")):
+                with self.assertRaises(ValueError):
+                    trial.preflight_recovery_key(public, "A" * 40, directory)
 
     def test_native_script_uses_existing_backup_and_owner_policy(self):
         compile(trial.NATIVE, "<trial-native>", "exec")

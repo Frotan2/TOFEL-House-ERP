@@ -13,11 +13,12 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 from linux_host import (ROOT, DOCKER, ENV, PROJECT, assert_local_engine,
                         assert_trusted_path, docker, require, run)
 from linux_cutover_evidence import APPLICATION, SERVICES, IMAGE, read_container
-from portable_backup import FPR, SET, export, regular, sha
+from portable_backup import FPR, SET, encrypt_sidecar, export, regular, sha
 
 SITE = "toeflhouse.localhost"
 PRESERVE = "Preserve all valid backup sets"
@@ -122,6 +123,23 @@ def execute_native(key_hash):
                    check=True, timeout=3600)
 
 
+def preflight_recovery_key(public_key, fingerprint, directory):
+    """Validate usable Owner public key before creating a native backup."""
+    require(FPR.fullmatch(fingerprint), "Pinned public fingerprint required")
+    regular(public_key, 256 * 1024)
+    public_bytes = public_key.read_bytes().strip()
+    require(0 < len(public_bytes) <= 256 * 1024, "Invalid recovery key size")
+    require(b"PRIVATE KEY" not in public_bytes, "Public recovery key only")
+    snapshot = directory / "recovery-public.asc"
+    snapshot.write_bytes(public_bytes + b"\n")
+    snapshot.chmod(0o600)
+    probe = directory / "probe.txt"
+    probe.write_bytes(b"TOEFL House synthetic recovery key preflight\n")
+    # No real data is read or encrypted in this preflight.
+    encrypt_sidecar(probe, directory / "probe.gpg", snapshot, fingerprint)
+    return snapshot, hashlib.sha256(public_bytes).hexdigest()
+
+
 def backup_trial(destination, public_key, fingerprint):
     assert_local_engine(trial_capacity=False)
     assert_trusted_path(ROOT)
@@ -137,16 +155,14 @@ def backup_trial(destination, public_key, fingerprint):
                        "toefl-house-erp-app:local").strip()
     require(loaded_id == image_id, "Local application tag changed")
     assert_quiescent(observe(), image_id)
-    require(FPR.fullmatch(fingerprint), "Pinned public fingerprint required")
-    regular(public_key, 256 * 1024)
-    public_bytes = public_key.read_bytes().strip()
-    require(b"PRIVATE KEY" not in public_bytes, "Public recovery key only")
-    key_hash = hashlib.sha256(public_bytes).hexdigest()
     destination = destination.absolute()
     assert_trusted_path(destination)
-    require(destination.is_dir() and not destination.stat().st_mode & 0o077,
-            "Private destination required")
+    require(destination.is_dir() and destination.stat().st_uid == os.geteuid()
+            and not destination.stat().st_mode & 0o077,
+            "Operator-owned private destination required")
     source = DATA / "sites" / SITE / "private" / "backups"
+    require(not any(path.is_symlink() for path in (source, *source.parents)),
+            "Unsafe native backup path")
     require(source.is_dir() and source.stat().st_dev != destination.stat().st_dev,
             "Separate mounted destination required")
     # Lock only serializes this tool. The operator must maintain exclusive
@@ -155,19 +171,21 @@ def backup_trial(destination, public_key, fingerprint):
                  os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        before = set_names(source)
-        assert_quiescent(observe(), image_id)
-        execute_native(key_hash)
-        assert_quiescent(observe(), image_id)
-        name = new_set(source, before)
-        require(hashlib.sha256(public_key.read_bytes().strip()).hexdigest() == key_hash,
-                "Recovery public key changed")
-        export(source, name, destination, public_key, fingerprint)
-        return {"backup_set": name,
-                "export_manifest_sha256": sha(destination / name / "export-manifest.json"),
-                "status": "TRIAL EXPORT COMPLETE - INDEPENDENT RESTORE NOT VERIFIED",
-                "production_authorization": "REJECT",
-                "source_sidecar": "PRESERVED FOR SECURE REVIEW"}
+        with tempfile.TemporaryDirectory(prefix="th-trial-key-") as temporary:
+            snapshot, key_hash = preflight_recovery_key(public_key, fingerprint, Path(temporary))
+            before = set_names(source)
+            assert_quiescent(observe(), image_id)
+            execute_native(key_hash)
+            assert_quiescent(observe(), image_id)
+            name = new_set(source, before)
+            require(hashlib.sha256(public_key.read_bytes().strip()).hexdigest() == key_hash,
+                    "Recovery public key changed")
+            export(source, name, destination, snapshot, fingerprint)
+            return {"backup_set": name,
+                    "export_manifest_sha256": sha(destination / name / "export-manifest.json"),
+                    "status": "TRIAL EXPORT COMPLETE - INDEPENDENT RESTORE NOT VERIFIED",
+                    "production_authorization": "REJECT",
+                    "source_sidecar": "PRESERVED FOR SECURE REVIEW"}
     finally:
         os.close(fd)
 
