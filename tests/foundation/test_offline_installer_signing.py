@@ -36,7 +36,7 @@ class OfflineInstallerSigningTests(unittest.TestCase):
         self.assertIn("$timer.Elapsed.TotalSeconds -ge $TimeoutSeconds", publish)
         self.assertIn("Test-Path -LiteralPath $Destination", publish)
         self.assertNotIn("Move-Item", publish)
-        self.assertIn("The assembled Windows installer failed self-verification.", BUILDER)
+        self.assertIn("The assembled Windows installer failed self-verification (exit", BUILDER)
         self.assertIn("$manifest.source_revision", BUILDER)
 
     def test_downloaded_powershell_scripts_are_signed_before_packaging(self):
