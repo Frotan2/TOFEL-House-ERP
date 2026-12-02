@@ -61,11 +61,12 @@ Owner policy and independent site acceptance.
 
 ## Optional Windows delivery (separate from the cloud architecture)
 
-The Windows Setup EXE remains an optional, separate delivery channel pending
-safe retirement. No separate Docker, WSL, Python or Git installation,
-manual commands, or configuration-file editing is required on that route.
-Windows consent, Docker licence acceptance and a separate physical backup
-disk are still required. The recovery kit is saved separately on USB.
+The optional, single-file Windows Setup EXE remains a separate delivery
+channel pending safe retirement. No separate Docker, WSL, Python or Git
+installation, manual commands, or configuration-file editing is required on
+that route. Windows consent, Docker licence acceptance and a separate
+physical backup disk are still required. The recovery kit is saved separately
+on USB.
 
 The unsigned internal installer is not a publisher-signed commercial product.
 It stays marked TEST PACKAGE — NO REAL DATA until authorized local activation
