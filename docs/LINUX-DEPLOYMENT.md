@@ -23,7 +23,9 @@ change public website DNS or connect a second live tunnel origin.
 
 1. Obtain the exact qualified Git source revision, matching application image
    archive, release manifest, CI evidence and independently trusted manifest
-   SHA-256 via the release process. Verify provenance independently, including
+   SHA-256 from the attested `TOEFL-House-ERP-Linux-*` artifact of the matching
+   successful Product image run (Linux is the default branch target). Do not
+   substitute a Windows package or receipt. Verify provenance independently, including
    the actual artifact attestation where required. The hash checks below do
    not establish publisher identity by themselves.
 2. Use a root-owned clean source checkout and a separate root-owned release
@@ -88,8 +90,10 @@ promotional credits belong in the deployment decision record, not ERP code.
 The tool's unit tests cover refusal paths, not a booted Linux appliance.
 A full synthetic Linux host rehearsal, secure cloud access, platform-specific
 activation/backup policy, independent off-site restore, migration rehearsal
-and Owner authorization are outstanding. Windows release gates remain
-unchanged. No claim of production readiness is made.
+and Owner authorization are outstanding. Linux delivery has independent exact-source Owned, Native, Foundation and
+Linux contract gates. The shared image runtime rehearsal must succeed before
+publishing the Linux artifact; Windows installer and receipt contracts remain
+separate and unchanged for explicit Windows delivery. No claim of production readiness is made.
 
 ## Portable encrypted backup export (engineering candidate)
 

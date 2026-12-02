@@ -4,6 +4,9 @@ on:
     paths:
       - tools/deployment/**
       - tests/foundation/test_linux_host_qualification.py
+      - tests/foundation/test_linux_release_profile.py
+      - tools/release/verify_ci_gates.py
+      - tools/release/create_customer_package.py
       - tests/foundation/test_linux_portable_backup.py
       - tests/foundation/test_linux_operations_plan.py
       - tests/foundation/test_linux_trial_backup.py
@@ -11,7 +14,11 @@ on:
       - .github/workflows/linux-deployment-contract.yml
   push:
     branches:
-      - fix/linux-deployment-qualification
+      - main
+      - work
+      - fix/**
+      - improve/central-laptop-installation
+      - integration/**
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,3 +40,4 @@ jobs:
           python3 tools/foundation/annotated_step.py "Portable backup contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_portable_backup.py -v
           python3 tools/foundation/annotated_step.py "Linux operations plan" -- python3 -m unittest discover -s tests/foundation -p test_linux_operations_plan.py -v
           python3 tools/foundation/annotated_step.py "Linux trial backup guards" -- python3 -m unittest discover -s tests/foundation -p test_linux_trial_backup.py -v
+          python3 tools/foundation/annotated_step.py "Linux release profile" -- python3 -m unittest discover -s tests/foundation -p test_linux_release_profile.py -v

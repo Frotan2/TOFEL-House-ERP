@@ -46,3 +46,11 @@ Requalify the exact revision with all five gates after bounded Windows
 sharing-lock handling and fail-closed installer publication regression tests.
 Keep payload verification, signature checks, no-overwrite publication and
 production authorization unchanged.
+
+## Cloud-first delivery (2026-12-02)
+
+Linux is the default branch delivery target. Require exact-source Owned,
+Native, Foundation and Linux deployment contract, and the full shared
+image runtime rehearsal before an attested synthetic-only Linux artifact.
+Windows delivery remains an explicit separate target; no cloud artifact
+permits production activation or real records.

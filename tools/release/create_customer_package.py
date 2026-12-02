@@ -87,12 +87,12 @@ def load_json(path: Path) -> dict:
     return value
 
 
-def load_gate_evidence(path: Path, source_revision: str) -> dict:
+def load_gate_evidence(path: Path, source_revision: str, *, target="windows") -> dict:
     """Require the exact-SHA hosted gate receipt before any package output."""
     if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_EVIDENCE_BYTES:
         raise ValueError("a bounded, regular CI gate evidence file is required")
     evidence = load_json(path)
-    return validate_gate_evidence(evidence, source_revision)
+    return validate_gate_evidence(evidence, source_revision, target=target)
 
 
 def archive_identity(path: Path, supplied_labels: dict) -> tuple[dict[str, str], str]:

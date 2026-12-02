@@ -62,6 +62,7 @@ def verify_release(release, trusted_manifest, revision):
     require(m.get("schema_version") == 1 and m.get("product") == "TOEFL House ERP"
             and m.get("release_status") == "TEST PACKAGE - NO REAL DATA"
             and m.get("production_authorization") == "REJECT"
+            and m.get("release_target") == "linux"
             and m.get("source_revision") == revision, "Release identity or safety scope mismatch")
     image = m["image"]
     archive = release / "toefl-house-erp-app.tar"
@@ -78,7 +79,7 @@ def verify_release(release, trusted_manifest, revision):
     evidence = release / "ci-gates.json"
     q = m["qualification"]
     require(digest(evidence) == q["sha256"], "CI evidence hash mismatch")
-    gates = load_gate_evidence(evidence, revision)
+    gates = load_gate_evidence(evidence, revision, target="linux")
     require(gates["gates"] == q["gates"] and gates["source_revision"] == revision
             and gates["repository"] == q["repository"] and gates["scope"] == q["scope"],
             "Manifest qualification mismatch")

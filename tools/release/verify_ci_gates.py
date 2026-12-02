@@ -27,6 +27,20 @@ REQUIRED_WORKFLOWS = (
     ".github/workflows/foundation-runtime.yml",
     ".github/workflows/windows-customer-package.yml",
 )
+LINUX_WORKFLOWS = REQUIRED_WORKFLOWS[:3] + (
+    ".github/workflows/linux-deployment-contract.yml",
+)
+LINUX_EVIDENCE_SCHEMA = "toefl-house-linux-ci-gates/1"
+
+
+def gate_profile(target):
+    if target == "windows":
+        return REQUIRED_WORKFLOWS, EVIDENCE_SCHEMA
+    if target == "linux":
+        return LINUX_WORKFLOWS, LINUX_EVIDENCE_SCHEMA
+    raise ValueError("Unknown release target")
+
+
 PENDING_STATUSES = {"queued", "in_progress", "waiting", "pending", "requested"}
 POLL_INTERVAL = 15
 API_ROOT = "https://api.github.com"
@@ -62,7 +76,7 @@ def _sha(value: str) -> str:
     return value.lower()
 
 
-def evaluate_gate_runs(runs, expected_sha, current_run_id, expected_ref=None) -> dict:
+def evaluate_gate_runs(runs, expected_sha, current_run_id, expected_ref=None, *, target="windows") -> dict:
     """Pure report: passed, pending (including missing), or failed.
 
     Latest means creation time, then run ID and attempt. updated_at is never
@@ -70,6 +84,7 @@ def evaluate_gate_runs(runs, expected_sha, current_run_id, expected_ref=None) ->
     Only completed/success qualifies. Duplicate contradictory records and
     malformed metadata for a relevant run fail closed.
     """
+    workflows, _ = gate_profile(target)
     expected_sha = _sha(expected_sha)
     expected_branch = None
     if expected_ref is not None:
@@ -85,7 +100,7 @@ def evaluate_gate_runs(runs, expected_sha, current_run_id, expected_ref=None) ->
     invalid = set()
     for run in runs:
         path = run.get("path")
-        if path not in REQUIRED_WORKFLOWS or str(run.get("head_sha", "")).lower() != expected_sha:
+        if path not in workflows or str(run.get("head_sha", "")).lower() != expected_sha:
             continue
         # An unrelated branch may share the exact SHA before either branch
         # commits its first change. Its cancelled/failed check must not
@@ -112,7 +127,7 @@ def evaluate_gate_runs(runs, expected_sha, current_run_id, expected_ref=None) ->
             invalid.add(path)
 
     gates = []
-    for path in REQUIRED_WORKFLOWS:
+    for path in workflows:
         gate = {"workflow": path, "status": "pending", "reason": "missing", "run_id": None, "run_attempt": None}
         if path in invalid:
             gate.update(status="failed", reason="invalid_run_metadata")
@@ -141,15 +156,16 @@ def _repository(value: str) -> str:
     return value
 
 
-def validate_gate_evidence(evidence: dict, expected_sha: str) -> dict:
+def validate_gate_evidence(evidence: dict, expected_sha: str, *, target="windows") -> dict:
     """Validate the portable, non-secret evidence embedded in a customer kit.
 
     This validates the receipt's shape and exact-SHA binding. The receipt is
     produced only after ``evaluate_gate_runs`` has queried GitHub successfully;
     it is not a substitute for that online check or for human acceptance.
     """
+    workflows, schema = gate_profile(target)
     expected_sha = _sha(expected_sha)
-    if not isinstance(evidence, dict) or evidence.get("schema") != EVIDENCE_SCHEMA:
+    if not isinstance(evidence, dict) or evidence.get("schema") != schema:
         raise ValueError("invalid CI gate evidence schema")
     repository = _repository(evidence.get("repository", ""))
     if evidence.get("source_revision") != expected_sha or evidence.get("status") != "passed":
@@ -164,7 +180,7 @@ def validate_gate_evidence(evidence: dict, expected_sha: str) -> dict:
     if timestamp.tzinfo is None:
         raise ValueError("CI gate evidence timestamp lacks timezone")
     rows = evidence.get("gates")
-    if not isinstance(rows, list) or len(rows) != len(REQUIRED_WORKFLOWS):
+    if not isinstance(rows, list) or len(rows) != len(workflows):
         raise ValueError("CI gate evidence must contain all four workflows")
     by_path = {}
     seen_run_ids = set()
@@ -172,7 +188,7 @@ def validate_gate_evidence(evidence: dict, expected_sha: str) -> dict:
         if not isinstance(row, dict) or row.get("workflow") in by_path:
             raise ValueError("CI gate evidence contains a malformed or duplicate workflow")
         path = row.get("workflow")
-        if path not in REQUIRED_WORKFLOWS:
+        if path not in workflows:
             raise ValueError("CI gate evidence contains an unexpected workflow")
         try:
             run_id = _positive_int(row.get("run_id"))
@@ -187,12 +203,12 @@ def validate_gate_evidence(evidence: dict, expected_sha: str) -> dict:
                 or row.get("run_url") != expected_url):
             raise ValueError("CI gate evidence contains an unqualified workflow receipt")
         by_path[path] = row
-    if set(by_path) != set(REQUIRED_WORKFLOWS):
+    if set(by_path) != set(workflows):
         raise ValueError("CI gate evidence is incomplete")
     return evidence
 
 
-def make_gate_evidence(report: dict, repository: str) -> dict:
+def make_gate_evidence(report: dict, repository: str, *, target="windows") -> dict:
     """Convert a just-queried passing report into a portable release receipt."""
     repository = _repository(repository)
     if not isinstance(report, dict) or report.get("status") != "passed":
@@ -208,8 +224,9 @@ def make_gate_evidence(report: dict, repository: str) -> dict:
             raise ValueError("passing CI gate report lacks a run identifier") from None
         row["run_url"] = f"https://github.com/{repository}/actions/runs/{run_id}"
         rows.append(row)
+    _, schema = gate_profile(target)
     evidence = {
-        "schema": EVIDENCE_SCHEMA,
+        "schema": schema,
         "repository": repository,
         "source_revision": report.get("expected_sha"),
         "status": "passed",
@@ -218,14 +235,14 @@ def make_gate_evidence(report: dict, repository: str) -> dict:
         "generated_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "gates": rows,
     }
-    return validate_gate_evidence(evidence, report.get("expected_sha", ""))
+    return validate_gate_evidence(evidence, report.get("expected_sha", ""), target=target)
 
 
-def write_gate_evidence(path: Path, evidence: dict, expected_sha: str) -> None:
+def write_gate_evidence(path: Path, evidence: dict, expected_sha: str, *, target="windows") -> None:
     """Write a new evidence file without replacing an existing receipt."""
     if not isinstance(path, Path):
         raise ValueError("CI gate evidence output must be a filesystem path")
-    validate_gate_evidence(evidence, expected_sha)
+    validate_gate_evidence(evidence, expected_sha, target=target)
     if not path.parent.is_dir() or path.exists() or path.is_symlink():
         raise ValueError("CI gate evidence output must be a new file in an existing directory")
     payload = (json.dumps(evidence, indent=2, sort_keys=True) + "\n").encode("utf-8")
@@ -312,9 +329,9 @@ def verify_dispatch_ref(repository: str, expected_sha: str, ref: str, token: str
     raise GateQueryError("GitHub annotated tag resolution exceeded the depth limit")
 
 
-def ensure_gate_runs_started(repository: str, expected_sha: str, current_run_id, ref: str, token: str) -> dict:
+def ensure_gate_runs_started(repository: str, expected_sha: str, current_run_id, ref: str, token: str, *, target="windows") -> dict:
     runs = fetch_gate_runs(repository, expected_sha, token)
-    report = evaluate_gate_runs(runs, expected_sha, current_run_id)
+    report = evaluate_gate_runs(runs, expected_sha, current_run_id, **({"expected_ref": ref, "target": target} if target == "linux" else {}))
     if any(g["reason"] == "invalid_run_metadata" for g in report["gates"]):
         raise GateQueryError("Cannot dispatch from ambiguous workflow run metadata")
     missing = [g["workflow"] for g in report["gates"] if g["reason"] == "missing"]
@@ -334,6 +351,7 @@ def ensure_gate_runs_started(repository: str, expected_sha: str, current_run_id,
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", choices=("windows", "linux"), default="windows")
     parser.add_argument("--ensure-started", action="store_true", help="dispatch only missing canonical gates; do not wait")
     parser.add_argument("--timeout", type=int, default=900, help="polling deadline in seconds (1-3600; default 900)")
     parser.add_argument("--ref", default=os.environ.get("GITHUB_REF", ""), help="full branch/tag ref for --ensure-started")
@@ -356,14 +374,15 @@ def main(argv=None) -> int:
         current = os.environ.get("GITHUB_RUN_ID", "")
         if current:
             _positive_int(current)
+        profile = {"target": args.target} if args.target == "linux" else {}
         if args.ensure_started:
-            print(json.dumps(ensure_gate_runs_started(repository, sha, current, args.ref, token), sort_keys=True), flush=True)
+            print(json.dumps(ensure_gate_runs_started(repository, sha, current, args.ref, token, **profile), sort_keys=True), flush=True)
             return 0
         deadline = time.monotonic() + args.timeout
         while True:
             report = evaluate_gate_runs(
                 fetch_gate_runs(repository, sha, token, deadline=deadline),
-                sha, current, expected_ref=args.scope_ref or None)
+                sha, current, expected_ref=args.scope_ref or None, **profile)
             print(json.dumps(report, sort_keys=True), flush=True)
             if report["status"] == "failed":
                 return 1
@@ -371,8 +390,8 @@ def main(argv=None) -> int:
                 if time.monotonic() > deadline:
                     return 1
                 if args.output is not None:
-                    evidence = make_gate_evidence(report, repository)
-                    write_gate_evidence(args.output, evidence, sha)
+                    evidence = make_gate_evidence(report, repository, **profile)
+                    write_gate_evidence(args.output, evidence, sha, **profile)
                 return 0
             remaining = deadline - time.monotonic()
             if remaining <= 0:
