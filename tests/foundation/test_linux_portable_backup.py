@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import shutil
 import subprocess
 import sys
@@ -103,7 +104,10 @@ class PortableBackupTests(unittest.TestCase):
             source = root / "config.json"
             source.write_bytes(b'{"backup_encryption_key":"synthetic"}')
             target = root / "config.gpg"
-            backup.encrypt_sidecar(source, target, public, fingerprint)
+            with patch.object(backup.os, "fsync", wraps=os.fsync) as flush:
+                backup.encrypt_sidecar(source, target, public, fingerprint)
+                flush.assert_called_once()
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
             clear = subprocess.check_output(command + ["--decrypt", str(target)],
                                             stderr=subprocess.DEVNULL, timeout=30)
             self.assertEqual(clear, source.read_bytes())
@@ -193,7 +197,17 @@ class PortableBackupTests(unittest.TestCase):
             (source / (name + "-receipt.json")).write_text(json.dumps(receipt))
             prior_umask = os.umask(0o077)
             try:
-                backup.export(source, name, destination, public, fingerprint)
+                snapshots = []
+                real_sync = backup.sync_directory
+
+                def observe_sync(path):
+                    snapshots.append((path, (destination / name / "export-manifest.json").exists()))
+                    real_sync(path)
+
+                with patch.object(backup, "sync_directory", side_effect=observe_sync):
+                    backup.export(source, name, destination, public, fingerprint)
+                self.assertEqual(snapshots, [(destination / name, False),
+                                             (destination / name, True), (destination, True)])
             finally:
                 os.umask(prior_umask)
             exported = destination / name

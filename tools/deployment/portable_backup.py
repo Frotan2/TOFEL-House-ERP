@@ -128,6 +128,10 @@ def encrypt_sidecar(sidecar, destination, public_key, fingerprint):
         gpg(home, "--trust-model", "always", "--recipient", fingerprint,
             "--output", str(destination), "--encrypt", str(sidecar))
         regular(destination)
+        # GPG closes its output, but that does not guarantee durable ciphertext.
+        with destination.open("rb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            os.fsync(stream.fileno())
     # Successful public-key encryption is not proof the Owner can decrypt.
 
 
@@ -138,6 +142,14 @@ def copy_verified(source, target, expected):
         writer.flush()
         os.fsync(writer.fileno())
     require(sha(target) == expected, "Copied artifact hash mismatch")
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def export(source, name, destination, public_key, fingerprint):
@@ -181,6 +193,8 @@ def export(source, name, destination, public_key, fingerprint):
                     "backup_set": name, "source_receipt_sha256": receipt_hash,
                     "recovery_fingerprint": fingerprint, "artifacts": entries,
                     "status": "exported; independent restore not verified"}
+        # Flush artifact directory entries before publishing the completion marker.
+        sync_directory(final)
         # Manifest last is the completion marker. Never an activation receipt.
         with (final / "export-manifest.json").open("x", encoding="utf-8") as stream:
             os.fchmod(stream.fileno(), 0o600)
@@ -188,11 +202,9 @@ def export(source, name, destination, public_key, fingerprint):
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        fd = os.open(final, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        sync_directory(final)
+        # Persist the newly created set directory in its parent before success.
+        sync_directory(destination)
         return manifest
     except BaseException:
         # Preserve incomplete exports for explicit review; never delete source.
