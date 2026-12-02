@@ -1,0 +1,172 @@
+{
+  "queried": "2026-12-01",
+  "endpoint": "POST https://registry.npmjs.org/-/npm/v1/security/advisories/bulk",
+  "trigger": "Foundation runtime 46735490757 on 9d2c2a86d6be96c2acc25f3aa54016f08de2c770: STACK-ADVISORY-UNTRIAGED (matches=6) npm:minimatch 1251034, npm:terser 1251040, npm:websocket-driver 1251024/1251025/1251026, npm:ws 1251030",
+  "before_request": {
+    "minimatch": [
+      "9.0.3",
+      "10.2.6"
+    ],
+    "terser": [
+      "5.51.2"
+    ],
+    "websocket-driver": [
+      "0.7.5"
+    ],
+    "ws": [
+      "8.21.3"
+    ]
+  },
+  "before_response": {
+    "minimatch": [
+      {
+        "id": 1113465,
+        "url": "https://github.com/advisories/GHSA-3ppc-4f35-3m26",
+        "title": "minimatch has a ReDoS via repeated wildcards with non-matching literal in pattern",
+        "severity": "high",
+        "vulnerable_versions": ">=9.0.0 <9.0.6"
+      },
+      {
+        "id": 1113544,
+        "url": "https://github.com/advisories/GHSA-7r86-cg39-jmmj",
+        "title": "minimatch has ReDoS: matchOne() combinatorial backtracking via multiple non-adjacent GLOBSTAR segments",
+        "severity": "high",
+        "vulnerable_versions": ">=9.0.0 <9.0.7"
+      },
+      {
+        "id": 1113552,
+        "url": "https://github.com/advisories/GHSA-23c5-xmqv-rm74",
+        "title": "minimatch ReDoS: nested *() extglobs generate catastrophically backtracking regular expressions",
+        "severity": "high",
+        "vulnerable_versions": ">=9.0.0 <9.0.7"
+      },
+      {
+        "id": 1244623,
+        "url": "https://github.com/advisories/GHSA-g3hv-75wg-m249",
+        "title": "minimatch has potential denial of service via globparts amplification",
+        "severity": "moderate",
+        "vulnerable_versions": ">=7.0.0 <11.0.1"
+      },
+      {
+        "id": 1251034,
+        "url": "https://github.com/advisories/GHSA-c859-jr93-m5j4",
+        "title": "minimatch: minimatch.escape() output matches more or less than the literal input",
+        "severity": "moderate",
+        "vulnerable_versions": ">=7.4.0 <=11.0.7"
+      }
+    ],
+    "terser": [
+      {
+        "id": 1251040,
+        "url": "https://github.com/advisories/GHSA-6jpm-p5cq-9q44",
+        "title": "Terser: Input sourcemap sourcesContent leaks, revealing input source code",
+        "severity": "moderate",
+        "vulnerable_versions": ">=5.0.0 <5.51.3"
+      }
+    ],
+    "websocket-driver": [
+      {
+        "id": 1251024,
+        "url": "https://github.com/advisories/GHSA-c4gv-fww2-jp3r",
+        "title": "websocket-driver: Denial of service triggered by malformed Sec-WebSocket-Key1 header",
+        "severity": "high",
+        "vulnerable_versions": "<0.8.0"
+      },
+      {
+        "id": 1251025,
+        "url": "https://github.com/advisories/GHSA-v36f-rjg3-3v46",
+        "title": "websocket-driver: Message corruption and denial of service triggered by crafted client message",
+        "severity": "critical",
+        "vulnerable_versions": "<0.8.0"
+      },
+      {
+        "id": 1251026,
+        "url": "https://github.com/advisories/GHSA-9g4r-f5gq-qjrr",
+        "title": "websocket-driver: Denial of service triggered by client sending a single pong frame",
+        "severity": "high",
+        "vulnerable_versions": "<0.8.0"
+      },
+      {
+        "id": 1251046,
+        "url": "https://github.com/advisories/GHSA-7487-9gcw-9w8w",
+        "title": "websocket-driver: Memory exhaustion triggered by buffering of zero-length fragmented frames",
+        "severity": "high",
+        "vulnerable_versions": "<0.8.1"
+      },
+      {
+        "id": 1251047,
+        "url": "https://github.com/advisories/GHSA-v674-7268-hvqh",
+        "title": "websocket-driver: Memory exhaustion triggered by buffering of data received after socket is closed",
+        "severity": "high",
+        "vulnerable_versions": "<0.8.1"
+      }
+    ],
+    "ws": [
+      {
+        "id": 1251030,
+        "url": "https://github.com/advisories/GHSA-37g9-w4hg-h9qr",
+        "title": "ws: Memory exhaustion DoS via unbounded automatic pong responses",
+        "severity": "high",
+        "vulnerable_versions": ">=8.0.0 <8.23.0"
+      }
+    ]
+  },
+  "after_request": {
+    "minimatch": [
+      "9.0.3",
+      "10.2.6"
+    ],
+    "terser": [
+      "5.51.4"
+    ],
+    "websocket-driver": [
+      "0.8.3"
+    ],
+    "websocket-extensions": [
+      "0.3.0"
+    ],
+    "ws": [
+      "8.23.1"
+    ]
+  },
+  "after_response": {
+    "minimatch": [
+      {
+        "id": 1113465,
+        "url": "https://github.com/advisories/GHSA-3ppc-4f35-3m26",
+        "title": "minimatch has a ReDoS via repeated wildcards with non-matching literal in pattern",
+        "severity": "high",
+        "vulnerable_versions": ">=9.0.0 <9.0.6"
+      },
+      {
+        "id": 1113544,
+        "url": "https://github.com/advisories/GHSA-7r86-cg39-jmmj",
+        "title": "minimatch has ReDoS: matchOne() combinatorial backtracking via multiple non-adjacent GLOBSTAR segments",
+        "severity": "high",
+        "vulnerable_versions": ">=9.0.0 <9.0.7"
+      },
+      {
+        "id": 1113552,
+        "url": "https://github.com/advisories/GHSA-23c5-xmqv-rm74",
+        "title": "minimatch ReDoS: nested *() extglobs generate catastrophically backtracking regular expressions",
+        "severity": "high",
+        "vulnerable_versions": ">=9.0.0 <9.0.7"
+      },
+      {
+        "id": 1244623,
+        "url": "https://github.com/advisories/GHSA-g3hv-75wg-m249",
+        "title": "minimatch has potential denial of service via globparts amplification",
+        "severity": "moderate",
+        "vulnerable_versions": ">=7.0.0 <11.0.1"
+      },
+      {
+        "id": 1251034,
+        "url": "https://github.com/advisories/GHSA-c859-jr93-m5j4",
+        "title": "minimatch: minimatch.escape() output matches more or less than the literal input",
+        "severity": "moderate",
+        "vulnerable_versions": ">=7.4.0 <=11.0.7"
+      }
+    ]
+  },
+  "note": "minimatch is queried at the same versions in both requests: it has no release inside the ^9/^10 consumer ranges and is covered by advisory-delta-2026-12-01 (BUILD_ONLY), not by a version change. Earlier-triaged minimatch ids (GHSA-3ppc/7r86/23c5/g3hv) remain covered by the register and the 2026-10-31 delta."
+}
