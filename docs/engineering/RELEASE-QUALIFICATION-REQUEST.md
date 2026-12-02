@@ -57,3 +57,21 @@ permits production activation or real records.
 
 Requalify the corrected cloud-first revision with the existing annotated-step,
 action-pin and Windows no-overwrite publication contracts intact.
+
+## Final consolidation and branch retirement (2026-12-02)
+
+All outstanding branch work is merged into a single authoritative main
+(PR #201 was blocked by the red owned-suite; the repaired contract landed
+through PR #206, and the dead-plumbing/architecture cleanup through PR #207),
+and every superseded branch has been deleted after proving zero unmerged
+commits. Two one-shot release workflows whose trigger branches no longer
+exist and the two superseded branch-retirement scripts were removed; the
+README now states the authoritative cloud-first Linux architecture while
+keeping every release-hold safety contract.
+
+Requalify the exact main revision containing this request with the complete
+Linux release chain: Owned suite, Native lifecycle integration, Foundation
+runtime, Linux deployment contract and the Product image runtime rehearsal
+ending in an attested synthetic-only Linux release artifact bound to the
+same SHA. Windows delivery remains an explicit optional separate target and
+is not part of this Linux qualification.
