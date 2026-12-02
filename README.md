@@ -1,26 +1,36 @@
 # TOEFL House ERP
 
-Internal Windows ERP for The TOEFL House language institute, built on Frappe,
+Browser-based ERP for The TOEFL House language institute, built on Frappe,
 ERPNext, Education and HRMS.
 
-**Current delivery:** the single-file Windows Setup EXE and four-step graphical
-first-run wizard are implemented. The CI installer is unsigned and marked
-TEST PACKAGE — NO REAL DATA until successful, authorized local activation.
-An engineering build is not proof that it has passed installation on the
-institute's actual computer.
+**Authoritative architecture:** cloud-first, Linux-native and centrally
+hosted — one Ubuntu LTS server running the qualified Docker stack, reached by
+every staff member through a web browser over authorized private access.
+No employee installs ERPNext, Docker, WSL or any desktop software.
+Optional Windows delivery is kept separate and will be retired; it is not the
+delivery architecture.
 
-## Install and start
+**Current status:** the Linux release path is engineering-qualified
+(synthetic trial only); production acceptance on real hosting remains a
+separate, owner-authorized step.
 
-1. Obtain the exact-revision installer from [GitHub Actions](https://github.com/Frotan2/TOFEL-House-ERP/actions/workflows/product-image.yml)
-   after the release checks pass, and verify its provenance and SHA-256.
-2. Follow the [new institute computer guide](docs/INSTALL-NEW-INSTITUTE-PC.md).
-   Setup manages Docker Desktop, WSL and the ERP runtime; internet may be
-   required to obtain verified vendor prerequisites automatically.
-3. Complete Institute and Owner, Recovery kit, Backup disk and Activate.
-   Activation uses the Course Owner's own authenticated account, verified
-   installation identity and a recent verified encrypted backup.
-4. Start from the desktop shortcut. Configure approved institute policies
-   and separate staff accounts before entering real records.
+## Install and start (Linux server)
+
+1. Obtain the exact qualified Git revision and the attested
+   `TOEFL-House-ERP-Linux-*` artifact of the matching successful
+   [Product image run](https://github.com/Frotan2/TOFEL-House-ERP/actions/workflows/product-image.yml).
+   Verify provenance, attestation and SHA-256 independently.
+2. On a dedicated Ubuntu LTS host with Docker Engine and Compose v2, follow
+   the guarded [Linux deployment procedure](docs/LINUX-DEPLOYMENT.md):
+   host preflight, release verification, then the synthetic-only fresh-trial
+   setup before any production authorization.
+3. Check bootstrap completion, Compose health, local HTTP, worker/scheduler,
+   database and realtime through secure administrative access only. The
+   Compose stack publishes loopback ports only; no database, Redis or
+   application port is public.
+4. Encrypted backups with a verified encrypted backup, independently held
+   recovery keys and a successful restoration rehearsal are mandatory before
+   real institutional records are permitted.
 
 **Existing installation:** preserve the existing Frappe site, credentials,
 Docker volumes, encrypted backups and recovery keys. Do not reinstall or reset
@@ -49,18 +59,21 @@ licensed, correctly permissioned or authorized for real operation. Certain
 advanced processes and integrations deliberately fail closed pending explicit
 Owner policy and independent site acceptance.
 
-## Internal delivery and readiness
+## Optional Windows delivery (separate from the cloud architecture)
 
-One Setup EXE is the normal internal installation route. No separate Docker,
-WSL, Python or Git installation, manual commands, or configuration-file editing
-is required. Windows consent, Docker licence acceptance and a separate physical
-backup disk are still required. The recovery kit is saved separately on USB.
+The Windows Setup EXE remains an optional, separate delivery channel pending
+safe retirement. No separate Docker, WSL, Python or Git installation,
+manual commands, or configuration-file editing is required on that route.
+Windows consent, Docker licence acceptance and a separate physical backup
+disk are still required. The recovery kit is saved separately on USB.
 
 The unsigned internal installer is not a publisher-signed commercial product.
-The release workflow records provenance; signed update authorization and
-recovery safeguards remain separate. Actual Windows click-through of the
-current build is still required; graphical disaster recovery and uninstall
-are not certified as completed. See [Customer delivery](docs/CUSTOMER-DELIVERY.md).
+It stays marked TEST PACKAGE — NO REAL DATA until authorized local activation
+succeeds on the institute's computer; the release workflow records
+provenance and signed update authorization, and recovery safeguards remain
+separate. Actual Windows click-through of the current build is still required;
+graphical disaster recovery and uninstall are not certified as completed.
+See [Customer delivery](docs/CUSTOMER-DELIVERY.md).
 
 ### Fresh institute setup
 
@@ -86,14 +99,17 @@ addresses must not be invented; no invitations are sent to unknown addresses.
 
 ## Central deployment
 
-Designate one compatible Windows computer as the ERP host. A laptop, Mini PC
-or desktop meeting the documented requirements may be used. Staff computers
-access the central database through an authorized HTTPS address; they do not
-need a local ERP installation. The central PC must remain powered, connected,
-and signed in to its authorized Windows operator session. Features of a new
-candidate, including the compact launcher and managed online connector, may
-be used only when included in the verified installed release and qualified on
-that host. See the [central deployment contract](docs/engineering/CENTRAL-LAPTOP-DEPLOYMENT.md).
+Run the ERP on one dedicated Ubuntu LTS server (cloud or on-premise) with
+Docker Engine and Compose v2, following the qualified Linux release artifact
+and [Linux deployment contract](docs/LINUX-DEPLOYMENT.md). Staff computers
+reach the ERP through an authorized private access path (the existing
+Cloudflare-based architecture); they never connect to a public database,
+Redis or administrative port, and they do not need a local ERP installation.
+The authorized access path must be qualified before firewall enforcement;
+secure administrative access (for example AWS Systems Manager Session Manager
+where supported) precedes any restriction. See the
+[central deployment contract](docs/engineering/CENTRAL-LAPTOP-DEPLOYMENT.md)
+for the legacy central-PC arrangement.
 
 ## Daily operation and support
 
@@ -110,12 +126,13 @@ ordinary tasks.
 - [Customer updates](docs/CUSTOMER-UPDATES.md) — signed channel requirements;
   update operations remain held
 - [Windows validation](product/windows/VALIDATION.md) — recorded test
-  acceptance on a **disposable** machine; read-only guidance for a preserved
-  existing installation
+  acceptance for the optional Windows delivery on a **disposable** machine;
+  read-only guidance for a preserved existing installation
 
 Never reset Docker, remove `product/data`, install over an existing site or
-restore a backup over live records as a workaround. Use **Check This PC** and
-**Copy Safe Support Status** when the launcher is available.
+restore a backup over live records as a workaround. On the optional Windows
+delivery use **Check This PC** and **Copy Safe Support Status** when the
+launcher is available.
 
 ## Source layout
 
@@ -150,9 +167,11 @@ ruff check .
 for f in tests/foundation/*.cjs; do node "$f"; done
 ```
 
-The required release checks are **Owned suite**, **Native lifecycle
-integration**, **Foundation runtime**, **Product image** and **Windows
-customer package smoke**, all for the **exact proposed source commit**.
+The required checks for a Linux release candidate are **Owned suite**,
+**Native lifecycle integration**, **Foundation runtime**,
+**Linux deployment contract** and **Product image** (Linux target), all for
+the **exact proposed source commit**; the optional Windows delivery keeps its
+own separate smoke.
 Use historical evidence where still applicable; check changes in affected
 components. Do not report queued, failed, skipped or stale checks as success.
 The installed ERP's authenticated activation gate determines local operational
