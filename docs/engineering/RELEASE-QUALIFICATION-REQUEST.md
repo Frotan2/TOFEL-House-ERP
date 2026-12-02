@@ -75,3 +75,14 @@ runtime, Linux deployment contract and the Product image runtime rehearsal
 ending in an attested synthetic-only Linux release artifact bound to the
 same SHA. Windows delivery remains an explicit optional separate target and
 is not part of this Linux qualification.
+
+## Platform-native Linux backup scheduling (2026-12-02)
+
+Qualify the exact revision implementing the Linux equivalent of the Windows
+scheduled-task and separate-drive activation evidence: the guarded
+systemd-driven backup runner, the platform-aware authenticated activation
+receipt, and the fail-closed two-profile activation validator. Require the
+same complete Linux release chain on the resulting main revision, with the
+shared image runtime rehearsal and an attested synthetic-only Linux
+artifact. Production authorization remains REJECT; the runner grants no
+activation authority.

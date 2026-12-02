@@ -60,15 +60,21 @@ change public website DNS or connect a second live tunnel origin.
 - Confirm restart after server reboot, intentional stop behavior, loopback
   exposure, encrypted credential storage, authorized and denied access,
   WebSocket, HTTPS/CSRF, upload/download, session expiry and logout.
-- Existing production activation verifies Windows-specific backup-drive and
-  scheduled-task evidence. It must reject Linux until a separately reviewed
-  platform-aware backup policy, authenticated receipt and independent recovery
-  gate are implemented. Never emulate drive letters, forge receipts, patch
-  the site mode or reuse Windows evidence to activate Linux.
+- Existing production activation historically verified Windows-specific
+  backup-drive and scheduled-task evidence. The activation validator now
+  accepts a platform-aware Linux receipt (separate filesystems plus an
+  attested enabled systemd timer) produced only by the guarded
+  `linux_backup_runner.py`; unknown platforms, missing fields and mixed
+  profiles still fail closed. Never emulate drive letters, forge receipts,
+  patch the site mode or reuse Windows evidence to activate Linux.
 - The native Frappe backup adapter produces encrypted database and public/
-  private file archives; the host recovery configuration encryption,
-  independent destination, schedule, retention and authenticated host
-  receipt still require Linux qualification. A native backup alone does not
+  private file archives. The Linux scheduled-backup runner
+  (`tools/deployment/linux_backup_runner.py`) is the platform-native
+  equivalent of the Windows scheduled task: a systemd timer
+  (`toefl-house-erp-backup.timer`) fires at the Owner-selected Kabul time, the
+  runner performs the guarded native backup inside the existing stack, exports
+  the verified set to a separate filesystem, and publishes the authenticated
+  platform-aware activation receipt. A native backup alone still does not
   qualify restoration or activation. Do not export plaintext site config.
 - Rehearse migration in an isolated destination using the existing guarded
   restore adapter and exact compatible release, compare synthetic financial
@@ -88,9 +94,12 @@ promotional credits belong in the deployment decision record, not ERP code.
 ## Remaining gates
 
 The tool's unit tests cover refusal paths, not a booted Linux appliance.
-A full synthetic Linux host rehearsal, secure cloud access, platform-specific
-activation/backup policy, independent off-site restore, migration rehearsal
-and Owner authorization are outstanding. Linux delivery has independent exact-source Owned, Native, Foundation and
+The platform-aware backup policy, authenticated receipt and systemd
+scheduling now exist in code (`linux_backup_runner.py` plus the
+platform-aware activation receipt), but they have not been exercised on a
+booted Linux appliance. A full synthetic Linux host rehearsal, secure cloud
+access, an independent off-site restore, a migration rehearsal and Owner
+authorization are outstanding. Linux delivery has independent exact-source Owned, Native, Foundation and
 Linux contract gates. The shared image runtime rehearsal must succeed before
 publishing the Linux artifact; Windows installer and receipt contracts remain
 separate and unchanged for explicit Windows delivery. No claim of production readiness is made.
