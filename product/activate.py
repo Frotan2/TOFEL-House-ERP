@@ -83,6 +83,9 @@ EXPECTED_RETENTION_BEHAVIORS = frozenset({
     RETENTION_PRESERVE_ALL,
     RETENTION_DELETE_BEYOND_KEEP,
 })
+LINUX_SCHEDULER = "systemd"
+LINUX_TIMER_NAME = "toefl-house-erp-backup.timer"
+_LINUX_ABS_PATH = re.compile(r"/[A-Za-z0-9._/-]{1,4095}\Z")
 
 
 class Refused(Exception):
@@ -118,6 +121,42 @@ def _strict_json_object(pairs):
             raise ValueError("duplicate JSON key")
         result[key] = value
     return result
+
+
+def _validate_linux_backup_profile(receipt: dict) -> None:
+    """Validate the platform-native Linux scheduled-backup attestation.
+
+    The Linux equivalent of the separate local drive plus the attested
+    Windows scheduled task: distinct absolute site/backup paths on distinct
+    filesystems, and a systemd timer installed and enabled by the guarded
+    Linux backup runner, which ran the backup itself.
+    """
+    if receipt.get("platform") != "linux":
+        raise Refused("backup receipt declares an unsupported backup platform")
+    if receipt.get("scheduler") != LINUX_SCHEDULER:
+        raise Refused("backup receipt does not attest platform-native systemd scheduling")
+    if receipt.get("timer_name") != LINUX_TIMER_NAME:
+        raise Refused("the qualified Linux backup timer is not attested")
+    if receipt.get("timer_state") != "enabled":
+        raise Refused("the Linux backup timer is not attested enabled")
+    if receipt.get("launched_by_systemd") is not True:
+        raise Refused("backup did not run under the qualified Linux backup timer")
+    source_path = receipt.get("source_path")
+    backup_path = receipt.get("backup_path")
+    for value, label in ((source_path, "site data"), (backup_path, "backup")):
+        if (not isinstance(value, str) or not _LINUX_ABS_PATH.fullmatch(value)
+                or os.path.normpath(value) != value or value.endswith("/")):
+            raise Refused(f"backup receipt has no valid absolute {label} path")
+    if os.path.normpath(source_path) == os.path.normpath(backup_path):
+        raise Refused("backup must be on a separate filesystem from the site data")
+    devices = []
+    for value, label in ((receipt.get("source_device"), "site"),
+                         (receipt.get("backup_device"), "backup")):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise Refused(f"backup receipt has no valid {label} filesystem identity")
+        devices.append(value)
+    if devices[0] == devices[1]:
+        raise Refused("site data and backup must be on separate filesystems")
 
 
 def read_backup_receipt(path: Path | None = None, *, expected_sha256: str | None = None) -> dict | None:
@@ -165,14 +204,18 @@ def _validate_backup_receipt(site: str, receipt: object, now: float,
     if receipt.get("automation_ready") is not True:
         raise Refused("Owner backup schedule and retention are not configured")
 
-    source_drive = receipt.get("source_drive")
-    backup_drive = receipt.get("backup_drive")
-    if not isinstance(source_drive, str) or not re.fullmatch(r"[A-Za-z]:", source_drive):
-        raise Refused("backup receipt has no valid local source drive")
-    if not isinstance(backup_drive, str) or not re.fullmatch(r"[A-Za-z]:", backup_drive):
-        raise Refused("backup receipt has no valid separate local backup drive")
-    if source_drive.upper() == backup_drive.upper():
-        raise Refused("backup must be on a separate local drive")
+    platform = receipt.get("platform")
+    if platform is None:
+        source_drive = receipt.get("source_drive")
+        backup_drive = receipt.get("backup_drive")
+        if not isinstance(source_drive, str) or not re.fullmatch(r"[A-Za-z]:", source_drive):
+            raise Refused("backup receipt has no valid local source drive")
+        if not isinstance(backup_drive, str) or not re.fullmatch(r"[A-Za-z]:", backup_drive):
+            raise Refused("backup receipt has no valid separate local backup drive")
+        if source_drive.upper() == backup_drive.upper():
+            raise Refused("backup must be on a separate local drive")
+    else:
+        _validate_linux_backup_profile(receipt)
 
     created = _parse_utc(receipt.get("created_utc"))
     age = datetime.fromtimestamp(now, timezone.utc) - created
@@ -202,8 +245,9 @@ def _validate_backup_receipt(site: str, receipt: object, now: float,
     if (not isinstance(retention_behavior, str)
             or retention_behavior not in EXPECTED_RETENTION_BEHAVIORS):
         raise Refused("backup receipt has no explicit Owner-approved retention behavior")
-    if receipt.get("task_name") != "TOEFL House ERP Backup":
-        raise Refused("Windows scheduled backup task is not attested")
+    if platform is None:
+        if receipt.get("task_name") != "TOEFL House ERP Backup":
+            raise Refused("Windows scheduled backup task is not attested")
 
     artifacts = receipt.get("artifacts")
     if not isinstance(artifacts, list) or len(artifacts) != len(EXPECTED_BACKUP_ROLES):
