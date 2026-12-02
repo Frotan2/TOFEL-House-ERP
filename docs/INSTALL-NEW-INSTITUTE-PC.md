@@ -1,12 +1,13 @@
 # Install TOEFL House ERP on the institute computer
 
-For a **new** computer. You need one file, **TOEFL-House-ERP-Setup-TEST.exe**,
-a USB flash drive and a backup disk: a second internal disk, or an external
-USB hard disk or SSD.
+For one designated central computer without existing ERP data. A compatible
+laptop, Mini PC or desktop may be used. Obtain the verified internal
+**TOEFL-House-ERP-Setup.exe** from the [release index](https://github.com/Frotan2/TOFEL-House-ERP/releases),
+a USB flash drive and a separate physical backup disk.
 
 The computer needs 64-bit Windows 10 version 22H2 or Windows 11 version 23H2 or
 newer, on an Intel or AMD processor with virtualization turned on, at least
-8 GB RAM, 30 GB free on C:, an administrator account and internet during
+8 GB RAM (16 GB recommended), 30 GiB free on the installation drive, an administrator account and internet during
 installation. Setup checks hardware and required software and explains
 anything missing. Set the Windows time zone to Kabul (UTC+04:30) in
 Settings > Time & language > Date & time before the first backup. No
@@ -19,7 +20,8 @@ the ERP refuses real business use.
 
 Obtain the Setup EXE from the institute's trusted GitHub build and confirm
 the EXE's SHA-256 against its trusted build record before opening it.
-Double-click **TOEFL-House-ERP-Setup-TEST.exe**.
+Double-click **TOEFL-House-ERP-Setup.exe**. If the verified build offers a
+choice of roles, select **Install central ERP** on the designated host only.
 - If Windows shows "Windows protected your PC", use **More info → Run anyway**
   only after confirming the file's origin and integrity. This internal build
   has no publisher certificate. Setup separately checks its embedded payload.
@@ -44,14 +46,30 @@ an external USB hard disk) ready.
    encrypted backup is made and checked. Afterwards it runs every night at 2:30.
 4. **Activate.** Enter your Owner password once more, tick the confirmation and
    click **Activate**. The ERP checks the installation and today's backup,
-   records who activated it, and opens ready for real records.
+   records who activated it, and enables local operational use subject to
+   completed host acceptance and approved institute policies.
 
 If you click **Later**, nothing is lost. Click **Activate for Daily Use** in the
 ERP window (or **Open / Start**) to continue where you stopped.
 
-Staff work on this computer, each with their own account, which the Owner adds
-in the ERP. Other computers on the network are optional. An IT person can set
-them up later with **Private HTTPS**.
+## 3. Staff access and central computer operation
+
+Create individual ERP accounts and assign approved roles and branch access.
+Staff use a browser at the approved private HTTPS address, without installing
+ERP or creating a separate database on their computers. For a verified build
+that includes **Connect Online Access**, an authorized administrator connects
+the designated host using the official Cloudflare tunnel credential, then
+verifies the connection and allowed/denied users before distributing
+`https://erp.toeflhouse.com/`. Do not share the tunnel credential or grant
+public access. The existing **Private HTTPS** option is a separately managed
+local-network deployment. For details and qualification requirements, see
+[central deployment](engineering/CENTRAL-LAPTOP-DEPLOYMENT.md).
+
+Keep the central computer plugged in, ventilated and signed in. Where present,
+**Server power settings** offers a separate, reversible AC-only power plan.
+Battery settings are retained. Test lid closure and restart on the actual host;
+Windows sign-in is still required after restart. **System health** reports local
+observations, not proof of online login or successful backup recovery.
 
 ## Every day
 
@@ -61,9 +79,10 @@ them up later with **Private HTTPS**.
   in, with the computer on or able to wake, Docker available and the backup
   disk connected. Each morning click **Verify Backup**. If verification fails,
   correct the reported problem and run **Back Up Now**.
-- **Stop** shuts the ERP down safely. Your data stays.
-- If something goes wrong, click **Check This PC → Copy Safe Support Status**
-  and send that text to support.
+- Use **Advanced settings and support** where available to access **Stop**,
+  **Verify Backup**, **Check This PC** and **Copy Safe Support Status**. Stop
+  safely shuts down ERP; stored data remains. Share only the safe status with
+  authorized support.
 
 If installation was interrupted before creating any local ERP data, opening
 the same Setup again can resume the guarded installation. If there is existing

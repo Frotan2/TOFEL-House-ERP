@@ -1,15 +1,13 @@
-# Windows delivery audit — installation, updater, repair, backup/restore (Agent 4)
+# Historical Windows delivery audit — installation, update, repair and recovery
 
-Date: 2026-10-26. Author: Agent 4 (Windows Product Packaging, Installation &
-Recovery Lead). Release decision: **NO-GO — this audit authorizes nothing for
+Date: 2026-10-26. Scope: Windows product packaging, installation and recovery.
+Historical release decision: **NO-GO — this audit authorizes nothing for
 production, real student data, or real money.**
 
-Branch note: the mission asked for work on
-`agents/windows-delivery-finalization`, but this Arena session is bound to its
-assigned branch and must not create, switch to, or push any other branch. All
-Agent 4 work below is on the session branch, limited to the Windows-delivery
-scope, developed in a Linux sandbox. **The live preserved Windows acceptance
-installation was not used, reset, reinstalled, or altered in any way.**
+This record documents a Windows-delivery review performed in an isolated Linux
+test environment. **The preserved Windows acceptance installation was not
+used, reset, reinstalled, or altered.** It is historical evidence, not current
+installation instructions. See [current installation](../INSTALL-NEW-INSTITUTE-PC.md).
 
 ## Documents read
 
@@ -50,15 +48,15 @@ installation was not used, reset, reinstalled, or altered in any way.**
 | ID | Defect | Delivery status |
 | --- | --- | --- |
 | QA-001 | Fresh storage falsely reported as indeterminate | Fixed before this audit (`Check This PC.ps1` uses a successful name inventory; verified-absence vs API-failure distinguished). Re-verified by new contract `test_unknown_storage_is_never_classified_as_disposable`. |
-| QA-002 | Process-wide roster accessor replacement | Academic permission internals; outside Agent 4 change scope. No delivery action. |
+| QA-002 | Process-wide roster accessor replacement | Academic permission internals; outside Windows-delivery review scope. No delivery action. |
 | QA-003 | CMD readiness never completes with real LF-only Docker output | Fixed before this audit (structured PowerShell probe: 7 running, 5 healthy, HTTP 200; Windows CI emits LF-only mocks). Re-verified via existing `test_windows_service_readiness.ps1` in CI. |
-| QA-004 | Native setup first-user roles prevent login | Owned `setup_wizard_success` hook narrows the initial account; no guard bypass. Agent 4 makes no setup-logic change (business-logic boundary); first-run operator path (credentials file → private viewer → password change → separate Course Owner account) is documented and unchanged. |
-| QA-005 | Same-origin realtime ingress / internal auth callback | Product ingress wiring; outside Agent 4 change scope. No delivery action. |
+| QA-004 | Native setup first-user roles prevent login | Owned `setup_wizard_success` hook narrows the initial account; no guard bypass. This review makes no setup-logic change (business-logic boundary); first-run operator path (credentials file → private viewer → password change → separate Course Owner account) is documented and unchanged. |
+| QA-005 | Same-origin realtime ingress / internal auth callback | Product ingress wiring; outside Windows-delivery review scope. No delivery action. |
 | QA-006 | Owner fee creation in native dependent Item writes | Business-logic boundary; no delivery action. First-plan UX gap noted for onboarding docs; no doc change needed (handbook already routes all policy through in-app pages). |
-| QA-007 | Education fee root cannot save accounting defaults | Setup repair; outside Agent 4 change scope. No delivery action. |
-| QA-008 | Guarded writes bypass native Branch User Permission | Security boundary; outside Agent 4 change scope. Noted: the Windows verifier-harness PowerShell module-path repair is test-process only; no package integrity check was weakened. |
-| QA-009 | Saved cash-close receipt bypasses changed Company scope | Security boundary; outside Agent 4 change scope. No delivery action. |
-| QA-010 | Real Android login lands in generic ERP navigation | Login/home routing; outside Agent 4 change scope. Noted for onboarding: staff-device private access remains an open gate (see dependencies). |
+| QA-007 | Education fee root cannot save accounting defaults | Setup repair; outside Windows-delivery review scope. No delivery action. |
+| QA-008 | Guarded writes bypass native Branch User Permission | Security boundary; outside Windows-delivery review scope. Noted: the Windows verifier-harness PowerShell module-path repair is test-process only; no package integrity check was weakened. |
+| QA-009 | Saved cash-close receipt bypasses changed Company scope | Security boundary; outside Windows-delivery review scope. No delivery action. |
+| QA-010 | Real Android login lands in generic ERP navigation | Login/home routing; outside Windows-delivery review scope. Noted for onboarding: staff-device private access remains an open gate (see dependencies). |
 
 ## Findings and corrections in this change
 

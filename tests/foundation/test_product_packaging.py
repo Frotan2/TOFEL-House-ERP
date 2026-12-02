@@ -478,6 +478,8 @@ class LineEndingContract(unittest.TestCase):
             # Factory release verification and the pinned provider trust store.
             "product/customer_release.py", "product/customer-release-trust.json",
             "tools/foundation/secure_weasyprint.py", "tools/foundation/secure_frappe_python.py",
+            # Reviewed resolver constraints for bench init/get-app (holidays 0.110 drift, 2026-12-01).
+            "tools/foundation/python-constraints.txt",
             "tools/foundation/secure_hrms.py",
             "tools/foundation/hrms-locks", "tools/foundation/banking-locks",
             # Socket.IO realtime overlay (GHSA-3h5v/96hv/58qx/2m8v/677m/gr94/r635), reviewed 2026-10-18.

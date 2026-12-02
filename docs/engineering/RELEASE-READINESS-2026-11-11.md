@@ -17,13 +17,13 @@ This is a dated checkpoint, not a mutable claim that a later `main` still has th
 - [Exact-revision offline TEST installer artifact](https://github.com/Frotan2/TOFEL-House-ERP/actions/runs/42961983281/artifacts/13831865834) exists. Its GitHub Actions *outer archive* size was 2,139,942,601 bytes; this is **not** the raw EXE size. Its classification is **TEST PACKAGE — NO REAL DATA**, not a signed or approved institute release.
 - At this checkpoint, GitHub had no open pull requests, no published Releases, and seven unchanged old `fix/` branch refs from already-merged PRs (#155–#161). The `main` branch reported `protected: false`. Eight release/audit issues remained open; some contain older, superseded snapshots.
 
-## HP ENVY qualification evidence — supplied by the Work operator, not independently inspected here
+## Windows host qualification — reported evidence, not independently inspected
 
-The Work handover reports actual Edge/isolated MariaDB transactions with synthetic records: the linked learner journey from placement to tuition, attendance, marks, published grade B/82% and completion; collection and cash handover; book sale/return; refund roles; teaching compensation and payroll. It also reports 48 route-access checks, six sign-outs, Company/Branch isolation, and recovery of nine acceptance records into a **separate** database. Work reports read-only verification of archive, EXE hashes and GitHub provenance on HP ENVY, with **Windows Authenticode `NotSigned` and no timestamp**.
+The host acceptance report describes actual Edge/isolated MariaDB transactions with synthetic records: the linked learner journey from placement to tuition, attendance, marks, published grade B/82% and completion; collection and cash handover; book sale/return; refund roles; teaching compensation and payroll. It also reports 48 route-access checks, six sign-outs, Company/Branch isolation, and recovery of nine acceptance records into a **separate** database. The report describes read-only verification of archive, EXE hashes and GitHub provenance on a disposable Windows test host, with **Windows Authenticode `NotSigned` and no timestamp**.
 
-The Work evidence lives at **operator-local** paths, including `Windows development release handover.md`, `Final TEST installer verification.json`, and `Linked learner acceptance evidence.md`. These paths were **not uploaded to or inspected from this GitHub repository**. Do not cite this section as independent GitHub proof of host acceptance, and do not carry its conclusions over to another install.
+The underlying host acceptance records were not uploaded to or independently inspected from this repository. Do not cite this section as independent GitHub proof of host acceptance, and do not carry its conclusions over to another install.
 
-The development installation is preserved in `REFUSED` mode. The rejected four-service lab restart was **not** performed; older HP ENVY lifecycle evidence does not convert that specific test to PASS.
+The development installation is preserved in `REFUSED` mode. The rejected four-service lab restart was **not** performed; older disposable Windows test host lifecycle evidence does not convert that specific test to PASS.
 
 ## Remaining hard release gates — not waived by green CI
 
@@ -42,7 +42,7 @@ The development installation is preserved in `REFUSED` mode. The rejected four-s
   [#40](https://github.com/Frotan2/TOFEL-House-ERP/issues/40) safe signed updater;
   [#71](https://github.com/Frotan2/TOFEL-House-ERP/issues/71) branch governance;
   [#123](https://github.com/Frotan2/TOFEL-House-ERP/issues/123) remaining release and legacy-install findings.
-- [#35](https://github.com/Frotan2/TOFEL-House-ERP/issues/35), [#91](https://github.com/Frotan2/TOFEL-House-ERP/issues/91), and [#115](https://github.com/Frotan2/TOFEL-House-ERP/issues/115) require evidence reconciliation. Later HP ENVY synthetic successes materially supersede old statements in their descriptions but **do not by themselves prove clean-host signed-release acceptance**.
+- [#35](https://github.com/Frotan2/TOFEL-House-ERP/issues/35), [#91](https://github.com/Frotan2/TOFEL-House-ERP/issues/91), and [#115](https://github.com/Frotan2/TOFEL-House-ERP/issues/115) require evidence reconciliation. Later disposable Windows test host synthetic successes materially supersede old statements in their descriptions but **do not by themselves prove clean-host signed-release acceptance**.
 - **Correction to issue #123, finding F3:** in current `main`, `Verify Package Image.ps1` now deletes the previous receipt backup **only when `$committed` is true**, after exact read-back; `tests/foundation/test_windows_identity_receipt.ps1` covers read-back failure and isolated original-receipt recovery. F3's old source assertion is no longer accurate. Other findings in #123 remain open.
 
 ### Repository hygiene

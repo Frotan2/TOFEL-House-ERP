@@ -9,6 +9,7 @@ on:
       - main
       - work
       - 'fix/**'
+      - 'improve/central-laptop-installation'
       # Exact-SHA qualification for held non-Oracle release candidates.
       - 'integration/erp-non-oracle-audit-*'
   workflow_dispatch:
@@ -54,6 +55,9 @@ jobs:
             'product/windows/Prepare This PC.ps1',
             'product/windows/Import Offline Runtime.ps1',
             'tools/release/Build Customer Installer.ps1',
+            'tools/release/windows/Online Access Setup.ps1',
+            'tools/release/windows/Central PC Power Setup.ps1',
+            'tools/release/windows/Central PC Health.ps1',
             'product/windows/Check This PC.ps1',
             'product/windows/Verify Package Image.ps1',
             'product/windows/Prepare Customer Package.ps1',
@@ -72,6 +76,21 @@ jobs:
             }
           }
           Write-Host "Customer PowerShell scripts parsed successfully."
+      - name: Test private connector input parsing without running a service
+        shell: powershell
+        run: |
+          & powershell.exe -NoLogo -NoProfile -NonInteractive -File 'tests/foundation/test_windows_online_access_input.ps1'
+          if ($LASTEXITCODE -ne 0) { throw "Connector input regression failed." }
+      - name: Test power plan parser without changing Windows settings
+        shell: powershell
+        run: |
+          & powershell.exe -NoLogo -NoProfile -NonInteractive -File 'tools/release/windows/Central PC Power Setup.ps1' -SmokeTest
+          if ($LASTEXITCODE -ne 0) { throw "Central PC power plan regression failed." }
+      - name: Verify central PC health summary does not overstate checks
+        shell: powershell
+        run: |
+          & powershell.exe -NoLogo -NoProfile -NonInteractive -File 'tools/release/windows/Central PC Health.ps1' -SmokeTest
+          if ($LASTEXITCODE -ne 0) { throw "Central PC health regression failed." }
       - name: Prove signed Windows update workflow refuses unconfigured channel
         shell: powershell
         run: |
@@ -117,7 +136,7 @@ jobs:
       - name: Verify Windows delivery finalization contracts
         shell: powershell
         run: |
-          python -m unittest tests.foundation.test_windows_delivery_finalization tests.foundation.test_windows_backup_discovery tests.foundation.test_windows_package_hashing -v
+          python -m unittest tests.foundation.test_windows_delivery_finalization tests.foundation.test_windows_backup_discovery tests.foundation.test_windows_package_hashing tests.foundation.test_windows_central_laptop -v
           if ($LASTEXITCODE -ne 0) { throw "Windows delivery finalization regression failed." }
       - name: Verify exact service and HTTP readiness decisions
         shell: powershell

@@ -14,6 +14,7 @@ on:
       # Release-critical fixes must qualify before integration, not first
       # discover image/runtime failures after reaching main.
       - 'fix/**'
+      - 'improve/central-laptop-installation'
       # Exact-SHA qualification for held non-Oracle release candidates.
       - 'integration/erp-non-oracle-audit-*'
     tags:
@@ -33,6 +34,11 @@ on:
       - .gitattributes
       - .dockerignore
       - tests/foundation/test_product_packaging.py
+      # Packaged guides and delivery contracts qualify with the exact image.
+      - docs/DARI-INSTALL-GUIDE.md
+      - docs/DOCUMENTATION.md
+      - docs/INSTALL-NEW-INSTITUTE-PC.md
+      - docs/CUSTOMER-DELIVERY.md
       # Package contents and their delivery contracts must qualify the image
       # on the same revision, even when application code is unchanged.
       - tools/release/export_offline_runtime.py
@@ -107,6 +113,8 @@ on:
       - tools/foundation/banking-locks/**
       - tools/foundation/secure_weasyprint.py
       - tools/foundation/secure_frappe_python.py
+      # Reviewed resolver constraints bound to every bench init/get-app.
+      - tools/foundation/python-constraints.txt
       # Socket.IO realtime root overlay (GHSA-3h5v/96hv/58qx/2m8v/677m/gr94/r635), executed before build.
       - tools/foundation/secure_realtime.py
       - tools/foundation/realtime-locks/**
@@ -136,7 +144,21 @@ on:
       - tests/foundation/test_customer_exe.ps1
       - tests/foundation/test_offline_runtime.ps1
       - tools/release/verify_ci_gates.py
+      - tools/deployment/**
+      - .github/workflows/linux-deployment-contract.yml
+      - tests/foundation/test_linux_release_profile.py
   workflow_dispatch:
+    inputs:
+      target:
+        description: "Delivery target (Linux server is the default)"
+        type: choice
+        options:
+          - linux
+          - windows
+        default: linux
+
+env:
+  TOEFL_RELEASE_TARGET: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.target == 'windows') && 'windows' || 'linux' }}
 
 permissions:
   actions: write
@@ -159,7 +181,7 @@ jobs:
       - name: Start missing release checks for this revision
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/release/verify_ci_gates.py --ensure-started
+        run: python3 tools/release/verify_ci_gates.py --ensure-started --target "$TOEFL_RELEASE_TARGET"
       - name: Isolated restore safety contracts
         run: |
           python3 tools/foundation/annotated_step.py "Isolated restore safety contracts" -- python3 -m unittest -q \
@@ -1930,8 +1952,13 @@ jobs:
           grep -q 'Owner backup policy: CONFIGURED' first-run-site-status.txt
           echo "::notice title=First-run wizard::fresh install -> native setup + first Course Owner -> wrong password refused -> recovery kit -> backup settings On; site stays REFUSED until activation"
           TOEFL_FIRST_RUN
+      - name: Require Linux release checks on the same source revision
+        if: success() && env.TOEFL_RELEASE_TARGET == 'linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release/verify_ci_gates.py --target linux --timeout 3600 --scope-ref "$GITHUB_REF" --output "$RUNNER_TEMP/toefl-house-linux-ci-gates.json"
       - name: Require release checks on the same source revision
-        if: success()
+        if: success() && env.TOEFL_RELEASE_TARGET == 'windows'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/release/verify_ci_gates.py --timeout 3600 --scope-ref "$GITHUB_REF" --output "$RUNNER_TEMP/toefl-house-ci-gates.json"
@@ -1993,8 +2020,33 @@ jobs:
           echo "::notice title=Export storage::image=$image_bytes bytes; Docker free=$docker_available; runner-temp free=$runner_available; required=$required_bytes"
           docker system df
           df -h "$docker_root" "$RUNNER_TEMP"
+      - name: Assemble qualified Linux server release
+        if: success() && env.TOEFL_RELEASE_TARGET == 'linux'
+        run: |
+          set -euo pipefail
+          release="$RUNNER_TEMP/toefl-house-linux-release/product/release"
+          mkdir -p "$release"
+          docker tag toefl-house-erp-app:ci toefl-house-erp-app:local
+          docker save --output "$release/toefl-house-erp-app.tar" toefl-house-erp-app:local
+          docker image inspect toefl-house-erp-app:ci --format '{{json .Config.Labels}}' > "$RUNNER_TEMP/toefl-house-image-labels.json"
+          docker rm toefl-house-image-export-pin >/dev/null
+          python3 tools/foundation/annotated_step.py "Linux release assembly" -- python3 tools/deployment/linux_release.py --release "$release" --labels "$RUNNER_TEMP/toefl-house-image-labels.json" --evidence "$RUNNER_TEMP/toefl-house-linux-ci-gates.json" --version "$TOEFL_HOUSE_RELEASE_VERSION" --revision "$GITHUB_SHA"
+          (cd "$release" && sha256sum -c toefl-house-erp-app.tar.sha256 && sha256sum -c ci-gates.json.sha256 && sha256sum -c release-manifest.json.sha256)
+      - name: Attest Linux server release manifest
+        if: success() && env.TOEFL_RELEASE_TARGET == 'linux'
+        uses: actions/attest-build-provenance@520d128f165991a6c774bcb264f323e3d70747f4 # v2.2.0
+        with:
+          subject-path: ${{ runner.temp }}/toefl-house-linux-release/product/release/release-manifest.json
+      - name: Publish Linux server release artifact
+        if: success() && env.TOEFL_RELEASE_TARGET == 'linux'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: TOEFL-House-ERP-Linux-${{ env.TOEFL_HOUSE_RELEASE_VERSION }}
+          path: ${{ runner.temp }}/toefl-house-linux-release/
+          if-no-files-found: error
+          compression-level: 0
       - name: Assemble verified customer package
-        if: success()
+        if: success() && env.TOEFL_RELEASE_TARGET == 'windows'
         run: |
           set -euo pipefail
           package_root="$RUNNER_TEMP/toefl-house-customer-package"
@@ -2041,12 +2093,12 @@ jobs:
           test ! -e "$image_archive"
           echo "::notice title=Customer package::version $TOEFL_HOUSE_RELEASE_VERSION; image archive, checksum, manifest and allowlisted GUI included"
       - name: Export pinned offline database and cache images
-        if: success()
+        if: success() && env.TOEFL_RELEASE_TARGET == 'windows'
         run: |
           python3 tools/foundation/annotated_step.py "Offline runtime export" -- python3 tools/release/export_offline_runtime.py --compose product/docker-compose.yml \
             --output "$RUNNER_TEMP/toefl-house-offline-runtime" --source-revision "$GITHUB_SHA"
       - name: Publish provider runtime inputs
-        if: success()
+        if: success() && env.TOEFL_RELEASE_TARGET == 'windows'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: TOEFL-House-ERP-Offline-Runtime-${{ env.TOEFL_HOUSE_RELEASE_VERSION }}
@@ -2054,7 +2106,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - name: Attest customer release manifest provenance
-        if: success()
+        if: success() && env.TOEFL_RELEASE_TARGET == 'windows'
         uses: actions/attest-build-provenance@520d128f165991a6c774bcb264f323e3d70747f4 # v2.2.0
         with:
           subject-path: '${{ runner.temp }}/toefl-house-customer-package/TOEFL-House-ERP-Customer-${{ env.TOEFL_HOUSE_RELEASE_VERSION }}/product/release/release-manifest.json'
@@ -2064,7 +2116,7 @@ jobs:
         with:
           subject-path: '${{ runner.temp }}/toefl-house-customer-package/*.zip'
       - name: Publish customer package artifact
-        if: success()
+        if: success() && env.TOEFL_RELEASE_TARGET == 'windows'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: TOEFL-House-ERP-Customer-${{ env.TOEFL_HOUSE_RELEASE_VERSION }}
@@ -2119,6 +2171,7 @@ jobs:
           fi
 
   windows-worktree-eol:
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.target == 'windows'
     name: Windows stale-worktree EOL normalization
     runs-on: windows-2022
     timeout-minutes: 15
@@ -2228,6 +2281,7 @@ jobs:
           }
 
   offline-windows-installer:
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.target == 'windows'
     needs: image
     runs-on: windows-2022
     timeout-minutes: 45

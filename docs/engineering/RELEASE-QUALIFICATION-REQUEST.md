@@ -22,3 +22,38 @@ by this engineering request.
 See [current installation](../INSTALL-NEW-INSTITUTE-PC.md),
 [current delivery](../CUSTOMER-DELIVERY.md) and
 [documentation authority](../DOCUMENTATION.md).
+
+## Central PC installation qualification (2026-12-01)
+
+Qualify the exact central-laptop candidate and, only following review, the
+resulting main revision using the existing full product image and Windows
+installer gates. Include compact owner view, first-run choices, disk capacity
+and progress, private connector input validation, reversible AC power plan,
+and bounded read-only central PC health. Preserve the same production hold,
+image and backup authorization checks. Candidate artifacts remain test-only.
+
+## Documentation and packaging consistency
+
+Qualify the exact source with the maintained, device-independent operator
+manuals. Verify that the internal package includes the canonical Dari guide,
+that signed factory guidance remains separate, and that release instructions
+use the trusted release index rather than stale build identifiers. Retain the
+existing operational authorization and recovery gates.
+
+## Installer publication qualification (2026-12-02)
+
+Requalify the exact revision with all five gates after bounded Windows
+sharing-lock handling and fail-closed installer publication regression tests.
+Keep payload verification, signature checks, no-overwrite publication and
+production authorization unchanged.
+
+## Cloud-first delivery (2026-12-02)
+
+Linux is the default branch delivery target. Require exact-source Owned,
+Native, Foundation and Linux deployment contract, and the full shared
+image runtime rehearsal before an attested synthetic-only Linux artifact.
+Windows delivery remains an explicit separate target; no cloud artifact
+permits production activation or real records.
+
+Requalify the corrected cloud-first revision with the existing annotated-step,
+action-pin and Windows no-overwrite publication contracts intact.

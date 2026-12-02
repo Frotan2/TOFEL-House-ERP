@@ -173,7 +173,7 @@ class OwnerHandbookDeliveryTests(unittest.TestCase):
             self.assertNotIn(internal_action, https_guide)
 
     def test_factory_completion_distinguishes_builder_verification_from_windows_acceptance(self):
-        output = FACTORY_BUILDER.split("[IO.File]::Move($partial, $output)", 1)[1].split(
+        output = FACTORY_BUILDER.split("Publish-VerifiedInstaller $partial $output", 1)[1].split(
             "} finally {", 1
         )[0]
         factory, engineering = output.split("} else {", 1)

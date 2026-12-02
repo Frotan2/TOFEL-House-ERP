@@ -38,10 +38,13 @@ class SecurityLocksTests(unittest.TestCase):
         # 2026-10-19: ws 8.17.1 sits inside GHSA-96hv-2xvq-fx4p (patched 8.21.0) and GHSA-58qx-3vcg-4xpx (patched 8.20.1).
         root = ROOT / "tools/foundation/banking-locks/banking"
         package = json.loads((root / "package.json").read_text())
-        self.assertEqual(package["resolutions"]["ws"], "8.21.3")
+        # 2026-12-01: raised to 8.23.1; 8.21.3 is inside GHSA-37g9-w4hg-h9qr (npm 1251030, patched 8.23.0).
+        self.assertEqual(package["resolutions"]["ws"], "8.23.1")
         lock = (root / "yarn.lock").read_text(encoding="utf-8")
-        self.assertIn("ws@8.21.3, ws@~8.17.1:", lock)
-        self.assertNotIn('version "8.17.1"', lock.split("ws@8.21.3")[1].split("\n\n")[0])
+        self.assertIn("ws@8.23.1, ws@~8.17.1:", lock)
+        block = lock.split("ws@8.23.1")[1].split("\n\n")[0]
+        self.assertNotIn('version "8.17.1"', block)
+        self.assertNotIn('version "8.21.3"', block)
 
     def test_native_expected_banking_changes_match_reviewed_manifest(self):
         # run_native asserts the exact set of upstream ERPNext files changed by the banking overlay.

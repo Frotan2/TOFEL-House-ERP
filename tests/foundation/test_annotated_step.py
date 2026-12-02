@@ -261,7 +261,7 @@ class WiringTests(unittest.TestCase):
     # product-image joined this list when its multi-user tailnet contract
     # step gained a stdin-heredoc python block (the documented exception):
     # its asserts name the offending value on failure.
-    WORKFLOWS = ("foundation-runtime", "owned-suite", "native-lifecycle", "product-image", "retire-merged-branches")
+    WORKFLOWS = ("foundation-runtime", "owned-suite", "native-lifecycle", "product-image", "retire-merged-branches", "linux-deployment-contract")
 
     def test_no_workflow_with_python_steps_is_silently_dropped(self):
         """The list above is the coverage boundary, so dropping an entry from

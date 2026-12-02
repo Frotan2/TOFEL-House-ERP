@@ -41,6 +41,27 @@ try {
         $env:PSExecutionPolicyPreference = $savedProcessPolicy
     }
 
+    # Fresh installation capacity is rejected before writing a payload.
+    [CustomerSetup]::RequireFreshInstallDisk([long](30GB))
+    $capacityRefused = $false
+    try { [CustomerSetup]::RequireFreshInstallDisk([long](30GB - 1)) } catch { $capacityRefused = $true }
+    if (-not $capacityRefused) { throw 'Insufficient installation capacity was accepted.' }
+
+    # Staff setup creates only a URL shortcut, never a local ERP payload.
+    $staffDesktop = Join-Path $temp 'staff-desktop'
+    [void][IO.Directory]::CreateDirectory($staffDesktop)
+    [CustomerSetup]::CreateStaffShortcut($staffDesktop)
+    $staffLink = Join-Path $staffDesktop 'TOEFL House ERP Online.url'
+    $expectedStaff = "[InternetShortcut]" + [Environment]::NewLine + "URL=https://erp.toeflhouse.com/" + [Environment]::NewLine
+    if ([IO.File]::ReadAllText($staffLink) -cne $expectedStaff) { throw 'Wrong staff shortcut destination.' }
+    [CustomerSetup]::CreateStaffShortcut($staffDesktop)
+    [IO.File]::WriteAllText($staffLink, 'user-owned shortcut')
+    $refusedStaff = $false
+    try { [CustomerSetup]::CreateStaffShortcut($staffDesktop) } catch { $refusedStaff = $true }
+    if (-not $refusedStaff -or [IO.File]::ReadAllText($staffLink) -cne 'user-owned shortcut') {
+        throw 'Staff setup overwrote a conflicting shortcut.'
+    }
+
     # Reopening the identical factory payload may resume only before any
     # local data exists. These are real .NET filesystem tests on Windows.
     $resumeTarget = Join-Path $temp 'resume'
@@ -155,6 +176,40 @@ try {
     $stream = [IO.File]::OpenRead($footer)
     try { if ([CustomerSetup]::FindFooter($stream) -ne 997) { throw 'Signed payload footer was not found.' } }
     finally { $stream.Dispose() }
+    # Exercise the actual provider publication function without running the builder.
+    $builder = Join-Path $root 'tools/release/Build Customer Installer.ps1'
+    $tokens = $null
+    $parseErrors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile($builder, [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors.Count) { throw 'Provider builder has syntax errors.' }
+    $publish = $ast.Find({
+        param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+            $node.Name -eq 'Publish-VerifiedInstaller'
+    }, $false)
+    if (-not $publish) { throw 'Missing verified publication function.' }
+    . ([scriptblock]::Create($publish.Extent.Text))
+    $candidate = Join-Path $temp 'candidate.part.exe'
+    $final = Join-Path $temp 'published.exe'
+    [IO.File]::WriteAllText($candidate, 'synthetic verified payload')
+    $lock = [IO.File]::Open($candidate, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+    try {
+        $refused = $false
+        try { Publish-VerifiedInstaller $candidate $final 1 } catch { $refused = $true }
+        if (-not $refused -or (Test-Path -LiteralPath $final) -or
+            -not (Test-Path -LiteralPath $candidate)) { throw 'Locked publication must fail closed.' }
+    } finally { $lock.Dispose() }
+    [IO.File]::WriteAllText($final, 'existing installer')
+    $refused = $false
+    try { Publish-VerifiedInstaller $candidate $final 1 } catch { $refused = $true }
+    if (-not $refused -or [IO.File]::ReadAllText($final) -cne 'existing installer') {
+        throw 'Verified publication overwrote an existing installer.'
+    }
+    Remove-Item -LiteralPath $final
+    Publish-VerifiedInstaller $candidate $final 1
+    if ((Test-Path -LiteralPath $candidate) -or [IO.File]::ReadAllText($final) -cne 'synthetic verified payload') {
+        throw 'Verified publication did not preserve the payload.'
+    }
     Write-Output 'Real Windows setup code compiled; deep-profile publication, safe extraction, download-marker preservation, ZIP traversal refusal, duplicate refusal, prevalidation and unsigned/signed footer layout passed.'
 } finally {
     # The loaded test DLL can stay locked until this process exits; clean what can be removed.

@@ -13,9 +13,12 @@ with the Course Owner account. Do not proceed if a step fails.
 -------------------
 Double-click "TOEFL House ERP" on the main Windows computer.
 Choose "Open / Start", then sign in in the browser.
-The installed service normally opens at http://127.0.0.1:8000/
-Use "How to Use" to read this guide, or "Owner Readiness Guide" for a
-separate safe Windows acceptance checklist.
+The central computer opens the local service at http://127.0.0.1:8000/.
+Staff use the approved HTTPS address from their own devices after network
+and role acceptance. No staff-side ERP installation is required.
+Use "How to Use" to read this guide, or "Owner Readiness Guide" for
+installation acceptance. In the compact launcher, support and maintenance
+controls are available under Advanced settings and support.
 If the app says it is missing or an operation fails, ask the provider
 for support. Do not reset the database or reinstall over existing records.
 
@@ -86,10 +89,10 @@ but prevents new packaged backup runs. On alone is not proof of a backup.
 Keep the recovery kit and its passphrase safely away from the ERP computer.
 Do not delete the product/data folder, Docker volumes or existing backups.
 Restore is a separate, support-guided recovery operation; never restore over
-live data as a test. Do not publish the server to the internet.
+live data as a test. Never expose the local ERP or database ports directly. Use only the approved,
+authenticated HTTPS access route.
 
-YOUR JOB IS TO RUN THE COURSE, NOT TO WRITE CODE.
-For software faults, the provider/developer is responsible for corrections.
+For software faults, contact authorized technical support.
 
 READINESS: REAL RECORDS ONLY AFTER SUCCESSFUL OWNER ACTIVATION.
 

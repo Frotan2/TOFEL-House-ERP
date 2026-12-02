@@ -24,6 +24,27 @@ function Copy-ArchiveInput([string]$Origin, [string]$Destination) {
     } catch { Copy-Item -LiteralPath $Origin -Destination $Destination -ErrorAction Stop }
 }
 
+function Publish-VerifiedInstaller([string]$Source, [string]$Destination, [int]$TimeoutSeconds = 30) {
+    # A Windows image scanner can hold the just-verified EXE after process exit.
+    # Retry only sharing/lock violations; never replace a destination or retry
+    # a failed integrity check. File.Move remains the atomic publication step.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try {
+            [IO.File]::Move($Source, $Destination)
+            return
+        } catch {
+            $cause = $_.Exception
+            while ($cause.InnerException) { $cause = $cause.InnerException }
+            $code = $cause.HResult -band 0xffff
+            if ($cause -isnot [IO.IOException] -or $code -notin @(32, 33) -or
+                $timer.Elapsed.TotalSeconds -ge $TimeoutSeconds -or
+                (Test-Path -LiteralPath $Destination)) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
+
 function Get-InstallerSigningCertificate([string]$Thumbprint, [string]$Timestamp) {
     if ($Thumbprint -notmatch '^[0-9a-fA-F]{40}$' -or
         $Timestamp -notmatch '^http://[A-Za-z0-9.-]+(?::[0-9]{2,5})?(/[^\s]*)?$') {
@@ -255,14 +276,12 @@ try {
         } else {
             $operatorFiles += @(
                 'Owner Activation Request.ps1', 'Owner Activation Request.vbs', 'Prepare Internal Activation.ps1',
-                'Apply Internal Activation.ps1', 'Apply Internal Activation.vbs'
+                'Apply Internal Activation.ps1', 'Apply Internal Activation.vbs', 'Online Access Setup.ps1', 'Central PC Power Setup.ps1', 'Central PC Health.ps1'
             )
             Copy-Item -LiteralPath (Join-Path $sourceWindows 'Activate TOEFL House ERP.cmd') -Destination $windowsTools
-            $dariSuffix = [string]([char]0x062F) + [char]0x0631 + [char]0x06CC
-            $dariGuides = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'docs\engineering') -File -Filter '*.md' |
-                Where-Object { $_.BaseName.EndsWith($dariSuffix) })
-            if ($dariGuides.Count -ne 1) { throw 'Expected one Dari Owner guide.' }
-            $dariGuide = $dariGuides[0].FullName
+            # Package the maintained operator guide, never an engineering report.
+            $dariGuide = Join-Path $repoRoot 'docs\DARI-INSTALL-GUIDE.md'
+            if (-not (Test-Path -LiteralPath $dariGuide -PathType Leaf)) { throw 'The maintained Dari operator guide is missing.' }
 
             $signing = Join-Path $kit 'Approval Signing'
             foreach ($relative in @('tools/release/Sign Internal Activation.pyw','tools/release/create_update_bundle.py',
@@ -470,11 +489,13 @@ TEST PACKAGE - NO REAL DATA. Production authorization remains REJECT.
     # layout and every ZIP payload byte, before publishing the output filename.
     # Windows PowerShell's call operator can return before a GUI EXE exits.
     $verification = Start-Process -FilePath $partial -ArgumentList '--verify-payload' -Wait -PassThru -WindowStyle Hidden
-    if ($verification.ExitCode -ne 0) {
-        throw 'The assembled Windows installer failed self-verification.'
-    }
+    try {
+        if ($verification.ExitCode -ne 0) {
+            throw ('The assembled Windows installer failed self-verification (exit ' + $verification.ExitCode + ').')
+        }
+    } finally { $verification.Dispose() }
     # No partial installer is published at the customer-facing filename.
-    [IO.File]::Move($partial, $output)
+    Publish-VerifiedInstaller $partial $output
     $partial = $null
     if ($CustomerReleaseGrant) {
         Write-Output ('Built signed factory Windows installer: ' + $output)
@@ -484,6 +505,13 @@ TEST PACKAGE - NO REAL DATA. Production authorization remains REJECT.
         Write-Output 'Windows clean-machine acceptance is still required. Production authorization: REJECT.'
     }
 } finally {
-    if ($partial -and (Test-Path -LiteralPath $partial)) { Remove-Item -LiteralPath $partial -Force }
-    if ($staging -and (Test-Path -LiteralPath $staging)) { Remove-Item -LiteralPath $staging -Recurse -Force }
+    # Do not mask the original build/verification error with a cleanup error.
+    if ($partial -and (Test-Path -LiteralPath $partial)) {
+        try { Remove-Item -LiteralPath $partial -Force -ErrorAction Stop }
+        catch { Write-Warning ('Unpublished temporary installer retained: ' + $partial) }
+    }
+    if ($staging -and (Test-Path -LiteralPath $staging)) {
+        try { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction Stop }
+        catch { Write-Warning ('Temporary staging retained: ' + $staging) }
+    }
 }

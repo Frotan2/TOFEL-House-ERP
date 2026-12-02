@@ -1,0 +1,209 @@
+# Linux deployment qualification
+
+Status: engineering candidate; synthetic trial only. No production authorization.
+
+## Architecture
+
+Use the same qualified Linux/amd64 application image, Compose services, MariaDB
+and Redis digests as the Windows product. A dedicated Ubuntu LTS host with
+Docker Engine and Compose v2 replaces Docker Desktop, not the application.
+Only one authoritative writable production ERP may exist. No public database,
+Redis or direct application ports. The existing Compose publishes loopback
+8000 and 9000; authorized access must use a separately qualified tunnel.
+
+## Trial procedure
+
+Use an isolated, dedicated amd64 host. Start with nominal 4 GiB RAM, two vCPUs,
+and at least 30 GiB free on both the checkout and Docker storage filesystems.
+These are trial admission limits, not production capacity claims. Use Python
+3.11+ and a supported Docker Engine/Compose version installed through the
+approved Ubuntu/provider procedure. Verify secure administrative access and
+the existing zero-public-inbound firewall before considering a tunnel. Do not
+change public website DNS or connect a second live tunnel origin.
+
+1. Obtain the exact qualified Git source revision, matching application image
+   archive, release manifest, CI evidence and independently trusted manifest
+   SHA-256 from the attested `TOEFL-House-ERP-Linux-*` artifact of the matching
+   successful Product image run (Linux is the default branch target). Do not
+   substitute a Windows package or receipt. Verify provenance independently, including
+   the actual artifact attestation where required. The hash checks below do
+   not establish publisher identity by themselves.
+2. Use a root-owned clean source checkout and a separate root-owned release
+   directory, neither writable by untrusted users. Do not use a personal
+   machine, existing installation, or shared Docker host.
+3. Run `sudo python3 tools/deployment/linux_host.py preflight`.
+4. Run `python3 tools/deployment/linux_host.py verify --release /path/to/release
+   --manifest-sha256 VERIFIED_SHA256 --revision EXACT_COMMIT` as one command.
+5. On the authorized disposable host only, repeat with sudo, command
+   `fresh-trial` and `--synthetic-only`. The command inventories existing ERP
+   storage, claims a new data directory, creates credentials without printing
+   them, imports the verified image, pulls digest-pinned runtime dependencies,
+   and starts the existing Compose stack without building from source.
+6. Use secure administrative access to check bootstrap exit, Compose health,
+   local HTTP, worker/scheduler, database and realtime. Do not share raw logs,
+   credentials, site configuration or tokens. A failed/partial installation
+   must be preserved and diagnosed; never rerun fresh setup or delete volumes.
+   No production activation, firewall change or Cloudflare access grant is
+   performed by this tool.
+
+## Required qualification before release
+
+- Measure baseline and peak RAM, CPU, disk and swap, OOM events, concurrent
+  admissions/collections/reporting, job backlog, response time and startup
+  during synthetic workload. Record conditions and exact source/image digest.
+  Use `sudo python3 tools/deployment/linux_host.py resources` before, during
+  and after representative workload. It reports container CPU/memory, OOM
+  state, service status, host memory/swap and free storage without logs or
+  credentials. Each observation is a snapshot, not a capacity certification.
+  A 4 GiB trial is not proof of sufficient capacity; do not add hard caps
+  before measuring database/worker behavior.
+- Confirm restart after server reboot, intentional stop behavior, loopback
+  exposure, encrypted credential storage, authorized and denied access,
+  WebSocket, HTTPS/CSRF, upload/download, session expiry and logout.
+- Existing production activation verifies Windows-specific backup-drive and
+  scheduled-task evidence. It must reject Linux until a separately reviewed
+  platform-aware backup policy, authenticated receipt and independent recovery
+  gate are implemented. Never emulate drive letters, forge receipts, patch
+  the site mode or reuse Windows evidence to activate Linux.
+- The native Frappe backup adapter produces encrypted database and public/
+  private file archives; the host recovery configuration encryption,
+  independent destination, schedule, retention and authenticated host
+  receipt still require Linux qualification. A native backup alone does not
+  qualify restoration or activation. Do not export plaintext site config.
+- Rehearse migration in an isolated destination using the existing guarded
+  restore adapter and exact compatible release, compare synthetic financial
+  totals, attachments, permissions and academic history; preserve the source.
+  Cutover must stop source writes and scheduled work before a final verified
+  backup and restoration. Never connect two independent writable origins.
+  Obtain separate approval before changing tunnel access or real data.
+
+## Infrastructure budget
+
+No provisioning is performed by the qualification tool. Confirm the actual
+Free Plan balance, expiry, eligible plan and projected consumption before
+launching any cloud resource. Keep encrypted recovery copies outside the
+hosting account and establish a tested exit path before expiry. Pricing and
+promotional credits belong in the deployment decision record, not ERP code.
+
+## Remaining gates
+
+The tool's unit tests cover refusal paths, not a booted Linux appliance.
+A full synthetic Linux host rehearsal, secure cloud access, platform-specific
+activation/backup policy, independent off-site restore, migration rehearsal
+and Owner authorization are outstanding. Linux delivery has independent exact-source Owned, Native, Foundation and
+Linux contract gates. The shared image runtime rehearsal must succeed before
+publishing the Linux artifact; Windows installer and receipt contracts remain
+separate and unchanged for explicit Windows delivery. No claim of production readiness is made.
+
+## Portable encrypted backup export (engineering candidate)
+
+The new `tools/deployment/portable_backup.py` consumes an existing native
+backup set with its authenticated receipt and exactly one protected recovery
+sidecar. It verifies artifact hashes and the receipt using the existing native
+HMAC helper, then copies the three already-encrypted artifacts and encrypts
+the recovery configuration to an independently confirmed Owner public key.
+It requires a private separately mounted destination, refuses existing output,
+and writes a separate transport manifest last. No source material is deleted.
+The source must remain quiescent and under exclusive authorized control while
+exporting. A separately mounted filesystem is not by itself proof of off-site
+custody. The public key fingerprint must be verified independently by the Owner.
+
+Example (authorized test set only; supply actual paths and verified fingerprint):
+
+    sudo python3 tools/deployment/portable_backup.py --source /protected/native-backups --backup-set EXACT_SET --destination /mnt/private-export --public-key /protected/recovery-public.asc --fingerprint VERIFIED_FINGERPRINT
+
+Transfer the completed set outside the hosting account using an approved secure
+transport; independently verify every digest and decrypt with the Owner's
+separately held recovery key on an isolated recovery host. The export manifest
+is not a Windows backup receipt, production approval, or proof of recoverability.
+The native plaintext recovery sidecar remains protected at the source and must
+be handled through an approved cleanup procedure; never upload it. This tool
+does not run native backup, configure schedules/retention, activate production,
+or automatically restore. Those remain separate acceptance requirements.
+
+The independent receiver can use `verify_portable_backup.py` with a trusted
+export-manifest SHA-256 and the Owner-confirmed public fingerprint. On a
+private recovery host, decrypt the exported site-config ciphertext directly
+into the verifier's standard input (do not redirect to a plaintext file).
+Use a shell with pipeline failure propagation:
+
+    set -o pipefail
+    gpg --decrypt /private/export/EXACT_SET/EXACT_SET-site-config.gpg | python3 tools/deployment/verify_portable_backup.py --directory /private/export/EXACT_SET --manifest-sha256 TRUSTED_EXPORT_SHA256 --fingerprint VERIFIED_FINGERPRINT
+
+The verifier checks the manifest, authenticated native receipt, artifact
+names, hashes, sizes and exact directory inventory. It does not perform
+or certify a database restore. Never run it with private recovery key material
+on a production host. Independently convey the export digest through an
+approved trusted channel. A synthetic GPG round-trip test validates public-key
+recovery of a configuration fixture; it is not an actual institutional restore.
+
+The receiver CLI additionally decrypt-probes the database and both native file
+archives with the existing bounded, credential-safe Frappe restore helper.
+The archive probes require a tar header; plaintext is streamed and discarded.
+A real GnuPG test exports a synthetic encrypted three-artifact set to a second
+filesystem, recovers the config with a separate test key, checks all ciphertext
+and HMAC identities, and refuses a wrong key or duplicate export. This proves
+portable cryptographic transport for the fixture, not a Frappe database import,
+actual owner key custody, remote durability, or production activation.
+
+## Schedule and single-authority cutover preparation
+
+Run `sudo python3 tools/deployment/linux_backup_plan.py` on a dedicated trial
+host to read the current Owner-approved backup policy through the existing
+application API. It refuses an off/incomplete policy, checks retention and
+key/policy identity, and computes the next Asia/Kabul schedule and a proposed
+systemd calendar expression. It does not install or enable a timer, run a
+backup, execute retention or alter the policy. The actual Linux backup driver
+and schedule attestation must be accepted before this plan can become a job.
+Re-read the policy before commissioning and after every change; do not select
+an arbitrary default time or delete older sets in the absence of approval.
+
+For the single-authority migration rehearsal, collect local evidence using
+`sudo python3 tools/deployment/linux_cutover_evidence.py --role destination-trial --image-id sha256:QUALIFIED_IMAGE_ID`
+and, on a retired Linux source only, use `--role source-stopped`. These
+commands check local expected service inventory, loopback port bindings,
+application image identity, stopped/running state and whether the source
+restart policy remains enabled. They do not stop or start containers. A
+missing container is not proof a source is fenced. A passing local observation
+cannot prove that there is no other writer, that a restored site is refused,
+or that Cloudflare is disconnected. No distributed lease is implemented.
+
+The migration controller must obtain independent source write fencing (including
+background jobs and restart prevention), a final authenticated encrypted
+backup, successful isolated restore and financial/academic reconciliation,
+explicit destination mode and tunnel checks, and an approved rollback plan.
+Source and destination must not accept writes concurrently. Keep the previous
+host isolated and preserved until acceptance. If any evidence is missing,
+leave the destination unpublished and do not change production activation.
+
+## One-shot native backup/export rehearsal
+
+A fresh Linux trial now writes a root-owned provenance marker outside the
+activation folder after Compose startup returns. This grants no production
+rights and is not evidence of readiness. The new `linux_trial_backup.py`
+invokes the actual existing native backup adapter, then exports its newly
+created authenticated set using the portable export helper. It is limited to
+an explicitly authorized, disposable trial with no real data. It requires
+an exact clean source checkout, matching image identity, all app containers
+stopped and restart-fenced, DB/Redis running, an enabled Owner preserve-all
+policy, the matching public key and native encryption already enabled. It
+never starts/stops services, enables encryption, changes policy, schedules
+backups, deletes older sets or grants activation. Prepare the disposable
+fixture via the supported qualification procedure; do not manufacture a
+policy or apply this to an existing institutional installation.
+
+With the trial isolated, no other writers/maintenance processes, and a private
+separately mounted destination, execute:
+
+    sudo python3 tools/deployment/linux_trial_backup.py --synthetic-only --destination /mnt/private-export --public-key /protected/recovery-public.asc --fingerprint VERIFIED_FINGERPRINT
+
+The operator must retain exclusive administrative control, including stopping
+all tunnel connectors, fencing any native/manual writers and preventing
+restart, before invoking this tool. The local inventory and lock cannot fence
+external operators or distributed writers. A completed export still requires
+independent receiver verification and actual isolated Frappe restoration.
+The native plaintext sidecar remains protected at source; before another
+backup, authorized secure review/cleanup is required. No automatic deletion
+or repeat scheduling is enabled. Do not restart writers after an incomplete
+backup without review. The guard tests exercise refusal logic and compile the
+native invocation; actual host execution remains to be qualified.

@@ -36,6 +36,8 @@ on:
       - tools/foundation/banking-locks/**
       - tools/foundation/secure_weasyprint.py
       - tools/foundation/secure_frappe_python.py
+      # Reviewed resolver constraints bound to every bench init/get-app.
+      - tools/foundation/python-constraints.txt
       # Socket.IO realtime root overlay (GHSA-3h5v/96hv/58qx/2m8v/677m/gr94/r635), executed before build.
       - tools/foundation/secure_realtime.py
       - tools/foundation/realtime-locks/**

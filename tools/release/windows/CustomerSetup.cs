@@ -31,6 +31,18 @@ public class CustomerSetup {
             string parent = Path.Combine(localAppData, "TOEFL House ERP");
             string target = Path.Combine(parent, "Customer");
             bool existing = Directory.Exists(target);
+#if INTERNAL_UNSIGNED_SETUP
+            if (!existing && !serviceRequested) {
+                var mode = ChooseInstallationMode();
+                if (mode == DialogResult.Cancel) return;
+                if (mode == DialogResult.No) {
+                    string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    CreateStaffShortcut(desktop);
+                    MessageBox.Show("Staff shortcut ready. Open TOEFL House ERP Online on your desktop after the central server is connected and your administrator grants access. No local ERP was installed.", "TOEFL House ERP", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+            }
+#endif
             if (serviceRequested && !existing)
                 throw new Exception("No existing ERP installation was found. No site was created.");
             byte[] expected = new byte[32];
@@ -66,6 +78,13 @@ public class CustomerSetup {
                         MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                         return;
                 }
+#if INTERNAL_UNSIGNED_SETUP
+                if (!existing) {
+                    var drive = new DriveInfo(Path.GetPathRoot(localAppData));
+                    if (!drive.IsReady) throw new Exception("The Windows installation drive is unavailable.");
+                    RequireFreshInstallDisk(drive.AvailableFreeSpace);
+                }
+#endif
                 Directory.CreateDirectory(parent);
                 staging = CreateStagingDirectory(localAppData);
                 string payload = Path.Combine(staging, "payload.zip");
@@ -79,7 +98,10 @@ public class CustomerSetup {
                 Label label = new Label();
                 label.Text = existing ? "Preparing the protected update. Please wait..." : "Preparing your installation. Please wait...";
                 label.Dock = DockStyle.Fill; label.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-                progress.Controls.Add(label); progress.Show(); Application.DoEvents();
+                var fileProgress = new ProgressBar { Dock = DockStyle.Bottom, Height = 18, Minimum = 0, Maximum = 100 };
+                progress.Controls.Add(label);
+                progress.Controls.Add(fileProgress);
+                progress.Show(); Application.DoEvents();
                 input.Position = footer - length;
                 using (SHA256 hash = SHA256.Create())
                 using (FileStream output = File.Create(payload)) {
@@ -88,11 +110,17 @@ public class CustomerSetup {
                         int count = input.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
                         if (count == 0) throw new Exception("Truncated installer.");
                         output.Write(buffer, 0, count); hash.TransformBlock(buffer, 0, count, buffer, 0);
-                        remaining -= count; Application.DoEvents();
+                        remaining -= count;
+                        fileProgress.Value = (int)((length - remaining) * 100L / length);
+                        label.Text = "Checking installer files: " + fileProgress.Value + "%";
+                        Application.DoEvents();
                     }
                     hash.TransformFinalBlock(new byte[0], 0, 0);
                     if (BitConverter.ToString(hash.Hash) != BitConverter.ToString(expected)) throw new Exception("Installer integrity check failed.");
                 }
+                label.Text = "Preparing verified application files...";
+                fileProgress.Style = ProgressBarStyle.Marquee;
+                Application.DoEvents();
                 string extracted = Path.Combine(staging, "p"); Directory.CreateDirectory(extracted);
                 ExtractPayload(payload, extracted);
                 // The Windows prerequisite check needs the post-extraction disk
@@ -133,6 +161,49 @@ public class CustomerSetup {
         } finally {
             if (progress != null) progress.Dispose();
             try { if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* An interrupted staging directory is never published. */ }
+        }
+    }
+    public static void RequireFreshInstallDisk(long availableBytes) {
+        if (availableBytes < 30L * 1024 * 1024 * 1024)
+            throw new Exception("This central computer needs at least 30 GB of free space on the Windows installation drive. Free space first, then reopen Setup. No files have been installed.");
+    }
+    private static DialogResult ChooseInstallationMode() {
+        using (var dialog = new Form()) {
+            dialog.Text = "TOEFL House ERP | Welcome";
+            dialog.StartPosition = FormStartPosition.CenterScreen;
+            dialog.ClientSize = new System.Drawing.Size(570, 340);
+            dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+            dialog.MaximizeBox = false;
+            dialog.MinimizeBox = false;
+            dialog.AutoScaleMode = AutoScaleMode.Font;
+            dialog.Font = new System.Drawing.Font("Segoe UI", 10);
+            var heading = new Label { Text = "Welcome to TOEFL House ERP", Font = new System.Drawing.Font("Segoe UI", 18, System.Drawing.FontStyle.Bold), ForeColor = System.Drawing.Color.FromArgb(228, 6, 19), AutoSize = true, Location = new System.Drawing.Point(22, 20) };
+            var detail = new Label { Text = "Choose what this computer will be used for.", AutoSize = true, Location = new System.Drawing.Point(24, 66) };
+            var central = new Button { Text = "Install central ERP", Location = new System.Drawing.Point(24, 103), Size = new System.Drawing.Size(522, 48), DialogResult = DialogResult.Yes, AccessibleDescription = "Install ERP on one dedicated computer." };
+            var centralDetail = new Label { Text = "Only one computer. 8 GB RAM minimum; 16 GB recommended.", Location = new System.Drawing.Point(26, 158), Size = new System.Drawing.Size(520, 35) };
+            var staff = new Button { Text = "Create staff login shortcut", Location = new System.Drawing.Point(24, 200), Size = new System.Drawing.Size(522, 48), DialogResult = DialogResult.No, AccessibleDescription = "Create a shortcut without installing ERP." };
+            var staffDetail = new Label { Text = "No database or additional software. Staff can also open erp.toeflhouse.com directly.", Location = new System.Drawing.Point(26, 255), Size = new System.Drawing.Size(520, 42) };
+            var cancel = new Button { Text = "Cancel", Location = new System.Drawing.Point(436, 300), Size = new System.Drawing.Size(110, 32), DialogResult = DialogResult.Cancel };
+            dialog.Controls.AddRange(new Control[] { heading, detail, central, centralDetail, staff, staffDetail, cancel });
+            dialog.CancelButton = cancel;
+            dialog.AcceptButton = cancel;
+            dialog.ActiveControl = cancel;
+            return dialog.ShowDialog();
+        }
+    }
+    public static void CreateStaffShortcut(string desktop) {
+        if (String.IsNullOrWhiteSpace(desktop) || !Directory.Exists(desktop))
+            throw new Exception("Windows Desktop folder is not available. Open https://erp.toeflhouse.com in your browser instead.");
+        string path = Path.Combine(desktop, "TOEFL House ERP Online.url");
+        const string content = "[InternetShortcut]\r\nURL=https://erp.toeflhouse.com/\r\n";
+        if (File.Exists(path)) {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || File.ReadAllText(path) != content)
+                throw new Exception("A different desktop shortcut already exists. It was preserved.");
+            return;
+        }
+        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+            byte[] bytes = Encoding.ASCII.GetBytes(content);
+            stream.Write(bytes, 0, bytes.Length);
         }
     }
     public static bool CanResumeUnclaimedSetup(string target) {

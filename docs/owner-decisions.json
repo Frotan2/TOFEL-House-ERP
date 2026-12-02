@@ -535,7 +535,7 @@
     }
   },
   "owner_policy_addenda_2026_10_28": {
-    "source": "Explicit Course Owner decisions in 2026-10-28 ChatGPT conversation",
+    "source": "Course Owner-confirmed policy decisions, 2026-10-28",
     "status": "OWNER_CONFIRMED_BUSINESS_INPUTS_NOT_PRODUCTION_ACTIVATION",
     "scope": "Owner-confirmed scoped business inputs including 2026-10-28 refund and English legal name; no production site activation",
     "supersession_note": "Supersedes D1 default deferral for the specific GE/EAP 60-percent, continuous/final assessment and one 7-day retake; grants restricted same-level class transfer as a new D5 Owner direction subject to implementing technical release and controlled approver. D3 refund routing is newly specified, but calculation and eligibility windows remain open. Does not supersede D7.",
@@ -679,7 +679,7 @@
     }
   },
   "owner_policy_addenda_2026_10_30_daily_setup": {
-    "source": "Latest direct Owner clarification in this chat on 2026-10-30 supersedes earlier GE/EAP combined pricing and two-month TOEFL statements.",
+    "source": "Course Owner-confirmed policy clarification, 2026-10-30; supersedes earlier combined GE/EAP pricing and two-month TOEFL duration.",
     "status": "OWNER_CONFIRMED_NOT_PRODUCTION_AUTHORIZATION",
     "first_installation": {
       "owner_confirmation_2026_10_31": "The institute has no previous operational history; this is a brand-new ERP installation, not a data migration",

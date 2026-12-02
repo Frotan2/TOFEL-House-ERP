@@ -132,6 +132,15 @@ $customerDelivery = $internalTools -and
 $ownerActivation = New-LauncherButton "Activate for Daily Use" 30 559 318
 $privateHttps = New-LauncherButton "Private HTTPS" 358 559 142
 $dariGuide = New-LauncherButton "Owner Guide - Dari" 510 559 172
+$onlineAccess = New-LauncherButton "Connect Online Access" 30 607 318
+$onlineAccess.Visible = $internalTools -and (-not $customerDelivery)
+$powerButton = New-LauncherButton "Server power settings" 358 607 324
+$healthButton = New-LauncherButton "System health" 30 287 318
+$healthButton.Visible = $internalTools -and (-not $customerDelivery)
+$advancedButton = New-LauncherButton "Advanced settings" 30 705 318
+$powerButton.Visible = $internalTools -and (-not $customerDelivery)
+$advancedButton.Visible = $internalTools -and (-not $customerDelivery)
+$script:advancedView = $false
 foreach ($button in @($ownerActivation, $privateHttps, $dariGuide)) {
     $button.Visible = $internalTools
 }
@@ -140,20 +149,71 @@ if ($customerDelivery) {
 }
 $script:outputTask = $null
 $script:errorTask = $null
-if ($internalTools) { $form.ClientSize = New-Object System.Drawing.Size(720, 703) }
+if ($internalTools) { $form.ClientSize = New-Object System.Drawing.Size(720, 768) }
 
 $disclaimer = New-Object System.Windows.Forms.Label
 $disclaimer.Text = "Windows setup uses the included installers. Real business use requires owner configuration and release approval."
 $disclaimer.Font = New-Object System.Drawing.Font("Segoe UI", 9)
 $disclaimer.ForeColor = [System.Drawing.Color]::FromArgb(96, 105, 119)
 $disclaimer.Location = if ($internalTools) {
-    New-Object System.Drawing.Point(30, 629)
+    New-Object System.Drawing.Point(30, 660)
 } else { New-Object System.Drawing.Point(30, 583) }
 if ($internalTools) {
     $disclaimer.Text = "Setup verifies Windows prerequisites. Use practice records only until the Course Owner selects Activate for Daily Use."
 }
 $disclaimer.Size = New-Object System.Drawing.Size(655, 47)
 $form.Controls.Add($disclaimer)
+
+# A compact owner view reuses the same guarded actions; advanced controls
+# are not duplicated or reimplemented. Provider/signed delivery is unchanged.
+$advancedOnly = @($repair, $stop, $dockerButton, $credentials, $logButton,
+    $guideButton, $dailyGuideButton, $copyStatusButton, $handbookButton,
+    $updateButton, $installUpdateButton, $verifyBackupButton, $privateHttps, $dariGuide)
+$allOwnerButtons = @($install, $open, $backupButton, $checkButton, $ownerActivation,
+    $onlineAccess, $powerButton, $healthButton) + $advancedOnly
+$originalBounds = @{}
+foreach ($b in $allOwnerButtons) { $originalBounds[$b] = $b.Bounds }
+function Set-OwnerView([switch]$LayoutSmokeTest) {
+    if (-not $LayoutSmokeTest -and (-not $internalTools -or $customerDelivery -or $SmokeTest)) { return }
+    $site = Test-Path -LiteralPath (Join-Path $productRoot 'data\sites\toeflhouse.localhost\site_config.json') -PathType Leaf
+    $hasClaim = (Test-Path -LiteralPath (Join-Path $productRoot 'data\.installation-claim')) -or
+        (Test-Path -LiteralPath (Join-Path $productRoot 'data\secrets\db.env')) -or $site
+    if ($LayoutSmokeTest) { $site = $true; $hasClaim = $true }
+    $form.MinimumSize = New-Object System.Drawing.Size(680, 440)
+    $form.AutoScroll = $true
+    $availableHeight = [Math]::Max(350, [System.Windows.Forms.Screen]::FromControl($form).WorkingArea.Height - 90)
+    if ($script:advancedView) {
+        foreach ($b in $allOwnerButtons) { $b.Bounds = $originalBounds[$b]; $b.Visible = $true }
+        $healthButton.Visible = $false
+        $advancedButton.Text = 'Back to simple view'
+        $advancedButton.Location = New-Object System.Drawing.Point(30, 717)
+        $disclaimer.Location = New-Object System.Drawing.Point(30, 660)
+        $form.AutoScrollMinSize = New-Object System.Drawing.Size(0, 768)
+        $form.ClientSize = New-Object System.Drawing.Size(720, ([Math]::Min(768, $availableHeight)))
+        return
+    }
+    foreach ($b in $allOwnerButtons) { $b.Visible = $false }
+    $primary = if ($hasClaim) { $open } else { $install }
+    $primary.Bounds = New-Object System.Drawing.Rectangle(30, 229, 652, 46)
+    $primary.Visible = $true
+    $healthButton.Bounds = New-Object System.Drawing.Rectangle(30, 287, 318, 39)
+    $healthButton.Visible = $true
+    $powerButton.Bounds = New-Object System.Drawing.Rectangle(364, 287, 318, 39)
+    $powerButton.Visible = $true
+    if ($site) {
+        $backupButton.Bounds = New-Object System.Drawing.Rectangle(30, 337, 318, 39)
+        $backupButton.Visible = $true
+        $onlineAccess.Bounds = New-Object System.Drawing.Rectangle(364, 337, 318, 39)
+        $onlineAccess.Visible = $true
+        $ownerActivation.Bounds = New-Object System.Drawing.Rectangle(30, 387, 652, 39)
+        $ownerActivation.Visible = (Test-FirstRunPending)
+    }
+    $advancedButton.Text = 'Advanced settings and support'
+    $advancedButton.Location = New-Object System.Drawing.Point(30, 437)
+    $disclaimer.Location = New-Object System.Drawing.Point(30, 491)
+    $form.AutoScrollMinSize = New-Object System.Drawing.Size(0, 552)
+    $form.ClientSize = New-Object System.Drawing.Size(720, ([Math]::Min(552, $availableHeight)))
+}
 
 # The read-only check can finish writing its complete report before the
 # wrapper process has exited. Do not make safe copying depend on ExitCode,
@@ -256,6 +316,10 @@ function Set-Busy([bool]$busy) {
     # The first-run wizard behind this button resumes at the first unfinished step.
     $ownerActivation.Enabled = (-not $customerDelivery) -and (-not $busy) -and $siteConfigured
     $privateHttps.Enabled = (-not $busy) -and $siteConfigured
+    $onlineAccess.Enabled = (-not $busy) -and $siteConfigured -and $internalTools -and (-not $customerDelivery)
+    $powerButton.Enabled = (-not $busy) -and $internalTools -and (-not $customerDelivery)
+    $healthButton.Enabled = (-not $busy) -and $internalTools -and (-not $customerDelivery)
+    $advancedButton.Enabled = -not $busy
     $dariGuide.Enabled = -not $busy
     $credentials.Enabled = (-not $busy) -and (Test-Path -LiteralPath $credentialFile -PathType Leaf)
     $guideButton.Enabled = (-not $busy) -and (Test-Path -LiteralPath $guideFile -PathType Leaf)
@@ -270,6 +334,7 @@ function Set-Busy([bool]$busy) {
     } else {
         $progress.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
     }
+    Set-OwnerView
 }
 
 function Test-DockerClient {
@@ -982,8 +1047,31 @@ function Start-FirstRunWizard {
     }
 }
 
+$advancedButton.Add_Click({
+    $script:advancedView = -not $script:advancedView
+    Set-OwnerView
+})
+$healthButton.Add_Click({
+    if ($internalTools -and -not $customerDelivery) { Start-InternalSetupForm 'Central PC Health.ps1' }
+})
+$powerButton.Add_Click({
+    if (-not $internalTools -or $customerDelivery -or $script:process) { return }
+    $tool = Join-Path $PSScriptRoot 'Central PC Power Setup.ps1'
+    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { $status.Text = 'Power setup is unavailable in this package.'; return }
+    try {
+        Start-Process -FilePath $powershellExe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoLogo','-NoProfile','-STA','-File',('"' + $tool + '"'))
+    } catch { $status.Text = 'Power setup was cancelled.' }
+})
 $ownerActivation.Add_Click({ Start-FirstRunWizard })
 $privateHttps.Add_Click({ Start-InternalSetupForm 'Private HTTPS Setup.ps1' })
+$onlineAccess.Add_Click({
+    if (-not $internalTools -or $customerDelivery -or $script:process) { return }
+    $tool = Join-Path $PSScriptRoot 'Online Access Setup.ps1'
+    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { $status.Text = 'Online access tool is missing. Use the verified installer.'; return }
+    try {
+        Start-Process -FilePath $powershellExe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoLogo','-NoProfile','-STA','-File',('"' + $tool + '"'))
+    } catch { $status.Text = 'Online access setup was cancelled. ERP data was not changed.' }
+})
 $dariGuide.Add_Click({
     $guide = Join-Path $PSScriptRoot 'Owner Guide - Dari.md'
     if (Test-Path -LiteralPath $guide -PathType Leaf) {
@@ -1233,11 +1321,17 @@ $timer.Add_Tick({
             } elseif ($completedAction -eq "Stop") {
                 $status.Text = "TOEFL House ERP has stopped safely. Your data remains stored."
             } elseif ($completedAction -eq "OwnerActivate") {
-                $status.Text = "TOEFL House ERP is activated for daily use on this computer. Opening in your browser."
-                [System.Windows.Forms.MessageBox]::Show(
-                    "TOEFL House ERP is now ready for the institute's real records. Keep Back Up Now on the separate backup disk as scheduled.",
-                    "Activated for daily use") | Out-Null
-                [System.Diagnostics.Process]::Start("http://127.0.0.1:8000/") | Out-Null
+                $status.Text = "Local ERP activated. Online staff access is a separate step."
+                if ($internalTools -and -not $customerDelivery) {
+                    $next = [System.Windows.Forms.MessageBox]::Show(
+                        "Local setup is complete. Connect online staff access now? You can also do this later. Staff access requires permission and testing. Keep the separate backup disk connected.",
+                        "Next step: online access", [System.Windows.Forms.MessageBoxButtons]::YesNo,
+                        [System.Windows.Forms.MessageBoxIcon]::Question, [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+                    if ($next -eq [System.Windows.Forms.DialogResult]::Yes) { $onlineAccess.PerformClick() }
+                    else { [System.Diagnostics.Process]::Start("http://127.0.0.1:8000/") | Out-Null }
+                } else {
+                    [System.Diagnostics.Process]::Start("http://127.0.0.1:8000/") | Out-Null
+                }
             } elseif ($completedAction -in @("Backup", "VerifyBackup")) {
                 $status.Text = "The current encrypted backup and its separate disk verified. Open View Details."
             } elseif ($completedAction -eq "Check") {
@@ -1362,12 +1456,22 @@ if ($SmokeTest) {
     } finally {
         Remove-Item -LiteralPath $syntheticCheck -ErrorAction SilentlyContinue
     }
-    Write-Host "Windows GUI controls initialized; completed-report copy availability verified."
+    $script:advancedView = $false
+    Set-OwnerView -LayoutSmokeTest
+    if ($open.Bounds.Width -ne 652 -or $powerButton.Bounds.Top -ne 287 -or $advancedButton.Text -ne 'Advanced settings and support') {
+        throw 'Compact owner layout failed.'
+    }
+    $script:advancedView = $true
+    Set-OwnerView -LayoutSmokeTest
+    if ($open.Bounds -ne $originalBounds[$open] -or $advancedButton.Text -ne 'Back to simple view') {
+        throw 'Advanced owner layout did not restore guarded action positions.'
+    }
+    Write-Host "Windows GUI controls initialized; completed-report copy availability and owner layout verified."
     exit 0
 }
 Set-Busy $false
 if ($internalTools -and -not (Test-DockerClient)) {
-    $status.Text = "Docker Desktop is missing. Select Install on a new PC, or select Check This PC for details."
+    $status.Text = "This computer needs preparation. Select Install to set up the required components automatically, or Check This PC for details."
 }
 if ($AutoInstall) {
     $form.Add_Shown({

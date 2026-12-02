@@ -144,7 +144,7 @@ if ($Action -eq 'Install' -or $Action -eq 'Prepare') {
     if ($Action -eq 'Prepare') { exit 0 }
 }
 if ($Action -eq 'Setup') {
-    # First-run wizard steps (Owner directive 2026-11-29). Details arrive only
+    # First-run wizard steps. Details arrive only
     # on the private input pipe; the ERP's own setup wizard, recovery-kit and
     # audited backup commands run inside the verified ERP service.
     $commands = @{ Status = 'setup-status'; Institute = 'setup-institute'
