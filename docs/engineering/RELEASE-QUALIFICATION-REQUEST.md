@@ -39,3 +39,10 @@ manuals. Verify that the internal package includes the canonical Dari guide,
 that signed factory guidance remains separate, and that release instructions
 use the trusted release index rather than stale build identifiers. Retain the
 existing operational authorization and recovery gates.
+
+## Installer publication qualification (2026-12-02)
+
+Requalify the exact revision with all five gates after bounded Windows
+sharing-lock handling and fail-closed installer publication regression tests.
+Keep payload verification, signature checks, no-overwrite publication and
+production authorization unchanged.
