@@ -13,24 +13,32 @@ try {
     [IO.File]::WriteAllBytes($payload, $data)
     $portFile = Join-Path $work 'port.txt'
     $logFile = Join-Path $work 'requests.log'
-    $args = @('"' + $fixture + '"', '"' + $payload + '"', '"' + $portFile + '"', '"' + $logFile + '"')
-    $python = (Get-Command python -ErrorAction Stop).Source
-    $server = Start-Process -FilePath $python -ArgumentList $args -PassThru -WindowStyle Hidden
-    # The Python fixture may create port.txt while still holding its Windows
-    # write handle. File existence alone does not guarantee ReadAllText works.
-    # Retry only fixture startup, bounded by eight seconds.
+    $fixtureArgs = @('"' + $fixture + '"', '"' + $payload + '"', '"' + $portFile + '"', '"' + $logFile + '"')
+    $python = (Get-Command python -CommandType Application -ErrorAction Stop).Source
+    $fixtureError = Join-Path $work 'fixture-stderr.txt'
+    $fixtureOutput = Join-Path $work 'fixture-stdout.txt'
+    $server = Start-Process -FilePath $python -ArgumentList $fixtureArgs -PassThru -WindowStyle Hidden -RedirectStandardError $fixtureError -RedirectStandardOutput $fixtureOutput
+    # The fixture publishes the port atomically after binding. Allow cold
+    # process startup on hosted Windows runners; never retry download assertions.
+    $startup = [Diagnostics.Stopwatch]::StartNew()
     $port = ''
-    for ($n=0; $n -lt 40; $n++) {
+    while ($startup.Elapsed.TotalSeconds -lt 30) {
         if (Test-Path -LiteralPath $portFile -PathType Leaf) {
             try { $port = [IO.File]::ReadAllText($portFile).Trim() }
             catch { $port = '' }
             if ($port -match '^[0-9]{1,5}$' -and [int]$port -ge 1 -and [int]$port -le 65535) { break }
         }
-        if ($server.HasExited) { throw 'Local HTTP fixture exited before publishing its port.' }
+        if ($server.HasExited) {
+            $details = if (Test-Path -LiteralPath $fixtureError) { [IO.File]::ReadAllText($fixtureError) } else { '' }
+            throw ('Local synthetic HTTP fixture exited (' + $server.ExitCode + '): ' + $details)
+        }
         Start-Sleep -Milliseconds 200
     }
     if ($port -notmatch '^[0-9]{1,5}$' -or [int]$port -lt 1 -or [int]$port -gt 65535) {
-        throw 'Local HTTP fixture did not publish a valid readable port.'
+        $details = if (Test-Path -LiteralPath $fixtureError) {
+            try { [IO.File]::ReadAllText($fixtureError) } catch { 'stderr not yet readable' }
+        } else { 'stderr unavailable' }
+        throw ('Local synthetic HTTP fixture did not publish a valid port within 30 seconds: ' + $details)
     }
     $url = 'http://127.0.0.1:' + $port + '/setup'
     $hash = (Get-FileHash $payload -Algorithm SHA256).Hash.ToLowerInvariant()

@@ -50,7 +50,12 @@ def main() -> None:
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     try:
-        port_file.write_text(str(server.server_port), encoding="ascii")
+        # Publish only a closed, complete port file. On Windows readers can
+        # otherwise race the writer's handle or observe an empty port.
+        pending = port_file.with_suffix(".pending")
+        with pending.open("x", encoding="ascii") as stream:
+            stream.write(str(server.server_port))
+        pending.replace(port_file)
         server.serve_forever(poll_interval=0.1)
     finally:
         server.server_close()
