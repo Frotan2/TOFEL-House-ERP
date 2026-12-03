@@ -115,8 +115,15 @@ This scans complete local exports, oldest first, and is safe to retry after
 network recovery. Schedule the same transport independently of the nightly
 database backup using a root-controlled systemd service and timer only after
 a synthetic end-to-end R2 trial. The local backup remains the source of truth
-and continues regardless of network availability. No timer is installed by
-the transport. For a strict no-cost requirement keep R2 disabled unless
+and continues regardless of network availability. The optional linux_r2_schedule.py helper renders the resource-prioritized
+systemd units or installs them disabled with --install-disabled. Pass
+--python with the qualified root-controlled SDK environment executable,
+--config and --backup-directory as above, and --schedule with the
+Owner-approved Kabul time (e.g. 04:30). Only after a successful synthetic
+R2 transfer and independent recovery test, and approval of billing exposure,
+may an administrator enable the timer using systemctl. Failed transfers
+retry with a two-hour interval, subject to systemd start limits. A missing
+separate backup filesystem is refused before any R2 request. For a strict no-cost requirement keep R2 disabled unless
 the Owner approves billing exposure: the fixed 8,000,000,000-byte cap is
 a dedicated-bucket storage guard, NOT an account-wide billing hard limit.
 Other buckets, API operations, provider pricing or external writers can

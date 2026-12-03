@@ -189,6 +189,9 @@ def main(argv=None):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             config = settings(args.config.absolute())
             folder = args.backup_directory.absolute()
+            private_root_path(folder)
+            require(folder.is_dir() and folder.stat().st_dev != SITE_CONFIG.stat().st_dev,
+                    "Independent mounted backup filesystem required")
             site_config = read_json(SITE_CONFIG, 1024 * 1024)
             results = sync(client_for(config), config, folder, site_config)
             print(json.dumps({"sets": results, "status": "off-site sync completed"}, indent=2))
