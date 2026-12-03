@@ -11,6 +11,32 @@ Only one authoritative writable production ERP may exist. No public database,
 Redis or direct application ports. The existing Compose publishes loopback
 8000 and 9000; authorized access must use a separately qualified tunnel.
 
+## Local institute deployment and portable host readiness
+
+The same Linux release and guarded tools apply on a compatible dedicated local
+computer or cloud VM. No machine serial number or provider account is an ERP
+identity. For a nominal 4 GiB computer, use a minimal Ubuntu LTS server without
+a graphical desktop; the `lightweight-trial` profile is an advisory classification,
+not a memory cap or assurance of sufficient capacity. Keep the existing business
+services and measure real usage before tuning. Do not erase Windows or other
+existing data to prepare a host without separate approval and a verified backup.
+
+Run `sudo python3 tools/deployment/linux_host.py preflight` before attempting a
+fresh installation. It reports the resource profile, free space and CPU count,
+refuses existing/partial data, ERP containers, volumes or the application image,
+and prints a safe next step. For an existing installation use
+`sudo python3 tools/deployment/linux_host.py status` instead. It distinguishes
+incomplete, starting, needs-review and locally observed ready services without
+printing credentials or granting production approval. A successful status is
+not a functional, load, access or restore acceptance result.
+
+Staff use browsers. Offline LAN access must be independently qualified using
+an authorized private TLS endpoint and identity controls; do not bind ERP or
+database ports to all interfaces. Internet access through Cloudflare is optional
+and separately authorized. Preserve a single writable deployment. Recover using
+the authenticated backup and compatible verified release on another host, not
+by copying live database directories or reusing the machine identity.
+
 ## Trial procedure
 
 Use an isolated, dedicated amd64 host. Start with nominal 4 GiB RAM, two vCPUs,
