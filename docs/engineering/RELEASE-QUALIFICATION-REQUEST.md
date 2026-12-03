@@ -104,3 +104,9 @@ all activation, backup and exact-source verification gates.
 Qualify private Linux HTTPS config generation and fail-closed address checks.
 No public access, activation, certificate trust, or actual host acceptance
 is granted by the preparatory tool.
+
+## Native scheduled backup receipt reconciliation (2026-12-03)
+
+Qualify the actual native three-role receipt to four-role portable export
+transition and preserve the existing activation restrictions. No production
+or R2 authorization is implied.
