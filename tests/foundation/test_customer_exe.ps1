@@ -41,6 +41,11 @@ try {
         $env:PSExecutionPolicyPreference = $savedProcessPolicy
     }
 
+    # The actual internal factory build must never offer embedded servicing.
+    if ([CustomerSetup]::SupportsEmbeddedServicing()) {
+        throw 'Unsigned internal Setup incorrectly enables embedded servicing.'
+    }
+
     # Fresh installation capacity is rejected before writing a payload.
     [CustomerSetup]::RequireFreshInstallDisk([long](30GB))
     $capacityRefused = $false
