@@ -5,6 +5,7 @@ on:
       - tools/deployment/**
       - tests/foundation/test_linux_host_qualification.py
       - tests/foundation/test_linux_backup_runner.py
+      - tests/foundation/test_linux_r2_backup.py
       - tests/foundation/test_linux_private_https.py
       - tests/foundation/test_linux_release_profile.py
       - tools/release/verify_ci_gates.py
@@ -45,3 +46,4 @@ jobs:
           python3 tools/foundation/annotated_step.py "Linux release profile" -- python3 -m unittest discover -s tests/foundation -p test_linux_release_profile.py -v
           python3 tools/foundation/annotated_step.py "Private Linux HTTPS preparation" -- python3 -m unittest discover -s tests/foundation -p test_linux_private_https.py -v
           python3 tools/foundation/annotated_step.py "Linux scheduled backup runner" -- python3 -m unittest discover -s tests/foundation -p test_linux_backup_runner.py -v
+          python3 tools/foundation/annotated_step.py "R2 backup transport contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_r2_backup.py -v
