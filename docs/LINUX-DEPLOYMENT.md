@@ -37,6 +37,42 @@ and separately authorized. Preserve a single writable deployment. Recover using
 the authenticated backup and compatible verified release on another host, not
 by copying live database directories or reusing the machine identity.
 
+## Offline staff HTTPS (Linux)
+
+Keep the existing Compose ports loopback-only. On a dedicated local host, the
+administrator can prepare a Caddy configuration without changing the firewall
+or starting a service. Example addresses below are illustrative, not defaults:
+
+    python3 tools/deployment/linux_private_https.py --hostname erp.staff.internal --server-ip 192.168.44.10 --staff-subnet 192.168.44.0/24 --output Caddyfile.staff
+
+Use the actual reserved host IPv4, one approved private staff subnet and
+institute-managed private DNS. The generated configuration binds only to that
+address, rejects other source networks, uses internal TLS and proxies to the
+existing same-origin ERP ingress. It never opens a port or changes DNS.
+The hostname must not conflict with the existing online tunnel hostname.
+
+The authorized Linux administrator installs a supported, trusted Caddy package,
+reviews its version/security status and configures its dedicated unprivileged
+service identity. Validate the new file with the installed Caddy binary
+before placing it in a root-controlled configuration directory. Ensure only
+the service identity can write /var/lib/caddy/toefl-house-erp-private-https
+and no unrelated account can read its private keys. Do not replace an existing
+proxy configuration; use a dedicated instance on the ERP host. Enable only
+TCP 443 to the selected server address from the approved LAN; preserve existing
+secure administrative access and deny guest networks, public forwarding and
+direct ERP ports 8000/9000. Start only after those checks.
+
+The internal CA public root certificate must be distributed only to approved
+staff devices after its fingerprint is independently verified; never export
+the CA private key or bypass certificate warnings. Use individual ERP accounts
+and existing role permissions. Verify on two staff devices, an excluded network,
+and with WAN connectivity disconnected: trusted TLS, correct hostname, allowed
+and denied requests, authentication, CSRF, realtime, attachments, reboot and
+backup. Confirm the application remains in REFUSED mode until all existing
+acceptance requirements are met. Config generation is not network acceptance.
+The configuration and private DNS may be recreated on a replacement host;
+the encrypted ERP recovery set remains the authoritative data transfer.
+
 ## Trial procedure
 
 Use an isolated, dedicated amd64 host. Start with nominal 4 GiB RAM, two vCPUs,
