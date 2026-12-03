@@ -73,6 +73,18 @@ acceptance requirements are met. Config generation is not network acceptance.
 The configuration and private DNS may be recreated on a replacement host;
 the encrypted ERP recovery set remains the authoritative data transfer.
 
+## Unified backup and optional off-site custody
+
+The sole scheduled backup runner exports the native three-role encrypted
+backup and the public-key-encrypted recovery configuration to a separate
+filesystem. The activation receipt references the four-role verified export,
+not the three-role native receipt. The exact current plaintext recovery
+sidecar is removed only after the encrypted copy is checked in both locations;
+older sidecars and partial exports are preserved for review. Cloudflare R2
+must eventually receive copies of these same verified exports, not run a
+second database backup. No R2 account, bucket, credentials or paid service
+is provisioned by this change.
+
 ## Trial procedure
 
 Use an isolated, dedicated amd64 host. Start with nominal 4 GiB RAM, two vCPUs,

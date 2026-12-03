@@ -305,3 +305,64 @@ class LinuxRunnerContracts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NativeReceiptIntegration(unittest.TestCase):
+    def test_native_three_role_receipt_is_not_activation_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            receipt = directory / (BACKUP_SET + "-receipt.json")
+            native = {"schema_version": 2, "backup_set": BACKUP_SET,
+                      "encrypted": True, "verified": True,
+                      "artifacts": [{}, {}, {}]}
+            receipt.write_text(json.dumps(native))
+            self.assertEqual(linux_backup_runner.read_native_receipt(
+                directory, BACKUP_SET), native)
+            native.update(schema_version=1, artifacts=[{}, {}, {}, {}])
+            receipt.write_text(json.dumps(native))
+            with self.assertRaises(ValueError):
+                linux_backup_runner.read_native_receipt(directory, BACKUP_SET)
+
+    @unittest.skipUnless(os.name == "posix", "Linux filesystem semantics")
+    def test_completed_export_retains_encrypted_recovery_and_preserves_old_sidecars(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, destination = root / "source", root / "destination"
+            final = destination / BACKUP_SET
+            source.mkdir()
+            final.mkdir(parents=True)
+            sidecar = source / (BACKUP_SET + "-site_config_backup.json")
+            sidecar.write_text("synthetic secret")
+            receipt = source / (BACKUP_SET + "-receipt.json")
+            artifacts = []
+            for role, suffix in linux_backup_runner.SUFFIXES.items():
+                filename = BACKUP_SET + suffix
+                payload = role.encode()
+                (final / filename).write_bytes(payload)
+                (source / filename).write_bytes(payload)
+                artifacts.append({"role": role, "name": filename,
+                                  "bytes": len(payload),
+                                  "sha256": hashlib.sha256(payload).hexdigest()})
+            native = {"schema_version": 2, "backup_set": BACKUP_SET,
+                      "encrypted": True, "verified": True, "artifacts": artifacts}
+            receipt.write_text(json.dumps(native))
+            (final / receipt.name).write_bytes(receipt.read_bytes())
+            recovery = BACKUP_SET + "-site-config.gpg"
+            (final / recovery).write_bytes(b"synthetic ciphertext")
+            manifest = {"backup_set": BACKUP_SET,
+                        "source_receipt_sha256": linux_backup_runner.sha(receipt),
+                        "artifacts": artifacts + [{
+                            "role": "recovery_config", "name": recovery,
+                            "bytes": 20,
+                            "sha256": linux_backup_runner.sha(final / recovery)}]}
+            manifest["artifacts"][3]["bytes"] = (final / recovery).stat().st_size
+            (final / "export-manifest.json").write_text(json.dumps(manifest))
+            with patch.object(linux_backup_runner, "authenticated_source",
+                              return_value=({role: None for role in linux_backup_runner.SUFFIXES},
+                                            sidecar, receipt)):
+                result = linux_backup_runner.complete_export(
+                    source, destination, BACKUP_SET, manifest)
+            self.assertEqual(len(result["artifacts"]), 4)
+            self.assertFalse(sidecar.exists())
+            self.assertEqual((source / recovery).read_bytes(), (final / recovery).read_bytes())
+            self.assertTrue(receipt.exists())

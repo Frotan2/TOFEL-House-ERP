@@ -28,7 +28,8 @@ from linux_host import (DOCKER, ENV, PROJECT, ROOT, assert_local_engine,
                         assert_trusted_path, require, run)
 from linux_trial_backup import (DATA, new_set, preflight_recovery_key,  # noqa: F401
                                 set_names)
-from portable_backup import FPR, SET, export, sha
+from portable_backup import (FPR, SET, SUFFIXES, authenticated_source, copy_verified,
+                             export, regular, sha, sync_directory)
 
 sys.path.insert(0, str(ROOT / "product"))
 from native_gpg import (authenticate_backup_receipt,  # noqa: E402
@@ -160,12 +161,57 @@ def read_native_receipt(native_dir: Path, backup_set: str) -> dict:
     require(path.is_file() and not path.is_symlink(),
             "Native backup receipt missing")
     receipt = json.loads(path.read_text(encoding="utf-8"))
-    require(isinstance(receipt, dict) and receipt.get("schema_version") == 1
+    require(isinstance(receipt, dict) and receipt.get("schema_version") == 2
+            and receipt.get("backup_set") == backup_set
             and receipt.get("encrypted") is True and receipt.get("verified") is True
             and isinstance(receipt.get("artifacts"), list)
-            and len(receipt.get("artifacts")) == 4,
+            and len(receipt.get("artifacts")) == 3,
             "Native backup receipt incomplete")
     return receipt
+
+
+def complete_export(source: Path, destination: Path, name: str, manifest: dict) -> dict:
+    """Use the verified portable export, not a fictional four-role native receipt.
+
+    Publish the encrypted recovery config back beside the native files before
+    removing only the exact current run's plaintext sidecar. Older sidecars
+    are refused by set_names before backup; interrupted exports are preserved.
+    """
+    found, sidecar, receipt = authenticated_source(source, name)
+    native = read_native_receipt(source, name)
+    sidecar_hash = sha(sidecar)
+    final = destination / name
+    require(manifest.get("backup_set") == name
+            and manifest.get("source_receipt_sha256") == sha(receipt)
+            and manifest.get("artifacts", [])[:3] == native["artifacts"]
+            and len(manifest["artifacts"]) == 4,
+            "Export and native receipt disagree")
+    require(json.loads((final / "export-manifest.json").read_bytes()) == manifest,
+            "Published export manifest changed")
+    recovery = manifest["artifacts"][3]
+    require(recovery["role"] == "recovery_config"
+            and recovery["name"] == name + "-site-config.gpg",
+            "Missing encrypted recovery config")
+    for item in manifest["artifacts"]:
+        path = final / item["name"]
+        require(regular(path).st_size == item["bytes"]
+                and sha(path) == item["sha256"], "Export artifact changed")
+    require(set(found) == set(SUFFIXES)
+            and sha(final / receipt.name) == sha(receipt),
+            "Native receipt copy changed")
+    target = source / recovery["name"]
+    copy_verified(final / recovery["name"], target, recovery["sha256"])
+    # The existing container identity owns native backup files.
+    owner = regular(sidecar)
+    os.chown(target, owner.st_uid, owner.st_gid, follow_symlinks=False)
+    sync_directory(source)
+    require(sha(sidecar) == sidecar_hash and sha(target) == recovery["sha256"],
+            "Recovery material changed; preserve sidecar")
+    require(list(source.glob("*-site_config_backup*.json")) == [sidecar],
+            "Unexpected plaintext sidecars; preserve for review")
+    sidecar.unlink()
+    sync_directory(source)
+    return {"backup_set": name, "artifacts": manifest["artifacts"]}
 
 
 def build_linux_receipt(*, native_receipt: dict, native_receipt_sha256: str,
@@ -287,13 +333,13 @@ def scheduled_backup(destination: Path, public_key: Path, fingerprint: str) -> d
             name = new_set(source, before)
             require(hashlib.sha256(public_key.read_bytes().strip()).hexdigest()
                     == key_hash, "Recovery public key changed")
-            export(source, name, destination, snapshot, fingerprint)
-            native_receipt = read_native_receipt(source, name)
+            manifest = export(source, name, destination, snapshot, fingerprint)
+            native_receipt = complete_export(source, destination, name, manifest)
             secret = read_backup_secret_from_site_config(
                 DATA / "sites" / SITE / "site_config.json")
             receipt = build_linux_receipt(
                 native_receipt=native_receipt,
-                native_receipt_sha256=sha(source / (name + "-receipt.json")),
+                native_receipt_sha256=sha(destination / name / "export-manifest.json"),
                 policy=policy,
                 source_path=str(source),
                 backup_path=str(destination),
