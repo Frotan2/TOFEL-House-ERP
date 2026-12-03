@@ -85,9 +85,15 @@ function createIngress({ web = "http://127.0.0.1:8001", realtime = "http://socke
 	return server;
 }
 
+function workerCount(value) {
+	if (value === undefined) return "2";
+	if (value === "1" || value === "2") return value;
+	throw new Error("Invalid ERP web worker count");
+}
+
 function serve() {
 	const child = spawn("/home/frappe/bench/env/bin/gunicorn", [
-		"--bind", "127.0.0.1:8001", "--workers", "2", "--timeout", "120",
+		"--bind", "127.0.0.1:8001", "--workers", workerCount(process.env.ERP_WEB_WORKERS), "--timeout", "120",
 		"--pythonpath", "/product", "wsgi:application",
 	], { cwd: "/home/frappe/bench/sites", stdio: "inherit" });
 	const server = createIngress({ realtime: process.env.ERP_REALTIME_BACKEND || "http://socketio:9000" });
@@ -109,5 +115,5 @@ function serve() {
 	server.listen(8000, "0.0.0.0");
 }
 
-module.exports = { createIngress };
+module.exports = { createIngress, workerCount };
 if (require.main === module) serve();

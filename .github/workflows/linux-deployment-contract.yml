@@ -49,3 +49,4 @@ jobs:
           python3 tools/foundation/annotated_step.py "Linux scheduled backup runner" -- python3 -m unittest discover -s tests/foundation -p test_linux_backup_runner.py -v
           python3 tools/foundation/annotated_step.py "R2 backup transport contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_r2_backup.py -v
           python3 tools/foundation/annotated_step.py "R2 optional scheduling contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_r2_schedule.py -v
+          node -e 'const assert = require("node:assert/strict"); const {workerCount} = require("./product/web.cjs"); assert.equal(workerCount(undefined), "2"); assert.equal(workerCount("1"), "1"); assert.equal(workerCount("2"), "2"); assert.throws(() => workerCount("0")); assert.throws(() => workerCount("--bad"));'

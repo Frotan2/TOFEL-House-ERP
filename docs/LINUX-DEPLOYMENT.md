@@ -133,6 +133,21 @@ object limit deliberately avoids multipart staging and large memory use.
 No real institutional data until physical host and independent restore
 acceptance, including downloading and restoring an R2 set on another host.
 
+## Fresh lightweight Linux trial profile
+
+On a nominal 4 GiB host below 7 GiB, a new synthetic-only trial uses one
+Gunicorn worker and conservative MariaDB buffer/connection/table-cache
+settings. On larger hosts the existing Compose defaults remain unchanged.
+All eight existing services remain present; no hard container memory limit,
+Redis eviction, database deletion, public port or change to existing
+deployments is introduced. The root-owned exact Compose override in
+product/data/.linux-compose-profile.json is validated whenever linux_host.py
+runs Compose. Existing site maintenance must preserve this override;
+production update support remains gated. Compare real memory, swap,
+concurrent request latency and background-job completion under representative
+synthetic workloads before any operational acceptance. A lower worker count
+can trade concurrency for lower memory; no performance claim is made.
+
 ## Trial procedure
 
 Use an isolated, dedicated amd64 host. Start with nominal 4 GiB RAM, two vCPUs,
