@@ -134,3 +134,29 @@ class LinuxHostQualification(unittest.TestCase):
         services[2]["oom_killed"] = False
         services.pop()
         self.assertEqual(host.service_readiness(report), "incomplete")
+
+
+class LightweightLinuxProfile(unittest.TestCase):
+    def test_preserves_required_services_and_database_encoding(self):
+        profile = host.lightweight_override()["services"]
+        self.assertEqual(set(profile), {"web", "db"})
+        self.assertEqual(profile["web"]["environment"]["ERP_WEB_WORKERS"], "1")
+        self.assertIn("--character-set-server=utf8mb4", profile["db"]["command"])
+        self.assertIn("--collation-server=utf8mb4_unicode_ci", profile["db"]["command"])
+        self.assertIn("--innodb-buffer-pool-size=128M", profile["db"]["command"])
+        self.assertNotIn("mem_limit", profile["db"])
+
+    def test_compose_override_is_exact_or_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "product" / "data"
+            data.mkdir(parents=True)
+            path = data / ".linux-compose-profile.json"
+            self.assertEqual(len(host.compose_files(root)), 2)
+            path.write_text(json.dumps(host.lightweight_override()))
+            with patch.object(host, "assert_trusted_path") as trust:
+                self.assertEqual(host.compose_files(root)[-1], str(path))
+                trust.assert_called_once_with(path)
+                path.write_text('{"services":{"db":{"command":["unsafe"]}}}')
+                with self.assertRaises(host.QualificationRefused):
+                    host.compose_files(root)

@@ -131,9 +131,36 @@ def assert_trusted_path(path):
                 and not st.st_mode & 0o022, "Use root-owned, non-writable deployment paths")
 
 
+def lightweight_override():
+    """Conservative Linux trial profile, not a production capacity guarantee."""
+    return {"services": {
+        "web": {"environment": {"ERP_WEB_WORKERS": "1"}},
+        "db": {"command": [
+            "--character-set-server=utf8mb4",
+            "--collation-server=utf8mb4_unicode_ci",
+            "--innodb-buffer-pool-size=128M",
+            "--max-connections=40",
+            "--table-open-cache=400",
+        ]},
+    }}
+
+
+def compose_files(root):
+    base = root / "product" / "docker-compose.yml"
+    override = root / "product" / "data" / ".linux-compose-profile.json"
+    files = ["-f", str(base)]
+    if os.path.lexists(override):
+        assert_trusted_path(override)
+        require(override.is_file() and override.stat().st_size <= 16384
+                and json.loads(override.read_text()) == lightweight_override(),
+                "Unknown Linux capacity override; preserve installation")
+        files += ["-f", str(override)]
+    return files
+
+
 def compose(*args, timeout=60):
     return docker("compose", "--project-name", PROJECT, "--env-file", "/dev/null",
-                  "-f", str(ROOT / "product" / "docker-compose.yml"), *args, timeout=timeout)
+                  *compose_files(ROOT), *args, timeout=timeout)
 
 
 def capacity_profile(ram_bytes):
@@ -196,7 +223,7 @@ def service_readiness(report):
 
 
 def fresh_trial(release, manifest_hash, revision):
-    assert_local_engine()
+    info = assert_local_engine()
     assert_trusted_path(ROOT)
     assert_trusted_path(release)
     for f in (ROOT / "product" / "docker-compose.yml",
@@ -219,6 +246,15 @@ def fresh_trial(release, manifest_hash, revision):
             "Existing application image; use a clean dedicated trial host")
     data.mkdir(mode=0o700)
     (data / ".installation-claim").mkdir(mode=0o700)
+    # Only fresh synthetic trials use the automatic capacity profile.
+    # Existing deployments are never rewritten or tuned by this entry point.
+    if capacity_profile(info["MemTotal"]) == "lightweight-trial":
+        with (data / ".linux-compose-profile.json").open("x", encoding="utf-8") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            json.dump(lightweight_override(), stream, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
     for name in ("sites", "logs", "activation", "secrets"):
         (data / name).mkdir(mode=0o700 if name == "secrets" else 0o755)
     # Bootstrap runs as frappe (UID 1000). Its bind-mounted credential file
