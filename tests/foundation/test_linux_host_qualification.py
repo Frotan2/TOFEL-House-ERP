@@ -78,3 +78,59 @@ class LinuxHostQualification(unittest.TestCase):
         self.assertNotIn("PrivateField", json.dumps(report))
         self.assertIn("toefl-house-erp-db", report["missing_services"])
         self.assertEqual([c[0] for c in calls], ["ps", "inspect", "stats"])
+
+
+    def test_capacity_profiles_do_not_authorize_production(self):
+        for gib, expected in [(2, "below-trial-minimum"), (4, "lightweight-trial"),
+                              (8, "standard-trial"), (16, "higher-capacity-trial")]:
+            with self.subTest(gib=gib):
+                self.assertEqual(host.capacity_profile(gib * host.GIB), expected)
+
+    def test_preflight_reports_existing_storage_without_mutating(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "product" / "data").mkdir(parents=True)
+            with patch.object(host, "ROOT", root), \
+                 patch.object(host, "assert_local_engine", return_value={}), \
+                 patch.object(host, "assert_trusted_path"), \
+                 patch.object(host, "docker", return_value="") as docker:
+                with self.assertRaisesRegex(host.QualificationRefused, "Existing or partial"):
+                    host.preflight_report()
+                self.assertEqual([call.args[:2] for call in docker.call_args_list],
+                                 [("volume", "ls"), ("ps", "-a")])
+                self.assertTrue((root / "product" / "data").is_dir())
+
+    def test_preflight_fresh_report_is_advisory_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            info = {"MemTotal": 4 * host.GIB, "NCPU": 2, "DockerRootDir": str(root)}
+            with patch.object(host, "ROOT", root), \
+                 patch.object(host, "assert_local_engine", return_value=info), \
+                 patch.object(host, "assert_trusted_path"), \
+                 patch.object(host, "docker", return_value=""):
+                report = host.preflight_report()
+            self.assertEqual(report["profile"], "lightweight-trial")
+            self.assertEqual(report["production_authorization"], "REJECT")
+            self.assertFalse((root / "product").exists())
+
+    def test_service_readiness_fails_closed(self):
+        services = []
+        for name in ("bootstrap", "web", "worker", "scheduler", "socketio", "db",
+                     "redis-queue", "redis-cache"):
+            services.append({"name": host.PROJECT + "-" + name,
+                             "state": "exited" if name == "bootstrap" else "running",
+                             "health": "not configured" if name in {
+                                 "bootstrap", "worker", "scheduler"} else "healthy",
+                             "oom_killed": False, "exit_code": 0})
+        report = {"services": services, "missing_services": []}
+        self.assertEqual(host.service_readiness(report), "local-services-observed-ready")
+        services[1]["health"] = "not configured"
+        self.assertEqual(host.service_readiness(report), "needs-review")
+        services[1]["health"] = "starting"
+        self.assertEqual(host.service_readiness(report), "starting")
+        services[1]["health"] = "healthy"
+        services[2]["oom_killed"] = True
+        self.assertEqual(host.service_readiness(report), "needs-review")
+        services[2]["oom_killed"] = False
+        services.pop()
+        self.assertEqual(host.service_readiness(report), "incomplete")

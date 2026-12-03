@@ -92,3 +92,9 @@ activation authority.
 Requalify the canonical Linux release after isolating Owned suite runs by
 ref, SHA, event and run ID. Concurrent push and fallback dispatch must not
 cancel each other. Preserve all exact-SHA gates and production holds.
+
+## Local institute host readiness (2026-12-03)
+
+Requalify the existing Linux release after adding safe fresh-host inventory,
+resource-profile reporting and local service readiness diagnostics. Preserve
+all activation, backup and exact-source verification gates.

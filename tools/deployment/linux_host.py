@@ -30,9 +30,13 @@ DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
 GIB = 1024**3
 
 
+class QualificationRefused(ValueError):
+    """Fixed, credential-free operator diagnostic from a qualification guard."""
+
+
 def require(ok, message):
     if not ok:
-        raise ValueError(message)
+        raise QualificationRefused(message)
 
 
 def digest(path):
@@ -130,6 +134,65 @@ def assert_trusted_path(path):
 def compose(*args, timeout=60):
     return docker("compose", "--project-name", PROJECT, "--env-file", "/dev/null",
                   "-f", str(ROOT / "product" / "docker-compose.yml"), *args, timeout=timeout)
+
+
+def capacity_profile(ram_bytes):
+    """Advisory classification, never a production capacity approval."""
+    if ram_bytes < 3500 * 1024**2:
+        return "below-trial-minimum"
+    if ram_bytes < 7 * GIB:
+        return "lightweight-trial"
+    if ram_bytes < 14 * GIB:
+        return "standard-trial"
+    return "higher-capacity-trial"
+
+
+def preflight_report():
+    """Read-only inventory; no removal, installation or activation."""
+    info = assert_local_engine()
+    data = ROOT / "product" / "data"
+    assert_trusted_path(ROOT)
+    volumes = docker("volume", "ls", "--format", "{{.Name}}").splitlines()
+    containers = docker("ps", "-a", "--format", "{{.Names}}").splitlines()
+    assert_fresh(data, volumes, containers)
+    require(not docker("image", "ls", "--quiet", TAG).strip(),
+            "Existing application image; preserve it and use the recovery or maintenance path")
+    return {"status": "fresh-trial preflight only",
+            "profile": capacity_profile(info["MemTotal"]),
+            "ram_bytes": info["MemTotal"], "cpus": info["NCPU"],
+            "installation_free_bytes": shutil.disk_usage(ROOT).free,
+            "docker_free_bytes": shutil.disk_usage(info["DockerRootDir"]).free,
+            "production_authorization": "REJECT",
+            "next_step": "Verify the exact release and run fresh-trial with --synthetic-only"}
+
+
+def service_readiness(report):
+    """Classify local observations; never authorize real data."""
+    expected = {PROJECT + "-" + name for name in (
+        "bootstrap", "web", "worker", "scheduler", "socketio", "db",
+        "redis-queue", "redis-cache")}
+    services = report["services"]
+    by_name = {item["name"]: item for item in services}
+    if set(by_name) != expected or len(by_name) != len(services) or report["missing_services"]:
+        return "incomplete"
+    if any(item["oom_killed"] or item["exit_code"] != 0 for item in services):
+        return "needs-review"
+    bootstrap = by_name[PROJECT + "-bootstrap"]
+    if bootstrap["state"] != "exited":
+        return "starting"
+    for name in expected - {PROJECT + "-bootstrap"}:
+        item = by_name[name]
+        if item["state"] != "running":
+            return "needs-review"
+        if item["health"] == "unhealthy":
+            return "needs-review"
+        if item["health"] == "starting":
+            return "starting"
+        if name.rsplit(PROJECT + "-", 1)[-1] in {
+                "web", "socketio", "db", "redis-queue", "redis-cache"}:
+            if item["health"] != "healthy":
+                return "needs-review"
+    return "local-services-observed-ready"
 
 
 def fresh_trial(release, manifest_hash, revision):
@@ -231,7 +294,7 @@ def resource_snapshot():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("verify", "preflight", "fresh-trial", "resources"))
+    parser.add_argument("command", choices=("verify", "preflight", "fresh-trial", "resources", "status"))
     parser.add_argument("--release", type=Path)
     parser.add_argument("--manifest-sha256")
     parser.add_argument("--revision")
@@ -241,10 +304,14 @@ def main():
         if a.command == "resources":
             print(json.dumps(resource_snapshot(), indent=2))
             return 0
+        if a.command == "status":
+            report = resource_snapshot()
+            readiness = service_readiness(report)
+            print(json.dumps({"readiness": readiness, "observations": report,
+                              "production_authorization": "REJECT"}, indent=2))
+            return 0 if readiness == "local-services-observed-ready" else 1
         if a.command == "preflight":
-            info = assert_local_engine()
-            print(json.dumps({"ram_bytes": info["MemTotal"], "cpus": info["NCPU"],
-                              "status": "trial preflight only"}))
+            print(json.dumps(preflight_report(), indent=2))
             return 0
         require(a.release and a.manifest_sha256 and a.revision, "Release identity arguments required")
         if a.command == "verify":
@@ -254,6 +321,12 @@ def main():
             require(a.synthetic_only, "Explicit --synthetic-only is required")
             fresh_trial(a.release.absolute(), a.manifest_sha256, a.revision)
         return 0
+    except QualificationRefused as exc:
+        # Only the fixed messages passed to require() are emitted. Never emit
+        # arbitrary subprocess output, paths, malformed input or secret data.
+        print("Qualification refused: " + str(exc), file=sys.stderr)
+        print("No cleanup attempted; preserve existing and partial storage.", file=sys.stderr)
+        return 1
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         print("Qualification refused or interrupted. No cleanup attempted; "
               "preserve existing and partial storage. Review securely.", file=sys.stderr)
