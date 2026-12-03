@@ -85,6 +85,47 @@ must eventually receive copies of these same verified exports, not run a
 second database backup. No R2 account, bucket, credentials or paid service
 is provisioned by this change.
 
+## Optional Cloudflare R2 off-site transport
+
+Use the existing separate-filesystem backup export. Do not run a second
+database backup. The optional Linux R2 adapter verifies the native receipt
+and all four ciphertext hashes, uploads only the six allowlisted export
+files, uses conditional create-only writes, reads back every object to
+verify SHA-256, and writes the completion manifest last. It retries partial
+uploads without replacing existing objects. A failed transfer preserves all
+local exports. No deletion, public access, AWS infrastructure, or R2 bucket
+provisioning is performed.
+
+Before enabling it, obtain explicit approval of the account billing setup,
+confirm remaining account-wide free allowance and create a dedicated
+private Standard bucket with one authorized uploader and no other writers.
+Use a bucket-scoped R2 object read/write credential, never an account-wide
+API token. Store settings as a root-owned 0600 JSON file in a root-controlled
+directory: account_id, bucket, access_key_id, secret_access_key,
+recovery_fingerprint. Never paste secrets into chat or put them in Git.
+Use an independently managed, supported boto3/botocore installation in a
+dedicated Python environment; the SDK must support conditional PutObject.
+Qualify the exact SDK version before installing it on the appliance.
+
+Run with that environment's Python and authorized root:
+
+    python3 tools/deployment/linux_r2_backup.py --config /etc/toefl-house/r2.json --backup-directory /mnt/backup/erp
+
+This scans complete local exports, oldest first, and is safe to retry after
+network recovery. Schedule the same transport independently of the nightly
+database backup using a root-controlled systemd service and timer only after
+a synthetic end-to-end R2 trial. The local backup remains the source of truth
+and continues regardless of network availability. No timer is installed by
+the transport. For a strict no-cost requirement keep R2 disabled unless
+the Owner approves billing exposure: the fixed 8,000,000,000-byte cap is
+a dedicated-bucket storage guard, NOT an account-wide billing hard limit.
+Other buckets, API operations, provider pricing or external writers can
+cause charges. When full, stop cloud uploads and preserve local copies;
+never automatically delete a remote backup to make space. The 4 GB single
+object limit deliberately avoids multipart staging and large memory use.
+No real institutional data until physical host and independent restore
+acceptance, including downloading and restoring an R2 set on another host.
+
 ## Trial procedure
 
 Use an isolated, dedicated amd64 host. Start with nominal 4 GiB RAM, two vCPUs,

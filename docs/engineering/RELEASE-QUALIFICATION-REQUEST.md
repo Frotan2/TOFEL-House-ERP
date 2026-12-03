@@ -110,3 +110,9 @@ is granted by the preparatory tool.
 Qualify the actual native three-role receipt to four-role portable export
 transition and preserve the existing activation restrictions. No production
 or R2 authorization is implied.
+
+## Optional R2 encrypted export transport (2026-12-03)
+
+Qualify the create-only, bounded off-site replication adapter and its mocked
+remote tests. The adapter does not authorize actual Cloudflare provisioning,
+charges, credentials, data upload, or production activation.
