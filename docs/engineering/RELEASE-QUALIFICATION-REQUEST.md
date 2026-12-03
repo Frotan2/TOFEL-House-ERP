@@ -98,3 +98,9 @@ cancel each other. Preserve all exact-SHA gates and production holds.
 Requalify the existing Linux release after adding safe fresh-host inventory,
 resource-profile reporting and local service readiness diagnostics. Preserve
 all activation, backup and exact-source verification gates.
+
+## Local offline staff HTTPS preparation (2026-12-03)
+
+Qualify private Linux HTTPS config generation and fail-closed address checks.
+No public access, activation, certificate trust, or actual host acceptance
+is granted by the preparatory tool.
