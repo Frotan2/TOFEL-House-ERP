@@ -86,3 +86,9 @@ same complete Linux release chain on the resulting main revision, with the
 shared image runtime rehearsal and an attested synthetic-only Linux
 artifact. Production authorization remains REJECT; the runner grants no
 activation authority.
+
+## Exact-source concurrency correction (2026-12-03)
+
+Requalify the canonical Linux release after isolating Owned suite runs by
+ref, SHA, event and run ID. Concurrent push and fallback dispatch must not
+cancel each other. Preserve all exact-SHA gates and production holds.

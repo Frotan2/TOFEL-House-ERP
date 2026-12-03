@@ -153,6 +153,15 @@ class ReleaseImageTriggerContract(unittest.TestCase):
                 self.assertIn("${{ github.ref }}", group)
                 self.assertIn("${{ github.sha }}", group)
 
+    def test_owned_suite_push_and_dispatch_cannot_cancel_each_other(self):
+        workflow = (WORKFLOWS / "owned-suite.yml").read_text(encoding="utf-8")
+        concurrency = workflow.split("\nconcurrency:\n", 1)[1].split("\njobs:", 1)[0]
+        group = next(line for line in concurrency.splitlines() if line.startswith("  group: "))
+        for expression in ("github.ref", "github.sha", "github.event_name", "github.run_id"):
+            self.assertIn(expression, group)
+        self.assertIn("cancel-in-progress: false", concurrency)
+        self.assertNotIn("cancel-in-progress: true", concurrency)
+
     def test_product_image_keeps_exact_sha_release_gates(self):
         workflow = (WORKFLOWS / "product-image.yml").read_text(encoding="utf-8")
         self.assertIn("python3 tools/release/verify_ci_gates.py --ensure-started", workflow)

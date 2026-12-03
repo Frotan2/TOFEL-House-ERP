@@ -12,8 +12,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: owned-suite-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: true
+  # Push and fallback dispatch can arrive simultaneously for the same SHA.
+  # Do not let either event cancel the other exact-source qualification.
+  group: owned-suite-${{ github.ref }}-${{ github.sha }}-${{ github.event_name }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   owned-suite:
