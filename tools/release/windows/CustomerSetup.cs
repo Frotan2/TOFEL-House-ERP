@@ -45,6 +45,8 @@ public class CustomerSetup {
 #endif
             if (serviceRequested && !existing)
                 throw new Exception("No existing ERP installation was found. No site was created.");
+            if (serviceRequested && !SupportsEmbeddedServicing())
+                throw new Exception("This internal Setup cannot update an existing ERP. Use the existing launcher and an approved signed update. No installation was changed.");
             byte[] expected = new byte[32];
             long length;
             using (FileStream input = File.OpenRead(exe)) {
@@ -70,6 +72,17 @@ public class CustomerSetup {
                         // or installation claim exists, resume the guarded first
                         // installation. Existing or partial sites are launch-only.
                         Launch(target, sameFactory && !serviceRequested && CanResumeUnclaimedSetup(target));
+                        return;
+                    }
+                    if (!SupportsEmbeddedServicing()) {
+                        // Factory-only internal EXEs cannot carry an authenticated
+                        // servicing bundle. Do not allocate staging space or offer
+                        // an update that this executable cannot authorize.
+                        if (MessageBox.Show(
+                            "An existing TOEFL House ERP installation was found. This internal Setup is for fresh installation only; it cannot update or repair your existing database. Open your existing ERP launcher to check for updates or use Repair with authorized support? No files will be replaced by Setup.",
+                            "Existing TOEFL House ERP", MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                            Launch(target, false);
                         return;
                     }
                     if (!serviceRequested && MessageBox.Show(
@@ -163,6 +176,14 @@ public class CustomerSetup {
             try { if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* An interrupted staging directory is never published. */ }
         }
     }
+    public static bool SupportsEmbeddedServicing() {
+#if INTERNAL_UNSIGNED_SETUP
+        return false;
+#else
+        return true;
+#endif
+    }
+
     public static void RequireFreshInstallDisk(long availableBytes) {
         if (availableBytes < 30L * 1024 * 1024 * 1024)
             throw new Exception("This central computer needs at least 30 GB of free space on the Windows installation drive. Free space first, then reopen Setup. No files have been installed.");

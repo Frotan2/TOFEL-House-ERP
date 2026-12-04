@@ -11,6 +11,13 @@ its migrating mode requires a new explicit decision, verified key custody,
 source-matched restore evidence and a fresh authenticated backup. Ordinary
 updates continue to use the existing recovery authorization requirements.
 
+When a different internal factory Setup detects an existing installation, it
+offers to open the existing launcher without extracting or replacing the
+installed payload. The unsigned factory executable cannot perform embedded
+servicing; even an explicit servicing command is refused. Repair remains
+a support-supervised action in the existing launcher, not a database restore.
+The separate signed servicing route retains its existing authorization checks.
+
 This guide describes the **English-language** customer workflow and the
 separate provider-only procedure. It is not permission to activate updates.
 
