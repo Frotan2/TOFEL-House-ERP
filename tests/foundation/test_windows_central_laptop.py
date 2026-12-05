@@ -13,14 +13,20 @@ class CentralLaptopContracts(unittest.TestCase):
         assert "if ($restart) { exit 3010 }\n    }\n    if ($needs.docker)" in source
 
 
-    def test_staff_mode_and_connector_are_separate_from_database(self):
+    def test_single_install_route_and_connector_are_separate_from_database(self):
         setup = (ROOT / "tools/release/windows/CustomerSetup.cs").read_text(encoding="utf-8-sig")
-        assert setup.index("CreateStaffShortcut(desktop)") < setup.index("Directory.CreateDirectory(parent)")
-        assert "ChooseInstallationMode()" in setup
-        assert "Install central ERP" in setup
-        assert "Create staff login shortcut" in setup
-        assert "FileMode.CreateNew" in setup
-        assert "URL=https://erp.toeflhouse.com/" in setup
+        assert setup.index("!ConfirmFreshInstallation()") < setup.index("Directory.CreateDirectory(parent)")
+        assert 'Name = "InstallSetup"' in setup
+        assert 'DialogResult = DialogResult.OK' in setup
+        assert "ChooseInstallationMode()" not in setup
+        assert "CreateStaffShortcut" not in setup
+        assert "RadioButton" not in setup
+        assert "SupportsEmbeddedServicing()" in setup
+        guide = (ROOT / "docs/INSTALL-NEW-INSTITUTE-PC.md").read_text(encoding="utf-8")
+        assert "Staff use a browser" in guide
+        online = (ROOT / "tools/release/windows/OnlineSetup.cs").read_text(encoding="utf-8")
+        assert online.index("RefuseExistingInstallation(root);") < online.index("OnlineDownloader.Download(plan, root, worker)")
+        assert online.index("CheckHostCapacity(plan, root);") < online.index("OnlineDownloader.Download(plan, root, worker)")
         connector = (ROOT / "tools/release/windows/Online Access Setup.ps1").read_text(encoding="utf-8-sig")
         assert "Get-FileHash" in connector
         assert "UseSystemPasswordChar = $true" in connector

@@ -64,6 +64,13 @@ try {
         }
     }
     $exe = Build 'valid' $hash
+    # The space budget must account for the download in addition to the
+    # factory's 30 GiB requirement, with an exact one-byte boundary.
+    $minimum = [long](30GB + $data.Length)
+    & $exe --probe-capacity ([string]$minimum)
+    if ($LASTEXITCODE -ne 0) { throw 'Exact capacity boundary refused.' }
+    & $exe --probe-capacity ([string]($minimum - 1))
+    if ($LASTEXITCODE -eq 0) { throw 'Insufficient capacity accepted.' }
     # Also compile the ACTUAL production symbol set, not only TEST_BUILD.
     # No untrusted offline EXE is launched; signing belongs to the provider.
     $productionSource = Join-Path $work 'valid.txt'
