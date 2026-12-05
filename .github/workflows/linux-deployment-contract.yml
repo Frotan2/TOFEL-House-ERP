@@ -21,6 +21,7 @@ on:
       - main
       - work
       - fix/**
+      - maintenance/final-repository-cleanup
       - improve/central-laptop-installation
       - integration/**
   workflow_dispatch:
