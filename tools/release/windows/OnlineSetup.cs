@@ -154,7 +154,7 @@ internal static class OnlineDownloader {
                 // A corrupt digest-named cache would otherwise prevent every retry.
                 // Remove ONLY this untrusted download; never an installed site.
                 File.Delete(destination);
-                throw new InvalidDataException("The cached download was damaged and removed. Click Download & Install to retry.");
+                throw new InvalidDataException("The cached download was damaged and removed. Click Retry to try again.");
             }
 #if !TEST_BUILD
             // Trust failures are not treated as ordinary cache corruption.
@@ -167,7 +167,7 @@ internal static class OnlineDownloader {
         if (offset > plan.Bytes) {
             // An oversized partial is unrecoverable with HTTP Range.
             File.Delete(part);
-            throw new InvalidDataException("The partial download was invalid and removed. Click Download & Install to retry.");
+            throw new InvalidDataException("The partial download was invalid and removed. Click Retry to try again.");
         }
         if (offset != plan.Bytes) {
             // TLS 1.2 required by GitHub. HttpWebRequest handles HTTPS redirects,
@@ -268,17 +268,34 @@ public sealed class OnlineSetup : Form {
     internal OnlineSetup(OnlinePlan plan, string root) {
         this.plan = plan; this.root = root;
         Text = "The TOEFL House | Online Setup";
-        Width = 500; Height = 230;
+        ClientSize = new System.Drawing.Size(560, 270);
+        Font = new System.Drawing.Font("Segoe UI", 10);
+        BackColor = System.Drawing.Color.White;
+        AutoScaleMode = AutoScaleMode.Font;
+        MinimizeBox = false;
+        try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        status.SetBounds(20, 15, 440, 66);
-        status.Text = "Download and install the verified TOEFL House ERP package.\r\nInternet is required for the first download. Existing ERP data is preserved.";
-        progress.SetBounds(20, 88, 440, 22);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 16), ColumnCount = 1, RowCount = 4 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        var heading = new Label { Dock = DockStyle.Fill, Text = "Welcome to TOEFL House ERP", Font = new System.Drawing.Font("Segoe UI", 18, System.Drawing.FontStyle.Bold), ForeColor = System.Drawing.Color.FromArgb(228, 6, 19), TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
+        status.Dock = DockStyle.Fill;
+        status.Text = "Setup downloads and installs the verified application and its required components. Internet access is required. Existing ERP data is preserved.";
+        progress.Dock = DockStyle.Fill;
+        progress.Margin = new Padding(0, 6, 0, 10);
         progress.Minimum = 0; progress.Maximum = 100;
-        start.Text = "Download & Install"; start.SetBounds(20, 125, 230, 35);
-        cancel.Text = "Close"; cancel.SetBounds(265, 125, 195, 35);
-        Controls.Add(status); Controls.Add(progress); Controls.Add(start); Controls.Add(cancel);
+        start.Text = "Install"; start.Width = 112; start.Height = 36;
+        cancel.Text = "Cancel"; cancel.Width = 112; cancel.Height = 36;
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
+        buttons.Controls.Add(cancel); buttons.Controls.Add(start);
+        layout.Controls.Add(heading, 0, 0); layout.Controls.Add(status, 0, 1); layout.Controls.Add(progress, 0, 2); layout.Controls.Add(buttons, 0, 3);
+        Controls.Add(layout);
+        AcceptButton = start;
         worker.WorkerReportsProgress = true; worker.WorkerSupportsCancellation = true;
         worker.DoWork += (sender, args) => {
             try { args.Result = OnlineDownloader.Download(plan, root, worker); }
@@ -286,18 +303,26 @@ public sealed class OnlineSetup : Form {
         };
         worker.ProgressChanged += (sender, args) => {
             progress.Value = Math.Max(0, Math.Min(100, args.ProgressPercentage));
-            status.Text = "Downloading verified offline installation package: " + progress.Value + "%\r\nDo not turn off this computer.";
+            status.Text = progress.Value == 100
+                ? "Download complete. Verifying the application before installation..."
+                : "Downloading application: " + progress.Value + "%";
         };
         worker.RunWorkerCompleted += (sender, args) => {
             start.Enabled = true; cancel.Enabled = true; cancel.Text = "Close";
             if (args.Error != null) {
-                status.Text = "Download failed. No ERP database was changed.";
-                MessageBox.Show(args.Error.Message, "TOEFL House Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                status.Text = "Setup could not complete the download. Your ERP data is unchanged.";
+                start.Text = "Retry";
+                // Keep a support-safe reason without exposing credentials or URLs.
+                if (args.Error is WebException || args.Error is IOException)
+                    status.Text = "Check your internet connection and available disk space, then click Retry. Your ERP data is unchanged.";
+                else if (args.Error is InvalidDataException)
+                    status.Text = "The application could not be verified. Click Retry or contact your provider. No unverified software was installed.";
             } else if (args.Cancelled) {
-                status.Text = "Download cancelled. Reopen Setup to resume.";
+                status.Text = "Download paused. Click Resume to continue where you stopped.";
+                start.Text = "Resume";
             } else {
                 try {
-                    status.Text = "Verified package. Opening the offline installer...";
+                    status.Text = "Application verified. Starting installation...";
                     string file = (string)args.Result;
                     Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
                     Close();
@@ -307,8 +332,9 @@ public sealed class OnlineSetup : Form {
             }
         };
         start.Click += (sender, args) => {
-            start.Enabled = false; cancel.Text = "Cancel download";
-            status.Text = "Connecting to verified release...";
+            start.Enabled = false; cancel.Enabled = true; cancel.Text = "Pause";
+            progress.Value = 0;
+            status.Text = "Connecting securely...";
             worker.RunWorkerAsync();
         };
         cancel.Click += (sender, args) => {

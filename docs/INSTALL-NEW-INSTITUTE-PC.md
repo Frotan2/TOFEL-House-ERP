@@ -20,10 +20,15 @@ the ERP refuses real business use.
 
 Obtain the Setup EXE from the institute's trusted GitHub build and confirm
 the EXE's SHA-256 against its trusted build record before opening it.
-Double-click **TOEFL-House-ERP-Setup.exe**. Select **Install central ERP**
-on the designated host only, click **Next**, review the summary and click
-**Install**. Setup handles the required components and displays progress.
-Staff computers may instead select the browser shortcut option.
+Double-click **TOEFL-House-ERP-Setup.exe** on the designated central PC
+and click **Install**. Setup handles required components and displays progress.
+No installation type or feature selection is needed. Staff use a browser
+and do not run Setup.
+
+The preferred future delivery is the small publisher-signed online Setup.
+It downloads a specific, verified signed package with resume support.
+Until publisher signing and release qualification are complete, only the
+published internal Setup is available; it is not an authorized updater.
 - If Windows shows "Windows protected your PC", use **More info → Run anyway**
   only after confirming the file's origin and integrity. This internal build
   has no publisher certificate. Setup separately checks its embedded payload.

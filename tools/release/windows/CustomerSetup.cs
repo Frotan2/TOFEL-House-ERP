@@ -32,16 +32,7 @@ public class CustomerSetup {
             string target = Path.Combine(parent, "Customer");
             bool existing = Directory.Exists(target);
 #if INTERNAL_UNSIGNED_SETUP
-            if (!existing && !serviceRequested) {
-                var mode = ChooseInstallationMode();
-                if (mode == DialogResult.Cancel) return;
-                if (mode == DialogResult.No) {
-                    string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                    CreateStaffShortcut(desktop);
-                    MessageBox.Show("Staff shortcut ready. Open TOEFL House ERP Online on your desktop after the central server is connected and your administrator grants access. No local ERP was installed.", "TOEFL House ERP", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-            }
+            if (!existing && !serviceRequested && !ConfirmFreshInstallation()) return;
 #endif
             if (serviceRequested && !existing)
                 throw new Exception("No existing ERP installation was found. No site was created.");
@@ -192,18 +183,20 @@ public class CustomerSetup {
         if (availableBytes < 30L * 1024 * 1024 * 1024)
             throw new Exception("This central computer needs at least 30 GB of free space on the Windows installation drive. Free space first, then reopen Setup. No files have been installed.");
     }
-    private static DialogResult ChooseInstallationMode() {
-        using (var dialog = CreateInstallationWizard()) return dialog.ShowDialog();
+    private static bool ConfirmFreshInstallation() {
+        using (var dialog = CreateInstallationWizard())
+            return dialog.ShowDialog() == DialogResult.OK;
     }
 
-    // One predictable welcome/review sequence. No extraction or shortcut
-    // creation happens until the operator explicitly confirms the final page.
+    // One product, one installation route. Staff use their browser; Setup
+    // never offers roles, component selection, shortcuts or custom paths.
+    // The signed online bootstrap obtains its own consent before downloading;
+    // the unsigned internal factory build obtains consent here.
     public static Form CreateInstallationWizard() {
         var dialog = new Form {
             Text = "TOEFL House ERP | Setup",
             StartPosition = FormStartPosition.CenterScreen,
-            ClientSize = new System.Drawing.Size(620, 395),
-            MinimumSize = new System.Drawing.Size(636, 434),
+            ClientSize = new System.Drawing.Size(560, 300),
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false,
             AutoScaleMode = AutoScaleMode.Font,
@@ -214,70 +207,20 @@ public class CustomerSetup {
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 16), ColumnCount = 1, RowCount = 4 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
-        var heading = new Label { Dock = DockStyle.Fill, Text = "Welcome to TOEFL House ERP", Font = new System.Drawing.Font("Segoe UI", 19, System.Drawing.FontStyle.Bold), ForeColor = System.Drawing.Color.FromArgb(228, 6, 19), TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
-        var detail = new Label { Dock = DockStyle.Fill, Text = "Step 1 of 2  •  Choose installation type" };
-        var choices = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
-        choices.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        choices.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-        choices.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
-        choices.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-        choices.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var central = new RadioButton { Name = "CentralRole", Text = "Install central ERP", Dock = DockStyle.Fill, Checked = true, AccessibleDescription = "Install the local ERP and its required components on one dedicated computer." };
-        var centralDetail = new Label { Text = "For the main institute computer. Requires 8 GB RAM, 30 GiB free space and Windows administrator approval.", Dock = DockStyle.Fill, Padding = new Padding(22, 0, 0, 0) };
-        var staff = new RadioButton { Name = "StaffRole", Text = "Create staff login shortcut", Dock = DockStyle.Fill, AccessibleDescription = "Create a browser shortcut without installing the server." };
-        var staffDetail = new Label { Text = "For staff computers. No local database or additional software is installed.", Dock = DockStyle.Fill, Padding = new Padding(22, 0, 0, 0) };
-        choices.Controls.Add(central, 0, 0); choices.Controls.Add(centralDetail, 0, 1);
-        choices.Controls.Add(staff, 0, 2); choices.Controls.Add(staffDetail, 0, 3);
-        var review = new Label { Name = "ReviewText", Dock = DockStyle.Fill, Visible = false, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
-        var body = new Panel { Dock = DockStyle.Fill };
-        body.Controls.Add(review); body.Controls.Add(choices);
+        var heading = new Label { Dock = DockStyle.Fill, Text = "Welcome to TOEFL House ERP", Font = new System.Drawing.Font("Segoe UI", 18, System.Drawing.FontStyle.Bold), ForeColor = System.Drawing.Color.FromArgb(228, 6, 19), TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
+        var intro = new Label { Dock = DockStyle.Fill, Text = "Setup will install your institute management system and prepare the required components automatically.\r\n\r\nExisting ERP records will not be overwritten. Windows may request administrator approval, a restart or acceptance of Docker's terms." };
+        var requirements = new Label { Dock = DockStyle.Fill, ForeColor = System.Drawing.Color.DimGray, Text = "Requires a supported Windows PC, 8 GB RAM, 30 GiB free space and internet access." };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
         var cancel = new Button { Name = "CancelSetup", Text = "Cancel", Width = 100, Height = 36, DialogResult = DialogResult.Cancel };
-        var next = new Button { Name = "NextSetup", Text = "Next >", Width = 112, Height = 36 };
-        var back = new Button { Name = "BackSetup", Text = "< Back", Width = 100, Height = 36, Enabled = false };
-        buttons.Controls.Add(cancel); buttons.Controls.Add(next); buttons.Controls.Add(back);
-        layout.Controls.Add(heading, 0, 0); layout.Controls.Add(detail, 0, 1); layout.Controls.Add(body, 0, 2); layout.Controls.Add(buttons, 0, 3);
+        var install = new Button { Name = "InstallSetup", Text = "Install", Width = 112, Height = 36, DialogResult = DialogResult.OK };
+        buttons.Controls.Add(cancel); buttons.Controls.Add(install);
+        layout.Controls.Add(heading, 0, 0); layout.Controls.Add(intro, 0, 1); layout.Controls.Add(requirements, 0, 2); layout.Controls.Add(buttons, 0, 3);
         dialog.Controls.Add(layout);
-        bool reviewing = false;
-        back.Click += delegate {
-            reviewing = false; review.Visible = false; choices.Visible = true;
-            heading.Text = "Welcome to TOEFL House ERP"; detail.Text = "Step 1 of 2  •  Choose installation type";
-            next.Text = "Next >"; back.Enabled = false;
-        };
-        next.Click += delegate {
-            if (!reviewing) {
-                reviewing = true; choices.Visible = false; review.Visible = true;
-                heading.Text = central.Checked ? "Ready to install" : "Ready to connect";
-                detail.Text = "Step 2 of 2  •  Review and confirm";
-                review.Text = central.Checked
-                    ? "Setup will verify and prepare the application files, install required Windows components and guide you through first use.\r\n\r\nWindows may request administrator approval, a restart or acceptance of Docker's own terms. Existing ERP data will not be overwritten."
-                    : "Setup will create a desktop shortcut for the institute's private online ERP. No server, database or prerequisite software will be installed.";
-                next.Text = central.Checked ? "Install" : "Create shortcut"; back.Enabled = true;
-                return;
-            }
-            dialog.DialogResult = central.Checked ? DialogResult.Yes : DialogResult.No;
-            dialog.Close();
-        };
-        dialog.AcceptButton = next; dialog.CancelButton = cancel;
+        dialog.AcceptButton = install; dialog.CancelButton = cancel;
         return dialog;
-    }
-    public static void CreateStaffShortcut(string desktop) {
-        if (String.IsNullOrWhiteSpace(desktop) || !Directory.Exists(desktop))
-            throw new Exception("Windows Desktop folder is not available. Open https://erp.toeflhouse.com in your browser instead.");
-        string path = Path.Combine(desktop, "TOEFL House ERP Online.url");
-        const string content = "[InternetShortcut]\r\nURL=https://erp.toeflhouse.com/\r\n";
-        if (File.Exists(path)) {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || File.ReadAllText(path) != content)
-                throw new Exception("A different desktop shortcut already exists. It was preserved.");
-            return;
-        }
-        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-            byte[] bytes = Encoding.ASCII.GetBytes(content);
-            stream.Write(bytes, 0, bytes.Length);
-        }
     }
     public static bool CanResumeUnclaimedSetup(string target) {
         // This is only a launch hint. The Windows worker still checks all
