@@ -19,11 +19,16 @@ public class CustomerSetup {
     static void Main(string[] args) {
         bool verifyOnly = args.Length == 1 && args[0] == "--verify-payload";
         bool serviceRequested = args.Length == 1 && args[0] == "--service-existing";
+#if INTERNAL_UNSIGNED_SETUP
+        bool onlineInstall = args.Length == 1 && args[0] == "--online-install";
+#else
+        bool onlineInstall = false;
+#endif
         Application.EnableVisualStyles();
         string staging = null;
         Form progress = null;
         try {
-            if (args.Length != 0 && !verifyOnly && !serviceRequested)
+            if (args.Length != 0 && !verifyOnly && !serviceRequested && !onlineInstall)
                 throw new Exception("Unknown installer action.");
             if (verifyOnly) { VerifyExecutablePayload(); return; }
             string exe = Application.ExecutablePath;
@@ -32,7 +37,7 @@ public class CustomerSetup {
             string target = Path.Combine(parent, "Customer");
             bool existing = Directory.Exists(target);
 #if INTERNAL_UNSIGNED_SETUP
-            if (!existing && !serviceRequested && !ConfirmFreshInstallation()) return;
+            if (!existing && !serviceRequested && !onlineInstall && !ConfirmFreshInstallation()) return;
 #endif
             if (serviceRequested && !existing)
                 throw new Exception("No existing ERP installation was found. No site was created.");

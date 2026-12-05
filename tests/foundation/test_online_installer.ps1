@@ -132,6 +132,13 @@ try {
         -not $builder.Contains("(Test-Path -LiteralPath (" + '$output' + " + '.sha256'))")) {
         throw 'Provider signing or checksum collision boundary absent.'
     }
+    $internal = Join-Path $work 'internal-online.exe'
+    & (Join-Path $PSScriptRoot '../../tools/release/Build Internal Online Installer.ps1') -FactorySetup $payload -SourceRevision ('a' * 40) -OutputExe $internal
+    if (-not (Test-Path -LiteralPath $internal -PathType Leaf) -or
+        (Get-Item -LiteralPath $internal).Length -gt 20MB -or
+        (Get-Content -LiteralPath ($internal + '.sha256') -Raw).Split(' ')[0] -ine (Get-FileHash -LiteralPath $internal).Hash) {
+        throw 'Internal online installer output or checksum invalid.'
+    }
     Write-Host 'Smart online setup: download, cache, range resume, SHA refusal PASS.'
 } finally {
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }

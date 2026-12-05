@@ -2,6 +2,9 @@
 // Authenticode signing. It only retrieves an exact SHA-256-pinned signed offline
 // Setup EXE; that existing Setup owns all prerequisite and installation work.
 // Never accept a dynamic URL, update channel, credential, or executable argument.
+#if INTERNAL_ONLINE_SETUP && TEST_BUILD
+#error Internal distribution must never include test-only probes.
+#endif
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -29,7 +32,12 @@ internal sealed class OnlinePlan {
             if (resource == null) throw new InvalidDataException("The signed download plan is missing.");
             using (StreamReader reader = new StreamReader(resource, new UTF8Encoding(false, true))) {
                 string[] rows = reader.ReadToEnd().TrimEnd('\r', '\n').Split('\n');
-                if (rows.Length != 5 || rows[0].TrimEnd('\r') != "TH_ONLINE_PLAN_V1")
+#if INTERNAL_ONLINE_SETUP
+                const string planVersion = "TH_INTERNAL_ONLINE_PLAN_V1";
+#else
+                const string planVersion = "TH_ONLINE_PLAN_V1";
+#endif
+                if (rows.Length != 5 || rows[0].TrimEnd('\r') != planVersion)
                     throw new InvalidDataException("The download plan format is invalid.");
                 for (int i = 1; i < rows.Length; i++) {
                     rows[i] = rows[i].TrimEnd('\r');
@@ -49,8 +57,15 @@ internal sealed class OnlinePlan {
                 approved |= url.Scheme == Uri.UriSchemeHttp &&
                     (url.Host == "127.0.0.1" || url.Host == "localhost");
 #endif
-                if (!approved || !IsHex(rows[2], 64) || !IsHex(rows[4], 40))
-                    throw new InvalidDataException("The signed installer identity is invalid.");
+#if INTERNAL_ONLINE_SETUP
+                approved = approved && url.IsDefaultPort && System.Text.RegularExpressions.Regex.IsMatch(url.AbsolutePath,
+                    @"^/Frotan2/TOFEL-House-ERP/releases/download/internal-setup-[a-f0-9]{12}/TOEFL-House-ERP-Setup\.exe$");
+                bool identityValid = rows[4] == "INTERNAL_UNSIGNED";
+#else
+                bool identityValid = IsHex(rows[4], 40);
+#endif
+                if (!approved || !IsHex(rows[2], 64) || !identityValid)
+                    throw new InvalidDataException("The installer identity is invalid.");
                 long bytes;
                 if (!long.TryParse(rows[3], NumberStyles.None, CultureInfo.InvariantCulture, out bytes) ||
                     bytes < 1 || bytes >= 2147483648L)
@@ -156,7 +171,7 @@ internal static class OnlineDownloader {
                 File.Delete(destination);
                 throw new InvalidDataException("The cached download was damaged and removed. Click Retry to try again.");
             }
-#if !TEST_BUILD
+#if !TEST_BUILD && !INTERNAL_ONLINE_SETUP
             // Trust failures are not treated as ordinary cache corruption.
             // Preserve the file for trusted support; never execute it.
             InstallerTrust.VerifySignedInstaller(destination, plan.Signer);
@@ -234,7 +249,7 @@ internal static class OnlineDownloader {
         }
         if (worker != null && worker.CancellationPending)
             throw new OperationCanceledException("Download cancelled before installation.");
-#if !TEST_BUILD
+#if !TEST_BUILD && !INTERNAL_ONLINE_SETUP
         InstallerTrust.VerifySignedInstaller(part, plan.Signer);
 #endif
         if (worker != null && worker.CancellationPending)
@@ -324,7 +339,12 @@ public sealed class OnlineSetup : Form {
                 try {
                     status.Text = "Application verified. Starting installation...";
                     string file = (string)args.Result;
+#if INTERNAL_ONLINE_SETUP
+                    // Explicit Install consent was already given in this window.
+                    Process.Start(new ProcessStartInfo(file, "--online-install") { UseShellExecute = true });
+#else
                     Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+#endif
                     Close();
                 } catch (Exception error) {
                     MessageBox.Show(error.Message, "Unable to start verified installer", MessageBoxButtons.OK, MessageBoxIcon.Error);

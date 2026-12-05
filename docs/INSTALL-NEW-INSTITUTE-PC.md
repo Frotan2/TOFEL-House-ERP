@@ -25,10 +25,11 @@ and click **Install**. Setup handles required components and displays progress.
 No installation type or feature selection is needed. Staff use a browser
 and do not run Setup.
 
-The preferred future delivery is the small publisher-signed online Setup.
-It downloads a specific, verified signed package with resume support.
-Until publisher signing and release qualification are complete, only the
-published internal Setup is available; it is not an authorized updater.
+For internal institute use, prefer **TOEFL-House-ERP-Online-Setup.exe**
+when published with its matching checksum. This small unsigned installer
+downloads the exact CI-attested factory package and checks its SHA-256
+and length before starting installation. It is not an authorized updater.
+The larger Setup EXE is retained for support and recovery; staff do not need either installer.
 - If Windows shows "Windows protected your PC", use **More info → Run anyway**
   only after confirming the file's origin and integrity. This internal build
   has no publisher certificate. Setup separately checks its embedded payload.
