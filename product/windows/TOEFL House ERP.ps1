@@ -394,7 +394,7 @@ function Start-LauncherAction([string]$action, [string]$backupDrive = "") {
             # check passes; the first installation message would be misleading.
             $status.Text = "The update workflow is running. Keep this window open. Your records are only touched after every check passes."
         } else {
-            $status.Text = "$action is running. Keep this window open. The first installation can take some time."
+            $status.Text = if ($action -eq "Install") { "Installing TOEFL House ERP. Setup manages the required components automatically." } else { "$action is running. Keep this window open." }
         }
         Set-Busy $true
     } catch {
@@ -1314,7 +1314,19 @@ $timer.Add_Tick({
                     # the Windows profile disallows scheduling it.
                 }
             }
-            [System.Windows.Forms.MessageBox]::Show($status.Text, "Restart required") | Out-Null
+            if ($status.Text -eq "Save your work and restart Windows. ERP setup will continue when you sign in again.") {
+                $restartChoice = [System.Windows.Forms.MessageBox]::Show($form,
+                    "Setup needs to restart Windows. Save and close your other work first. Restart now? Setup will resume after you sign in.",
+                    "Restart required", [System.Windows.Forms.MessageBoxButtons]::YesNo,
+                    [System.Windows.Forms.MessageBoxIcon]::Question, [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+                if ($restartChoice -eq [System.Windows.Forms.DialogResult]::Yes) {
+                    try {
+                        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\shutdown.exe') -ArgumentList @('/r','/t','0') -ErrorAction Stop
+                    } catch { $status.Text = "Please restart Windows from the Start menu. Setup will resume when you sign in." }
+                }
+            } else {
+                [System.Windows.Forms.MessageBox]::Show($form, $status.Text, "Restart required") | Out-Null
+            }
         } elseif ($exitCode -eq 0) {
             if ($completedAction -eq "Prepare") {
                 $status.Text = "Windows prerequisites are prepared. Select Install to continue."

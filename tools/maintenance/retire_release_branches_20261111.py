@@ -1,4 +1,4 @@
-"""Archive and retire ONLY SHA-pinned, already-merged November release branches.
+"""Archive and retire ONLY SHA-pinned, already-merged December release branches.
 
 Never rewrite main. Fail closed on moved refs, unmerged PRs, unexpected/open
 branches, incomplete pagination, or changed main. Dry-run unless --apply.
@@ -15,18 +15,18 @@ import urllib.request
 
 REPO = "Frotan2/TOFEL-House-ERP"
 SELF_BRANCH = "maintenance/final-repository-cleanup"
-ARCHIVE = "archive/toefl-house-merged-20261129"
+ARCHIVE = "archive/toefl-house-merged-20261205"
 # PR number, exact merged PR head ref, exact commit; never infer from prefix.
 CANDIDATES = (
-    (179, "fix/owner-approved-existing-site-servicing-20261122", "7ab5270ad08c6b57258c3c2c80d62ccf0f50f9ff"),
-    (181, "arena/0f2ff57b-tofel-house-erp", "8991e225f6a732cb59c7812a3e62762bc85403c7"),
-    (182, "arena/77b4c6e7-tofel-house-erp", "f41ff87f8830116d21eddf283dfccf616eac3e18"),
-    (183, "arena/b0cab642-tofel-house-erp", "499315ee5b5ce24df849a87d223aaa7cd8cda33f"),
-    (184, "arena/e415d867-tofel-house-erp", "5a5ddd4ca81c909ea3d83edf07b3b571d11fabd3"),
-    (185, "arena/6ede2864-tofel-house-erp", "934a558ddf534f10bf48d54221f6bcf04b295036"),
-    (186, "chatgpt/final-deployment-polish", "b77850ee23d1f2a186b830935d1aab1b4458de21"),
-    (187, "chatgpt/final-readiness-consistency", "2d012e7443e3119aa61014f51aa4fcc83f926c3f"),
-    (188, "chatgpt/final-installer-resume", "032f8270b032f54f8d9427bc51a78f0ec697b9f4"),
+    (209, "arena/ac47ef95-tofel-house-erp", "a708f1e3edd0ff385dbdbf45fbe080850a4f0385"),
+    (210, "fix/owned-suite-exact-sha-concurrency", "02aa245216a37e19a5425a3d002983a5bb619380"),
+    (211, "fix/local-erp-host-readiness", "155e68751248e0432c425c9a48bd36f3a77fc3ec"),
+    (212, "fix/linux-offline-staff-https", "8484ed8167f8e5fcd3d264a187c63c8e4ccd7c7d"),
+    (213, "fix/linux-unified-backup-receipt", "010d4500d2dc72f86659c38fc5c3b367a2ac1ec5"),
+    (214, "fix/linux-r2-backup-transport", "ba9aba7a5c44503a66becae18d1b8e9a4849eb4b"),
+    (215, "fix/linux-r2-scheduled-custody", "9cf4e2326c4781c00acceafb07c200230fe14956"),
+    (216, "fix/linux-lightweight-trial-profile", "7fc633ad2a0a5f9303447438a4101d5934262b5e"),
+    (217, "fix/windows-existing-setup-routing", "101127ea8ac3e3c3d643d1f05c19dde756cb8682"),
 )
 
 

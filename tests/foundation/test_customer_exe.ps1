@@ -46,6 +46,22 @@ try {
         throw 'Unsigned internal Setup incorrectly enables embedded servicing.'
     }
 
+    # The actual compiled welcome wizard exposes a non-destructive review step.
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $wizard = [CustomerSetup]::CreateInstallationWizard()
+    try {
+        $next = $wizard.Controls.Find('NextSetup', $true)[0]
+        $back = $wizard.Controls.Find('BackSetup', $true)[0]
+        $centralRole = $wizard.Controls.Find('CentralRole', $true)[0]
+        $staffRole = $wizard.Controls.Find('StaffRole', $true)[0]
+        if ($next.Text -ne 'Next >' -or $back.Enabled -or -not $centralRole.Checked -or $staffRole.Checked -or
+            $wizard.DialogResult -ne [System.Windows.Forms.DialogResult]::None -or
+            $wizard.CancelButton.Name -ne 'CancelSetup') {
+            throw 'The wizard must begin at role selection without committing any installation.'
+        }
+    } finally { $wizard.Dispose() }
+
     # Fresh installation capacity is rejected before writing a payload.
     [CustomerSetup]::RequireFreshInstallDisk([long](30GB))
     $capacityRefused = $false
