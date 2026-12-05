@@ -173,15 +173,31 @@ $allOwnerButtons = @($install, $open, $backupButton, $checkButton, $ownerActivat
     $onlineAccess, $powerButton, $healthButton) + $advancedOnly
 $originalBounds = @{}
 foreach ($b in $allOwnerButtons) { $originalBounds[$b] = $b.Bounds }
-function Set-OwnerView([switch]$LayoutSmokeTest) {
+function Set-OwnerView([switch]$LayoutSmokeTest, [switch]$InstallationSmokeTest) {
     if (-not $LayoutSmokeTest -and (-not $internalTools -or $customerDelivery -or $SmokeTest)) { return }
     $site = Test-Path -LiteralPath (Join-Path $productRoot 'data\sites\toeflhouse.localhost\site_config.json') -PathType Leaf
     $hasClaim = (Test-Path -LiteralPath (Join-Path $productRoot 'data\.installation-claim')) -or
         (Test-Path -LiteralPath (Join-Path $productRoot 'data\secrets\db.env')) -or $site
     if ($LayoutSmokeTest) { $site = $true; $hasClaim = $true }
-    $form.MinimumSize = New-Object System.Drawing.Size(680, 440)
     $form.AutoScroll = $true
     $availableHeight = [Math]::Max(350, [System.Windows.Forms.Screen]::FromControl($form).WorkingArea.Height - 90)
+    # First installation is not an administration session. Keep the same
+    # guarded worker, but show only its status and progress until it exits.
+    if ($InstallationSmokeTest -or ($AutoInstall -and $script:process -and $script:activeAction -eq "Install")) {
+        foreach ($b in $allOwnerButtons) { $b.Visible = $false }
+        $advancedButton.Visible = $false
+        $subheading.Text = "Installing your institute system"
+        $disclaimer.Text = "Setup manages required components. Windows may ask for approval or a restart."
+        $disclaimer.Location = New-Object System.Drawing.Point(30, 238)
+        $form.MinimumSize = New-Object System.Drawing.Size(680, 340)
+        $form.AutoScrollMinSize = New-Object System.Drawing.Size(0, 300)
+        $form.ClientSize = New-Object System.Drawing.Size(720, 300)
+        return
+    }
+    $subheading.Text = "Install and manage your course system without a command window."
+    $disclaimer.Text = "Setup verifies Windows prerequisites. Use practice records only until the Course Owner selects Activate for Daily Use."
+    $advancedButton.Visible = $true
+    $form.MinimumSize = New-Object System.Drawing.Size(680, 440)
     if ($script:advancedView) {
         foreach ($b in $allOwnerButtons) { $b.Bounds = $originalBounds[$b]; $b.Visible = $true }
         $healthButton.Visible = $false
@@ -1034,7 +1050,9 @@ function Start-FirstRunWizard {
             if (-not (Complete-BackupStep)) { $status.Text = $paused; return }
         }
         Set-Busy $false
-        Show-WizardMessage "Step 4 of 4: The institute, the Owner account, the recovery kit and a verified encrypted backup are ready. Sign in as the Owner once more to activate TOEFL House ERP for daily use." "Ready to activate" $false
+        # The activation dialog already requires explicit Owner sign-in and
+        # approval. Do not insert another acknowledgement before that step.
+        $status.Text = "Step 4 of 4: Confirm Owner activation."
         Start-OwnerActivation $script:wizardOwner
     } finally {
         $script:wizardPassword = ""
@@ -1334,7 +1352,10 @@ $timer.Add_Tick({
                 $status.Text = "TOEFL House ERP has stopped safely. Your data remains stored."
             } elseif ($completedAction -eq "OwnerActivate") {
                 $status.Text = "Local ERP activated. Online staff access is a separate step."
-                if ($internalTools -and -not $customerDelivery) {
+                if ($AutoInstall -and $internalTools -and -not $customerDelivery) {
+                    $status.Text = "Local setup is complete. Opening ERP. Online staff access can be configured later."
+                    [System.Diagnostics.Process]::Start("http://127.0.0.1:8000/") | Out-Null
+                } elseif ($internalTools -and -not $customerDelivery) {
                     $next = [System.Windows.Forms.MessageBox]::Show(
                         "Local setup is complete. Connect online staff access now? You can also do this later. Staff access requires permission and testing. Keep the separate backup disk connected.",
                         "Next step: online access", [System.Windows.Forms.MessageBoxButtons]::YesNo,
@@ -1469,6 +1490,11 @@ if ($SmokeTest) {
         Remove-Item -LiteralPath $syntheticCheck -ErrorAction SilentlyContinue
     }
     $script:advancedView = $false
+    Set-OwnerView -LayoutSmokeTest -InstallationSmokeTest
+    if ($subheading.Text -ne 'Installing your institute system' -or
+        $disclaimer.Location.Y -ne 238 -or $form.AutoScrollMinSize.Height -ne 300) {
+        throw 'Installation-only progress layout failed.'
+    }
     Set-OwnerView -LayoutSmokeTest
     if ($open.Bounds.Width -ne 652 -or $powerButton.Bounds.Top -ne 287 -or $advancedButton.Text -ne 'Advanced settings and support') {
         throw 'Compact owner layout failed.'

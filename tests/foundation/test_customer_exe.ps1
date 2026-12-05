@@ -60,6 +60,20 @@ try {
             $wizard.CancelButton.Name -ne 'CancelSetup') {
             throw 'The wizard must begin at role selection without committing any installation.'
         }
+        # Invoke button events without showing or accepting the form.
+        $click = [System.Windows.Forms.Control].GetMethod('OnClick', [Reflection.BindingFlags]'Instance,NonPublic')
+        [void]$click.Invoke($next, @([EventArgs]::Empty))
+        if ($next.Text -ne 'Install' -or -not $back.Enabled -or
+            $wizard.DialogResult -ne [System.Windows.Forms.DialogResult]::None) {
+            throw 'Next must show review without beginning central installation.'
+        }
+        [void]$click.Invoke($back, @([EventArgs]::Empty))
+        $staffRole.Checked = $true
+        [void]$click.Invoke($next, @([EventArgs]::Empty))
+        if ($next.Text -ne 'Create shortcut' -or -not $back.Enabled -or
+            $wizard.DialogResult -ne [System.Windows.Forms.DialogResult]::None) {
+            throw 'Staff review must not start local installation.'
+        }
     } finally { $wizard.Dispose() }
 
     # Fresh installation capacity is rejected before writing a payload.

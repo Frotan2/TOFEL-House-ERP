@@ -20,8 +20,10 @@ the ERP refuses real business use.
 
 Obtain the Setup EXE from the institute's trusted GitHub build and confirm
 the EXE's SHA-256 against its trusted build record before opening it.
-Double-click **TOEFL-House-ERP-Setup.exe**. If the verified build offers a
-choice of roles, select **Install central ERP** on the designated host only.
+Double-click **TOEFL-House-ERP-Setup.exe**. Select **Install central ERP**
+on the designated host only, click **Next**, review the summary and click
+**Install**. Setup handles the required components and displays progress.
+Staff computers may instead select the browser shortcut option.
 - If Windows shows "Windows protected your PC", use **More info → Run anyway**
   only after confirming the file's origin and integrity. This internal build
   has no publisher certificate. Setup separately checks its embedded payload.
