@@ -192,7 +192,7 @@ RUN set -eux; \
     python3 /product/secure_frappe_python.py /home/frappe/bench/apps/frappe; \
     /build/tools/bin/uv pip install --python /home/frappe/bench/env/bin/python --no-deps --upgrade \
       "GitPython==3.2.1" "Pillow==13.0.0" "PyJWT==2.15.1" "pypdf==6.21.4" "oauthlib==4.0.0" \
-      "filelock==4.2.4"; \
+      "filelock==4.3.3"; \
     /build/tools/bin/uv pip install --python /home/frappe/bench/env/bin/python --no-deps --reinstall --editable /home/frappe/bench/apps/frappe; \
     /home/frappe/bench/env/bin/python /product/secure_frappe_python.py /home/frappe/bench/apps/frappe --verify; \
     uv pip check --python /home/frappe/bench/env/bin/python; \

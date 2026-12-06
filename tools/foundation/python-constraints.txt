@@ -18,3 +18,7 @@
 # python-dateutil<3,>=2.9.0.post0. Evidence:
 # docs/engineering/evidence/python-resolver-constraints-2026-12-01/README.md
 holidays==0.109
+
+# 2026-12-06: align the resolver with the exact patched Frappe overlay.
+# See GHSA-22wc-j8c9-7gxg and the December filelock advisory batch.
+filelock==4.3.3
