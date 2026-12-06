@@ -19,6 +19,5 @@
 # docs/engineering/evidence/python-resolver-constraints-2026-12-01/README.md
 holidays==0.109
 
-# 2026-12-06: align the resolver with the exact patched Frappe overlay.
-# See GHSA-22wc-j8c9-7gxg and the December filelock advisory batch.
-filelock==4.3.3
+# filelock is upgraded only after bench init, by secure_frappe_python.py.
+# A global 4.x constraint conflicts with upstream Frappe's initial 3.x metadata.

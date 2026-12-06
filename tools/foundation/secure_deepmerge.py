@@ -18,7 +18,8 @@ SHIPPED_APPS = ("frappe", "erpnext", "education", "payments", "hrms", "foundatio
 # Absence is allowed only for this exact reviewed dependency graph.
 # 2026-12-01: refreshed for the cross-spawn 7.1.0 uplift and then for the
 # ws 8.23.1 resolution (sec-deps-01/npm-advisory-remediation-2026-12-01/README.md).
-EDUCATION_WITHOUT_DEEPMERGE = "fed8175a12de10d8571a02d3206d91dd257809863ccbf3a58dd7294d56f75ceb"
+# 2026-12-06: reviewed cross-spawn-only lock update, no deepmerge entry added.
+EDUCATION_WITHOUT_DEEPMERGE = "f3bec1d221a3720802a4bc0a5ecd42e06fbf40445f4c992bdbad22f39c0d1bf3"
 
 
 def _linked(path: Path) -> bool:
