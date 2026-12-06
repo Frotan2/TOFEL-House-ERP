@@ -76,7 +76,7 @@ change an existing site.
 Use the [protected update procedure](docs/CUSTOMER-UPDATES.md) or trusted
 support. Fresh-install authorization does not authorize updates or restore.
 
-**Existing-installation preservation/restore hold:** this is a separate preservation/restore hold from the fresh-install activation path; while it is in force, do not activate or change an existing site, and do not run backup, restore or retention cleanup against live institutional data without explicit authorization, a verified recent encrypted backup, and completed physical-host acceptance. Fresh-install activation and an existing-installation change are distinct authorizations; one does not grant the other.
+**Existing-installation preservation/restore hold:** this is a separate preservation/restore hold from the fresh-install activation path; while it is in force, do not activate or change an existing site, and do not run backup, restore or retention cleanup against live institutional data without explicit authorization, a verified encrypted backup that is recent, and completed physical-host acceptance. Fresh-install activation and an existing-installation change are distinct authorizations; one does not grant the other.
 
 ## Product scope
 
