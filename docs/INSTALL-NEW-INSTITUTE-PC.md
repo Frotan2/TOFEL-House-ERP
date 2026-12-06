@@ -1,5 +1,9 @@
 # Install TOEFL House ERP on the institute computer
 
+**Optional Windows delivery only.** For the primary Linux server trial, use
+[Linux deployment](LINUX-DEPLOYMENT.md). Do not apply Windows installation or
+acceptance steps to Linux, or reinstall an existing site.
+
 For one designated central computer without existing ERP data. A compatible
 laptop, Mini PC or desktop may be used. Obtain the verified internal
 **TOEFL-House-ERP-Setup.exe** from the [release index](https://github.com/Frotan2/TOFEL-House-ERP/releases),

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -54,8 +55,10 @@ class CutoverEvidenceTests(unittest.TestCase):
         for service in cutover.SERVICES:
             result[service] = {
                 "state": "exited" if stopped or service == "bootstrap" else "running",
-                "restart": "no" if stopped else "unless-stopped",
+                "restart": "no" if stopped or service == "bootstrap" else "unless-stopped",
+                "exit_code": 0, "oom_killed": False,
                 "image": self.image, "network": "toefl-house-erp_default",
+                "networks": ["toefl-house-erp_default"],
                 "ports": {p: [{"HostIp": ip, "HostPort": port} for ip, port in bindings]
                           for p, bindings in cutover.EXPECTED_PORTS.get(service, {}).items()},
             }
@@ -87,3 +90,41 @@ class CutoverEvidenceTests(unittest.TestCase):
         del observed["db"]
         observed["another"] = {}
         self.assertEqual(len(cutover.assess(observed, self.image, "destination-trial")["problems"]), 2)
+
+    def test_trial_refuses_failed_bootstrap_oom_and_missing_process_evidence(self):
+        for service, key, value in (
+            ("bootstrap", "exit_code", 1),
+            ("web", "oom_killed", True),
+            ("worker", "exit_code", None),
+            ("bootstrap", "restart", "always"),
+        ):
+            with self.subTest(service=service, key=key):
+                observed = self.fixture()
+                observed[service][key] = value
+                report = cutover.assess(observed, self.image, "destination-trial")
+                self.assertEqual(report["status"], "LOCAL CHECKS BLOCKED")
+                self.assertEqual(report["production_authorization"], "REJECT")
+
+    def test_container_observation_includes_process_result_without_secrets(self):
+        values = ["exited", self.image, "no", "bridge", None, 1, False, {"bridge": {"IPAddress": "private"}}]
+        with patch.object(cutover, "docker", return_value=" ".join(
+                json.dumps(value) for value in values)):
+            result = cutover.read_container("bootstrap")
+        self.assertEqual(result["exit_code"], 1)
+        self.assertIs(result["oom_killed"], False)
+        self.assertEqual(result["ports"], {})
+        self.assertEqual(result["networks"], ["bridge"])
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_destination_rejects_extra_network_and_restart_drift(self):
+        for key, value in (
+            ("network", "bridge"),
+            ("networks", ["toefl-house-erp_default", "extra"]),
+            ("networks", []),
+            ("restart", "no"),
+        ):
+            with self.subTest(key=key):
+                observed = self.fixture()
+                observed["web"][key] = value
+                self.assertEqual(cutover.assess(observed, self.image, "destination-trial")["status"],
+                                 "LOCAL CHECKS BLOCKED")

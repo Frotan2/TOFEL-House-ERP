@@ -16,13 +16,14 @@ import sys
 import tempfile
 
 from linux_host import (ROOT, DOCKER, ENV, PROJECT, assert_local_engine,
-                        assert_trusted_path, docker, require, run)
+                        assert_trusted_path, compose_files, docker, require, run)
 from linux_cutover_evidence import APPLICATION, SERVICES, IMAGE, read_container
 from portable_backup import FPR, SET, encrypt_sidecar, export, regular, sha
 
 SITE = "toeflhouse.localhost"
 PRESERVE = "Preserve all valid backup sets"
 DATA = ROOT / "product" / "data"
+BACKUP_LOCK = DATA / ".linux-backup-runner.lock"
 
 # This code is constant, not an operator-supplied Bench expression. It executes
 # as the existing unprivileged web user. The Owner policy and native encryption
@@ -57,7 +58,7 @@ try:
 finally:
     frappe.destroy()
 from backup import _native_backup
-_native_backup()
+_native_backup(preserve_policy_hash=policy["policy_hash"])
 """
 
 
@@ -114,7 +115,7 @@ def execute_native(key_hash):
     # No secrets on argv, no raw diagnostics. --pull never and the existing
     # image ensure that the guarded native backup is not a source build.
     args = [*DOCKER, "compose", "--project-name", PROJECT, "--env-file", "/dev/null",
-            "-f", str(ROOT / "product" / "docker-compose.yml"),
+            *compose_files(ROOT),
             "run", "--rm", "--no-deps", "-T", "--pull", "never",
             "--entrypoint", "/home/frappe/bench/env/bin/python", "web",
             "-", key_hash]
@@ -167,7 +168,7 @@ def backup_trial(destination, public_key, fingerprint):
             "Separate mounted destination required")
     # Lock only serializes this tool. The operator must maintain exclusive
     # control and keep other backup/maintenance processes stopped.
-    fd = os.open(DATA / ".linux-trial-backup.lock",
+    fd = os.open(BACKUP_LOCK,
                  os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

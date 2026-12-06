@@ -141,6 +141,23 @@ def _validate_linux_backup_profile(receipt: dict) -> None:
         raise Refused("the Linux backup timer is not attested enabled")
     if receipt.get("launched_by_systemd") is not True:
         raise Refused("backup did not run under the qualified Linux backup timer")
+    evidence = receipt.get("scheduler_evidence")
+    if (not isinstance(evidence, dict) or set(evidence) != {
+            "version", "invocation_id", "trigger_unit", "trigger_monotonic_us",
+            "service_start_monotonic_us"} or type(evidence.get("version")) is not int
+            or evidence["version"] != 1
+            or not isinstance(evidence.get("invocation_id"), str)
+            or not re.fullmatch(r"[a-f0-9]{32}", evidence["invocation_id"])
+            or evidence["invocation_id"] == "0" * 32
+            or evidence.get("trigger_unit") != LINUX_TIMER_NAME):
+        raise Refused("the qualified Linux timer invocation is not attested")
+    trigger = evidence.get("trigger_monotonic_us")
+    start = evidence.get("service_start_monotonic_us")
+    if (type(trigger) is not int or type(start) is not int
+            or not 0 < trigger <= start < 2**64):
+        raise Refused("the qualified Linux timer trigger time is not attested")
+    if receipt.get("retention_behavior") != RETENTION_PRESERVE_ALL:
+        raise Refused("Linux backup retention deletion is not qualified")
     source_path = receipt.get("source_path")
     backup_path = receipt.get("backup_path")
     for value, label in ((source_path, "site data"), (backup_path, "backup")):

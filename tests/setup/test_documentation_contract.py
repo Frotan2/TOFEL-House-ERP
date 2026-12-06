@@ -53,6 +53,21 @@ class CustomerDocumentationContractTests(unittest.TestCase):
                 self.assertNotIn("English/Dari", source(path))
                 self.assertNotIn("DARI SAFETY SUMMARY", source(path))
 
+    def test_linux_is_primary_and_legacy_platform_evidence_is_separate(self):
+        for path in ("README.md", "docs/DOCUMENTATION.md", "docs/PRODUCT.md"):
+            with self.subTest(path=path):
+                text = source(path)
+                self.assertIn("Ubuntu LTS", text)
+                self.assertIn("LINUX-DEPLOYMENT.md", text)
+                self.assertRegex(text, r"(?i)optional Windows")
+        readiness = source("docs/PRODUCTION-READINESS.md")
+        self.assertIn("NO-GO for real institutional records", readiness)
+        self.assertIn("separate authorization", readiness)
+        self.assertIn("Native lifecycle integration", readiness)
+        self.assertIn("independent key custody", readiness)
+        self.assertEqual(json.loads(source("docs/owner-decisions.json"))["production_state"],
+                         "REJECT")
+
     def test_readme_is_not_a_dated_release_diary(self):
         text = source("README.md")
         self.assertIn("docs/DOCUMENTATION.md", text)
@@ -81,7 +96,7 @@ class CustomerDocumentationContractTests(unittest.TestCase):
 
     def test_updated_customer_documents_have_no_broken_local_links(self):
         for path in ("README.md", "docs/DOCUMENTATION.md",
-                     "docs/CUSTOMER-UPDATES.md"):
+                     "docs/CUSTOMER-UPDATES.md", "docs/PRODUCTION-READINESS.md"):
             parent = (ROOT / path).parent
             for address in LOCAL_LINK.findall(source(path)):
                 address = address.split("#", 1)[0].split("?", 1)[0]

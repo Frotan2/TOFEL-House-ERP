@@ -485,7 +485,21 @@ def _apply_native_retention(destination_dir: Path, published_set: str, policy=No
             "older complete set(s)")
 
 
-def _native_backup(site_name: str | None = None, *, allow_test_site: bool = False) -> None:
+def _require_preserve_policy(expected_hash: str) -> None:
+    """Linux export cannot qualify a destructive native rotation."""
+    policy = _current_owner_backup_policy()
+    if (not isinstance(expected_hash, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
+            or not isinstance(policy, dict)
+            or policy.get("configured") is not True
+            or policy.get("status") != "CONFIGURED"
+            or policy.get("policy_hash") != expected_hash
+            or policy.get("retention_behavior") != RETENTION_PRESERVE_ALL):
+        raise BackupInputError("Linux backup requires an unchanged preserve-all Owner policy")
+
+
+def _native_backup(site_name: str | None = None, *, allow_test_site: bool = False,
+                   preserve_policy_hash: str | None = None) -> str:
     """Run native Frappe backup; the site override is only for CI fixtures.
 
     ``main`` never exposes the test override, so desktop callers remain bound
@@ -515,6 +529,8 @@ def _native_backup(site_name: str | None = None, *, allow_test_site: bool = Fals
             frappe.init(site_name)
             initialized = True
             frappe.connect()
+            if preserve_policy_hash is not None:
+                _require_preserve_policy(preserve_policy_hash)
             destination_dir = _native_backup_directory(backups, site_name)
             if not frappe.get_system_settings("encrypt_backup"):
                 raise BackupInputError(
@@ -547,7 +563,13 @@ def _native_backup(site_name: str | None = None, *, allow_test_site: bool = Fals
                             )
                     published_set = _verify_and_publish(
                         backup_result, staging_dir, destination_dir, encryption_key)
-                    retention_status = _apply_native_retention(destination_dir, published_set)
+                    if preserve_policy_hash is not None:
+                        # Recheck after publication. Never enter destructive
+                        # rotation from Linux, even if the policy changed mid-run.
+                        _require_preserve_policy(preserve_policy_hash)
+                        retention_status = "preserve all valid native sets"
+                    else:
+                        retention_status = _apply_native_retention(destination_dir, published_set)
             finally:
                 backups.delete_temp_backups = original_cleanup
     finally:

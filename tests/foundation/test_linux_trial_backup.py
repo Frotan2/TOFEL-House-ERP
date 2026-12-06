@@ -84,7 +84,17 @@ class TrialBackupContracts(unittest.TestCase):
     def test_native_script_uses_existing_backup_and_owner_policy(self):
         compile(trial.NATIVE, "<trial-native>", "exec")
         for expected in ("site_mode()", '!= "REFUSED"', "current_backup_policy()",
-                         "Preserve all valid backup sets", "encrypt_backup", "_native_backup()"):
+                         "Preserve all valid backup sets", "encrypt_backup", "_native_backup(preserve_policy_hash="):
             self.assertIn(expected, trial.NATIVE)
         self.assertNotIn("set_single_value", trial.NATIVE)
         self.assertNotIn("activate(", trial.NATIVE)
+
+    def test_trial_and_scheduled_backup_share_lock_and_compose_profile(self):
+        import linux_backup_runner as scheduled
+        self.assertEqual(trial.BACKUP_LOCK, scheduled.LOCK)
+        profile = ["-f", "/base.yml", "-f", "/verified-override.json"]
+        with patch.object(trial, "compose_files", return_value=profile) as files, \
+                patch.object(trial.subprocess, "run") as process:
+            trial.execute_native("a" * 64)
+        files.assert_called_once_with(trial.ROOT)
+        self.assertIn("/verified-override.json", process.call_args.args[0])
