@@ -31,7 +31,7 @@ class FrappePythonSecurityOverlayUnitTests(unittest.TestCase):
             updated,
             (
                 b'[project]\ndependencies = [\n'
-                b'    "filelock~=4.2.4",\n'
+                b'    "filelock==4.3.3",\n'
                 b'    "GitPython~=3.2.1",\n'
                 b'    "Pillow~=13.0.0",\n'
                 b'    "PyJWT~=2.15.1",\n'
@@ -61,7 +61,7 @@ class FrappePythonSecurityOverlayUnitTests(unittest.TestCase):
                 "PyJWT": "2.15.1",
                 "pypdf": "6.21.4",
                 "oauthlib": "4.0.0",
-                "filelock": "4.2.4",
+                "filelock": "4.3.3",
             },
         )
 
@@ -79,7 +79,7 @@ class FrappePythonSecurityOverlayWiringTests(unittest.TestCase):
                 "PyJWT==2.15.1",
                 "pypdf==6.21.4",
                 "oauthlib==4.0.0",
-                "filelock==4.2.4",
+                "filelock==4.3.3",
             ):
                 self.assertIn(package, source)
             self.assertIn("--reinstall", source)

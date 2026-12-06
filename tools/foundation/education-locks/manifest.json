@@ -1,7 +1,7 @@
 {
   "upstream_commit": "93bc7075753369457919720690f80c6d2207b5f2",
   "yarn_version": "1.22.22",
-  "purpose": "GHSA-vhrc-hgrq-x75r: pin @tiptap/* 2.27.3 (patched extension-link >= 2.10.4) in the Education frontend. Upstream frappe-ui 0.1.31 pins 2.2.3. 2026-10-18: also resolve markdown-it 14.3.3 and linkify-it 5.0.2 (GHSA-38c4-r59v-3vqw, GHSA-22p9-wv53-3rq4, GHSA-v245-v573-v5vm). 2026-10-19: also resolve socket.io-parser 4.2.7 (GHSA-2m8v-j782-fhvr, GHSA-677m-j7p3-52f9) and ws 8.21.3 (GHSA-3h5v-q93c-6h6q, GHSA-96hv-2xvq-fx4p, GHSA-58qx-3vcg-4xpx) for the Education engine.io-client and socket.io-client residual copies. 2026-12-01: also resolve cross-spawn 7.1.0 (npm 1250823, GHSA-ghv9-86vm-4v8m command injection on Windows when spawning batch files, first patched 7.1.0; identical dependency set and engine constraint). 2026-12-01 (second review, Foundation 46735490757): raise ws to 8.23.1 (npm 1251030, GHSA-37g9-w4hg-h9qr memory-exhaustion DoS via unbounded automatic pong responses, first patched 8.23.0; 8.23.1 adds upstream frame/header validation fixes and is advisory-clean; ws has no dependencies and the same node >=10.0.0 engine).",
+  "purpose": "GHSA-vhrc-hgrq-x75r: pin @tiptap/* 2.27.3 (patched extension-link >= 2.10.4) in the Education frontend. Upstream frappe-ui 0.1.31 pins 2.2.3. 2026-10-18: also resolve markdown-it 14.3.3 and linkify-it 5.0.2 (GHSA-38c4-r59v-3vqw, GHSA-22p9-wv53-3rq4, GHSA-v245-v573-v5vm). 2026-10-19: also resolve socket.io-parser 4.2.7 (GHSA-2m8v-j782-fhvr, GHSA-677m-j7p3-52f9) and ws 8.21.3 (GHSA-3h5v-q93c-6h6q, GHSA-96hv-2xvq-fx4p, GHSA-58qx-3vcg-4xpx) for the Education engine.io-client and socket.io-client residual copies. 2026-12-01: also resolve cross-spawn 7.1.0 (npm 1250823, GHSA-ghv9-86vm-4v8m command injection on Windows when spawning batch files, first patched 7.1.0; identical dependency set and engine constraint). 2026-12-01 (second review, Foundation 46735490757): raise ws to 8.23.1 (npm 1251030, GHSA-37g9-w4hg-h9qr memory-exhaustion DoS via unbounded automatic pong responses, first patched 8.23.0; 8.23.1 adds upstream frame/header validation fixes and is advisory-clean; ws has no dependencies and the same node >=10.0.0 engine). 2026-12-06: raise cross-spawn to 7.1.2 (GHSA-w3gc-668g-rf8f, npm 1251581; fixed from 7.1.1); upstream tag has identical dependencies and Node engine range.",
   "files": {
     "frontend/package.json": {
       "upstream_sha256": "c44548c1e7e9f3b6c75209710d0e12018be3a00945167df8f70c45fd537e7cd9",
@@ -9,7 +9,7 @@
     },
     "frontend/yarn.lock": {
       "upstream_sha256": "10618b30bd7dfd48d6fc5e85d56af3d07562c2c11f62efe0b746a8f95f328072",
-      "security_sha256": "fed8175a12de10d8571a02d3206d91dd257809863ccbf3a58dd7294d56f75ceb"
+      "security_sha256": "f3bec1d221a3720802a4bc0a5ecd42e06fbf40445f4c992bdbad22f39c0d1bf3"
     }
   }
 }

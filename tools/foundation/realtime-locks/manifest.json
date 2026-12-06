@@ -2,9 +2,9 @@
   "upstream_commit": "988e54f3",
   "upstream_version": "v16.33.1",
   "yarn_version": "1.22.22",
-  "purpose": "Socket.IO realtime server dependency remediation for the pinned Frappe root package. The pinned lock resolves socket.io 4.7.2 -> engine.io 6.5.4 -> ws 8.11.0 and socket.io-parser 4.2.4. Those are inside the affected ranges of GHSA-3h5v-q93c-6h6q, GHSA-96hv-2xvq-fx4p, GHSA-58qx-3vcg-4xpx, GHSA-2m8v-j782-fhvr, GHSA-677m-j7p3-52f9, GHSA-gr94-w7qr-f4j3 and GHSA-r635-g3xr-vw7x. This overlay moves socket.io to ^4.8.4 and pins engine.io 6.6.11, ws 8.21.3 and socket.io-parser 4.2.7 through resolutions. 2026-12-01: raise engine.io to 6.6.12 (npm 1250824, GHSA-v775-f652-7rv6 DoS via unhandled upgrade error, first patched 6.6.12; identical dependency set and engine constraint) and raise the fixed minimum accordingly. 2026-12-01 (second review, Foundation 46735490757): raise ws to 8.23.1 (npm 1251030, GHSA-37g9-w4hg-h9qr memory-exhaustion DoS via unbounded automatic pong responses, first patched 8.23.0; 8.23.1 adds upstream frame/header validation fixes and is advisory-clean; ws has no dependencies and the same node >=10.0.0 engine); the ws fixed minimum rises to 8.23.0.",
+  "purpose": "Socket.IO realtime server dependency remediation for the pinned Frappe root package. The pinned lock resolves socket.io 4.7.2 -> engine.io 6.5.4 -> ws 8.11.0 and socket.io-parser 4.2.4. Those are inside the affected ranges of GHSA-3h5v-q93c-6h6q, GHSA-96hv-2xvq-fx4p, GHSA-58qx-3vcg-4xpx, GHSA-2m8v-j782-fhvr, GHSA-677m-j7p3-52f9, GHSA-gr94-w7qr-f4j3 and GHSA-r635-g3xr-vw7x. This overlay moves socket.io to ^4.8.4 and pins engine.io 6.6.11, ws 8.21.3 and socket.io-parser 4.2.7 through resolutions. 2026-12-01: raise engine.io to 6.6.12 (npm 1250824, GHSA-v775-f652-7rv6 DoS via unhandled upgrade error, first patched 6.6.12; identical dependency set and engine constraint) and raise the fixed minimum accordingly. 2026-12-01 (second review, Foundation 46735490757): raise ws to 8.23.1 (npm 1251030, GHSA-37g9-w4hg-h9qr memory-exhaustion DoS via unbounded automatic pong responses, first patched 8.23.0; 8.23.1 adds upstream frame/header validation fixes and is advisory-clean; ws has no dependencies and the same node >=10.0.0 engine); the ws fixed minimum rises to 8.23.0. 2026-12-06: raise engine.io to 6.6.13 for GHSA-c8pq-854x-25q2 (npm 1251592); upstream tag changes the ws range to ^8.23.0, already satisfied by the pinned ws 8.23.1.",
   "fixed_minimums": {
-    "engine.io": "6.6.12",
+    "engine.io": "6.6.13",
     "ws": "8.23.0",
     "socket.io-parser": "4.2.7"
   },
@@ -12,12 +12,12 @@
     "package.json": {
       "upstream_sha256": "14db21279ddbbf525d41c678132614f4cc4b5404a41750cfe00d24d8c7f1c81d",
       "upstream_git_blob": "5a2031d07bdd0dd408811be136807ecadc4c7853",
-      "security_sha256": "d93f7eb01c2c9d2f3732e07c1640f265b6c226accdff8288da5f1063ff8e5e2a"
+      "security_sha256": "eb88f31dac624e008ae4ba4ab499999b401ae755b6fccee715f569a04c7b0c26"
     },
     "yarn.lock": {
       "upstream_sha256": "4e39da1b48edcc235f1973302d96b283219b44774f07f447256319b66adfa608",
       "upstream_git_blob": "08976ca46996e63c655f7a210aca7f7ad3fdc620",
-      "security_sha256": "cdf408012dd340ced29c32ddd8f01e99b711c2f7ef7d9ac63c858dcd2c5ac2c4"
+      "security_sha256": "f0f1e41e78cfa4323700da376654faec3442e61eaba320103a64e1d6ce160d25"
     }
   }
 }

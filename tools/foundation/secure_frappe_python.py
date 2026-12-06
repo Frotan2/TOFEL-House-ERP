@@ -17,9 +17,10 @@ Reviewed uplifts:
   6.21.4, including the newly published October page-label/resource fixes.
 - OAuthlib 4.0.0: binds authorization to the authenticated token client
   (GHSA-7984-qgvg-3j9c).
-- filelock 4.2.4: includes the 4.2.1 fix for GHSA-69hj-f68j-2879 and
-  GHSA-8mx5-7m5m-r77g; pinned Frappe 3.x dependency metadata must be
-  overlaid together with the installed package (never bypass pip check).
+- filelock 4.3.3: December 2026 security update, including fixes in 4.3.0
+  for the lock ownership and path race advisory batch (GHSA-22wc-j8c9-7gxg
+  and related findings). Keep the exact Frappe metadata and runtime aligned;
+  the live advisory audit and pip check remain mandatory.
 
 The committed pyproject bytes and Frappe commit must match the reviewed pin.
 Verification reconstructs the exact expected patched bytes from git HEAD, so an
@@ -42,7 +43,7 @@ REQUIREMENT_UPGRADES = (
     (b'    "Pillow~=12.3.0",\n', b'    "Pillow~=13.0.0",\n'),
     (b'    "PyJWT~=2.13.0",\n', b'    "PyJWT~=2.15.1",\n'),
     (b'    "pypdf==6.15.0",\n', b'    "pypdf==6.21.4",\n'),
-    (b'    "filelock~=3.20.1",\n', b'    "filelock~=4.2.4",\n'),
+    (b'    "filelock~=3.20.1",\n', b'    "filelock==4.3.3",\n'),
 )
 
 REQUIRED_RUNTIME_VERSIONS = {
@@ -51,7 +52,7 @@ REQUIRED_RUNTIME_VERSIONS = {
     "Pillow": "13.0.0",
     "PyJWT": "2.15.1",
     "pypdf": "6.21.4",
-    "filelock": "4.2.4",
+    "filelock": "4.3.3",
 }
 
 

@@ -46,26 +46,31 @@ try {
         throw 'Unsigned internal Setup incorrectly enables embedded servicing.'
     }
 
+    # Fresh Setup has exactly one affirmative action and no role selection.
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $wizard = [CustomerSetup]::CreateInstallationWizard()
+    try {
+        $install = $wizard.Controls.Find('InstallSetup', $true)
+        if ($install.Count -ne 1 -or $install[0].Text -ne 'Install' -or
+            $install[0].DialogResult -ne [System.Windows.Forms.DialogResult]::OK -or
+            $wizard.DialogResult -ne [System.Windows.Forms.DialogResult]::None -or
+            $wizard.AcceptButton.Name -ne 'InstallSetup' -or
+            $wizard.CancelButton.Name -ne 'CancelSetup' -or
+            $wizard.CancelButton.DialogResult -ne [System.Windows.Forms.DialogResult]::Cancel) {
+            throw 'Setup must have one explicit installation confirmation and a safe cancellation.'
+        }
+        foreach ($obsolete in @('CentralRole', 'StaffRole', 'NextSetup', 'BackSetup')) {
+            if ($wizard.Controls.Find($obsolete, $true).Count) { throw "Obsolete installation choice: $obsolete" }
+        }
+        if ([CustomerSetup].GetMethod('CreateStaffShortcut')) { throw 'Setup must not create staff-only installations.' }
+    } finally { $wizard.Dispose() }
+
     # Fresh installation capacity is rejected before writing a payload.
     [CustomerSetup]::RequireFreshInstallDisk([long](30GB))
     $capacityRefused = $false
     try { [CustomerSetup]::RequireFreshInstallDisk([long](30GB - 1)) } catch { $capacityRefused = $true }
     if (-not $capacityRefused) { throw 'Insufficient installation capacity was accepted.' }
-
-    # Staff setup creates only a URL shortcut, never a local ERP payload.
-    $staffDesktop = Join-Path $temp 'staff-desktop'
-    [void][IO.Directory]::CreateDirectory($staffDesktop)
-    [CustomerSetup]::CreateStaffShortcut($staffDesktop)
-    $staffLink = Join-Path $staffDesktop 'TOEFL House ERP Online.url'
-    $expectedStaff = "[InternetShortcut]" + [Environment]::NewLine + "URL=https://erp.toeflhouse.com/" + [Environment]::NewLine
-    if ([IO.File]::ReadAllText($staffLink) -cne $expectedStaff) { throw 'Wrong staff shortcut destination.' }
-    [CustomerSetup]::CreateStaffShortcut($staffDesktop)
-    [IO.File]::WriteAllText($staffLink, 'user-owned shortcut')
-    $refusedStaff = $false
-    try { [CustomerSetup]::CreateStaffShortcut($staffDesktop) } catch { $refusedStaff = $true }
-    if (-not $refusedStaff -or [IO.File]::ReadAllText($staffLink) -cne 'user-owned shortcut') {
-        throw 'Staff setup overwrote a conflicting shortcut.'
-    }
 
     # Reopening the identical factory payload may resume only before any
     # local data exists. These are real .NET filesystem tests on Windows.

@@ -19,11 +19,16 @@ public class CustomerSetup {
     static void Main(string[] args) {
         bool verifyOnly = args.Length == 1 && args[0] == "--verify-payload";
         bool serviceRequested = args.Length == 1 && args[0] == "--service-existing";
+#if INTERNAL_UNSIGNED_SETUP
+        bool onlineInstall = args.Length == 1 && args[0] == "--online-install";
+#else
+        bool onlineInstall = false;
+#endif
         Application.EnableVisualStyles();
         string staging = null;
         Form progress = null;
         try {
-            if (args.Length != 0 && !verifyOnly && !serviceRequested)
+            if (args.Length != 0 && !verifyOnly && !serviceRequested && !onlineInstall)
                 throw new Exception("Unknown installer action.");
             if (verifyOnly) { VerifyExecutablePayload(); return; }
             string exe = Application.ExecutablePath;
@@ -32,16 +37,7 @@ public class CustomerSetup {
             string target = Path.Combine(parent, "Customer");
             bool existing = Directory.Exists(target);
 #if INTERNAL_UNSIGNED_SETUP
-            if (!existing && !serviceRequested) {
-                var mode = ChooseInstallationMode();
-                if (mode == DialogResult.Cancel) return;
-                if (mode == DialogResult.No) {
-                    string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                    CreateStaffShortcut(desktop);
-                    MessageBox.Show("Staff shortcut ready. Open TOEFL House ERP Online on your desktop after the central server is connected and your administrator grants access. No local ERP was installed.", "TOEFL House ERP", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-            }
+            if (!existing && !serviceRequested && !onlineInstall && !ConfirmFreshInstallation()) return;
 #endif
             if (serviceRequested && !existing)
                 throw new Exception("No existing ERP installation was found. No site was created.");
@@ -105,7 +101,11 @@ public class CustomerSetup {
                 progress.Text = "TOEFL House ERP setup";
                 // The logo icon compiled into this EXE; appearance only.
                 try { progress.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
-                progress.Width = 470; progress.Height = 125;
+                progress.ClientSize = new System.Drawing.Size(580, 165);
+                progress.Font = new System.Drawing.Font("Segoe UI", 11);
+                progress.BackColor = System.Drawing.Color.White;
+                progress.FormBorderStyle = FormBorderStyle.FixedDialog;
+                progress.MaximizeBox = false; progress.MinimizeBox = false;
                 progress.StartPosition = FormStartPosition.CenterScreen;
                 progress.ControlBox = false;
                 Label label = new Label();
@@ -125,13 +125,13 @@ public class CustomerSetup {
                         output.Write(buffer, 0, count); hash.TransformBlock(buffer, 0, count, buffer, 0);
                         remaining -= count;
                         fileProgress.Value = (int)((length - remaining) * 100L / length);
-                        label.Text = "Checking installer files: " + fileProgress.Value + "%";
+                        label.Text = "Step 1 of 2 — Verifying installer files: " + fileProgress.Value + "%";
                         Application.DoEvents();
                     }
                     hash.TransformFinalBlock(new byte[0], 0, 0);
                     if (BitConverter.ToString(hash.Hash) != BitConverter.ToString(expected)) throw new Exception("Installer integrity check failed.");
                 }
-                label.Text = "Preparing verified application files...";
+                label.Text = "Step 2 of 2 — Preparing verified application files...";
                 fileProgress.Style = ProgressBarStyle.Marquee;
                 Application.DoEvents();
                 string extracted = Path.Combine(staging, "p"); Directory.CreateDirectory(extracted);
@@ -188,44 +188,44 @@ public class CustomerSetup {
         if (availableBytes < 30L * 1024 * 1024 * 1024)
             throw new Exception("This central computer needs at least 30 GB of free space on the Windows installation drive. Free space first, then reopen Setup. No files have been installed.");
     }
-    private static DialogResult ChooseInstallationMode() {
-        using (var dialog = new Form()) {
-            dialog.Text = "TOEFL House ERP | Welcome";
-            dialog.StartPosition = FormStartPosition.CenterScreen;
-            dialog.ClientSize = new System.Drawing.Size(570, 340);
-            dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
-            dialog.MaximizeBox = false;
-            dialog.MinimizeBox = false;
-            dialog.AutoScaleMode = AutoScaleMode.Font;
-            dialog.Font = new System.Drawing.Font("Segoe UI", 10);
-            var heading = new Label { Text = "Welcome to TOEFL House ERP", Font = new System.Drawing.Font("Segoe UI", 18, System.Drawing.FontStyle.Bold), ForeColor = System.Drawing.Color.FromArgb(228, 6, 19), AutoSize = true, Location = new System.Drawing.Point(22, 20) };
-            var detail = new Label { Text = "Choose what this computer will be used for.", AutoSize = true, Location = new System.Drawing.Point(24, 66) };
-            var central = new Button { Text = "Install central ERP", Location = new System.Drawing.Point(24, 103), Size = new System.Drawing.Size(522, 48), DialogResult = DialogResult.Yes, AccessibleDescription = "Install ERP on one dedicated computer." };
-            var centralDetail = new Label { Text = "Only one computer. 8 GB RAM minimum; 16 GB recommended.", Location = new System.Drawing.Point(26, 158), Size = new System.Drawing.Size(520, 35) };
-            var staff = new Button { Text = "Create staff login shortcut", Location = new System.Drawing.Point(24, 200), Size = new System.Drawing.Size(522, 48), DialogResult = DialogResult.No, AccessibleDescription = "Create a shortcut without installing ERP." };
-            var staffDetail = new Label { Text = "No database or additional software. Staff can also open erp.toeflhouse.com directly.", Location = new System.Drawing.Point(26, 255), Size = new System.Drawing.Size(520, 42) };
-            var cancel = new Button { Text = "Cancel", Location = new System.Drawing.Point(436, 300), Size = new System.Drawing.Size(110, 32), DialogResult = DialogResult.Cancel };
-            dialog.Controls.AddRange(new Control[] { heading, detail, central, centralDetail, staff, staffDetail, cancel });
-            dialog.CancelButton = cancel;
-            dialog.AcceptButton = cancel;
-            dialog.ActiveControl = cancel;
-            return dialog.ShowDialog();
-        }
+    private static bool ConfirmFreshInstallation() {
+        using (var dialog = CreateInstallationWizard())
+            return dialog.ShowDialog() == DialogResult.OK;
     }
-    public static void CreateStaffShortcut(string desktop) {
-        if (String.IsNullOrWhiteSpace(desktop) || !Directory.Exists(desktop))
-            throw new Exception("Windows Desktop folder is not available. Open https://erp.toeflhouse.com in your browser instead.");
-        string path = Path.Combine(desktop, "TOEFL House ERP Online.url");
-        const string content = "[InternetShortcut]\r\nURL=https://erp.toeflhouse.com/\r\n";
-        if (File.Exists(path)) {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || File.ReadAllText(path) != content)
-                throw new Exception("A different desktop shortcut already exists. It was preserved.");
-            return;
-        }
-        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-            byte[] bytes = Encoding.ASCII.GetBytes(content);
-            stream.Write(bytes, 0, bytes.Length);
-        }
+
+    // One product, one installation route. Staff use their browser; Setup
+    // never offers roles, component selection, shortcuts or custom paths.
+    // The signed online bootstrap obtains its own consent before downloading;
+    // the unsigned internal factory build obtains consent here.
+    public static Form CreateInstallationWizard() {
+        var dialog = new Form {
+            Text = "TOEFL House ERP | Setup",
+            StartPosition = FormStartPosition.CenterScreen,
+            ClientSize = new System.Drawing.Size(560, 300),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false, MinimizeBox = false,
+            AutoScaleMode = AutoScaleMode.Font,
+            Font = new System.Drawing.Font("Segoe UI", 10),
+            BackColor = System.Drawing.Color.White
+        };
+        try { dialog.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 16), ColumnCount = 1, RowCount = 4 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        var heading = new Label { Dock = DockStyle.Fill, Text = "Welcome to TOEFL House ERP", Font = new System.Drawing.Font("Segoe UI", 18, System.Drawing.FontStyle.Bold), ForeColor = System.Drawing.Color.FromArgb(228, 6, 19), TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
+        var intro = new Label { Dock = DockStyle.Fill, Text = "Setup will install your institute management system and prepare the required components automatically.\r\n\r\nExisting ERP records will not be overwritten. Windows may request administrator approval, a restart or acceptance of Docker's terms." };
+        var requirements = new Label { Dock = DockStyle.Fill, ForeColor = System.Drawing.Color.DimGray, Text = "Requires a supported Windows PC, 8 GB RAM, 30 GiB free space and internet access." };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
+        var cancel = new Button { Name = "CancelSetup", Text = "Cancel", Width = 100, Height = 36, DialogResult = DialogResult.Cancel };
+        var install = new Button { Name = "InstallSetup", Text = "Install", Width = 112, Height = 36, DialogResult = DialogResult.OK };
+        buttons.Controls.Add(cancel); buttons.Controls.Add(install);
+        layout.Controls.Add(heading, 0, 0); layout.Controls.Add(intro, 0, 1); layout.Controls.Add(requirements, 0, 2); layout.Controls.Add(buttons, 0, 3);
+        dialog.Controls.Add(layout);
+        dialog.AcceptButton = install; dialog.CancelButton = cancel;
+        return dialog;
     }
     public static bool CanResumeUnclaimedSetup(string target) {
         // This is only a launch hint. The Windows worker still checks all

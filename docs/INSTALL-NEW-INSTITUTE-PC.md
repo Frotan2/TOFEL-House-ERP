@@ -1,5 +1,9 @@
 # Install TOEFL House ERP on the institute computer
 
+**Optional Windows delivery only.** For the primary Linux server trial, use
+[Linux deployment](LINUX-DEPLOYMENT.md). Do not apply Windows installation or
+acceptance steps to Linux, or reinstall an existing site.
+
 For one designated central computer without existing ERP data. A compatible
 laptop, Mini PC or desktop may be used. Obtain the verified internal
 **TOEFL-House-ERP-Setup.exe** from the [release index](https://github.com/Frotan2/TOFEL-House-ERP/releases),
@@ -20,8 +24,16 @@ the ERP refuses real business use.
 
 Obtain the Setup EXE from the institute's trusted GitHub build and confirm
 the EXE's SHA-256 against its trusted build record before opening it.
-Double-click **TOEFL-House-ERP-Setup.exe**. If the verified build offers a
-choice of roles, select **Install central ERP** on the designated host only.
+Double-click **TOEFL-House-ERP-Setup.exe** on the designated central PC
+and click **Install**. Setup handles required components and displays progress.
+No installation type or feature selection is needed. Staff use a browser
+and do not run Setup.
+
+For internal institute use, prefer **TOEFL-House-ERP-Online-Setup.exe**
+when published with its matching checksum. This small unsigned installer
+downloads the exact CI-attested factory package and checks its SHA-256
+and length before starting installation. It is not an authorized updater.
+The larger Setup EXE is retained for support and recovery; staff do not need either installer.
 - If Windows shows "Windows protected your PC", use **More info → Run anyway**
   only after confirming the file's origin and integrity. This internal build
   has no publisher certificate. Setup separately checks its embedded payload.

@@ -2,6 +2,9 @@
 from datetime import datetime, timezone
 from pathlib import Path
 import unittest
+import tempfile
+import subprocess
+from unittest.mock import patch
 
 from tools.release.verify_ci_gates import (
     REQUIRED_WORKFLOWS, LINUX_WORKFLOWS, evaluate_gate_runs,
@@ -48,3 +51,24 @@ class LinuxReleaseProfile(unittest.TestCase):
         host = (ROOT / "tools/deployment/linux_host.py").read_text()
         self.assertIn('target="linux"', host)
         self.assertIn('m.get("release_target") == "linux"', host)
+
+    def test_linux_assembly_rejects_tracked_changes_outside_customer_allowlist(self):
+        from tools.deployment import linux_release
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
+            git("init", "-q")
+            git("config", "user.name", "Synthetic test")
+            git("config", "user.email", "test@example.invalid")
+            tracked = root / "linux-only.py"
+            tracked.write_text("original = True\n")
+            git("add", "linux-only.py")
+            git("commit", "-qm", "test fixture")
+            revision = git("rev-parse", "HEAD")
+            tracked.write_text("original = False\n")
+            with patch.object(linux_release, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "unchanged tracked source"):
+                    linux_release.assemble(root / "release", root / "labels",
+                                           root / "evidence", "test-1", revision)
+            self.assertFalse((root / "release").exists())

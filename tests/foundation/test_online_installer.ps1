@@ -64,6 +64,13 @@ try {
         }
     }
     $exe = Build 'valid' $hash
+    # The space budget must account for the download in addition to the
+    # factory's 30 GiB requirement, with an exact one-byte boundary.
+    $minimum = [long](30GB + $data.Length)
+    & $exe --probe-capacity ([string]$minimum)
+    if ($LASTEXITCODE -ne 0) { throw 'Exact capacity boundary refused.' }
+    & $exe --probe-capacity ([string]($minimum - 1))
+    if ($LASTEXITCODE -eq 0) { throw 'Insufficient capacity accepted.' }
     # Also compile the ACTUAL production symbol set, not only TEST_BUILD.
     # No untrusted offline EXE is launched; signing belongs to the provider.
     $productionSource = Join-Path $work 'valid.txt'
@@ -131,6 +138,13 @@ try {
     if ($builder.Contains('/define:TEST_BUILD') -or -not $builder.Contains('Set-AuthenticodeSignature') -or
         -not $builder.Contains("(Test-Path -LiteralPath (" + '$output' + " + '.sha256'))")) {
         throw 'Provider signing or checksum collision boundary absent.'
+    }
+    $internal = Join-Path $work 'internal-online.exe'
+    & (Join-Path $PSScriptRoot '../../tools/release/Build Internal Online Installer.ps1') -FactorySetup $payload -SourceRevision ('a' * 40) -OutputExe $internal
+    if (-not (Test-Path -LiteralPath $internal -PathType Leaf) -or
+        (Get-Item -LiteralPath $internal).Length -gt 20MB -or
+        (Get-Content -LiteralPath ($internal + '.sha256') -Raw).Split(' ')[0] -ine (Get-FileHash -LiteralPath $internal).Hash) {
+        throw 'Internal online installer output or checksum invalid.'
     }
     Write-Host 'Smart online setup: download, cache, range resume, SHA refusal PASS.'
 } finally {

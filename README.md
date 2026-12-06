@@ -3,34 +3,71 @@
 Browser-based ERP for The TOEFL House language institute, built on Frappe,
 ERPNext, Education and HRMS.
 
-**Authoritative architecture:** cloud-first, Linux-native and centrally
-hosted — one Ubuntu LTS server running the qualified Docker stack, reached by
+**Authoritative architecture:** Linux-native and centrally hosted (local or
+cloud) — one Ubuntu LTS server running the qualified Docker stack, reached by
 every staff member through a web browser over authorized private access.
 No employee installs ERPNext, Docker, WSL or any desktop software.
-Optional Windows delivery is kept separate and will be retired; it is not the
-delivery architecture.
+Optional Windows delivery remains a separate supported internal installation path;
+it is not the Linux deployment architecture.
 
-**Current status:** the Linux release path is engineering-qualified
-(synthetic trial only); production acceptance on real hosting remains a
-separate, owner-authorized step.
+**Current status:** Linux is the primary engineering release path
+(synthetic trial only). Qualification must be recomputed for the exact
+source and image; production acceptance remains a separate, owner-authorized step.
 
 ## Install and start (Linux server)
 
-1. Obtain the exact qualified Git revision and the attested
-   `TOEFL-House-ERP-Linux-*` artifact of the matching successful
-   [Product image run](https://github.com/Frotan2/TOFEL-House-ERP/actions/workflows/product-image.yml).
-   Verify provenance, attestation and SHA-256 independently.
-2. On a dedicated Ubuntu LTS host with Docker Engine and Compose v2, follow
-   the guarded [Linux deployment procedure](docs/LINUX-DEPLOYMENT.md):
-   host preflight, release verification, then the synthetic-only fresh-trial
-   setup before any production authorization.
-3. Check bootstrap completion, Compose health, local HTTP, worker/scheduler,
-   database and realtime through secure administrative access only. The
-   Compose stack publishes loopback ports only; no database, Redis or
-   application port is public.
-4. Encrypted backups with a verified encrypted backup, independently held
-   recovery keys and a successful restoration rehearsal are mandatory before
-   real institutional records are permitted.
+For an owner-approved, locally verifiable release on a prepared dedicated
+host, use the [owner-controlled installation guide](docs/LINUX-OWNER-INSTALL.md).
+It provides a simple launcher that does not contact GitHub or pull images
+during the local installation. For an interactive terminal menu:
+
+```sh
+sudo ./setup.sh wizard
+```
+
+For scripts or explicit operation, use:
+
+```sh
+sudo ./setup.sh doctor
+sudo ./setup.sh verify /opt/toefl-house-release
+sudo ./setup.sh install-trial /opt/toefl-house-release
+sudo ./setup.sh status
+sudo ./setup.sh diagnose
+```
+
+`diagnose` collects read-only, fixed-code prerequisite and state checks without
+exporting logs or secrets. The menu uses the same guarded engine and requires
+explicit confirmation after verification; it is not a graphical installer.
+
+A separately registered owner signing key, original qualified release, clean
+matching Git checkout and preloaded digest-pinned images are prerequisites.
+The source archive is not a complete executable or disconnected runtime kit.
+The following connected installation remains available.
+
+
+Use the [automated Linux installer](docs/LINUX-AUTOMATED-INSTALL.md) as
+the single operator entry point on a prepared dedicated Ubuntu 24.04 LTS
+host. Obtain the exact qualified Git revision and attested
+`TOEFL-House-ERP-Linux-*` artifact from the official
+[Product image run](https://github.com/Frotan2/TOFEL-House-ERP/actions/workflows/product-image.yml),
+and independently select the manifest SHA-256. With Docker Engine 28+,
+Compose v2 and a current GitHub CLI installed:
+
+```sh
+sudo python3 tools/deployment/linux_install.py doctor
+sudo python3 tools/deployment/linux_install.py install \
+  --release /opt/toefl-house-release \
+  --revision EXACT_40_CHARACTER_COMMIT \
+  --manifest-sha256 TRUSTED_64_CHARACTER_SHA256 \
+  --synthetic-only
+sudo python3 tools/deployment/linux_install.py status
+```
+
+The installer verifies GitHub publisher provenance, delegates to the guarded
+fresh-install engine and checks local service/image/network/HTTP readiness.
+It does not install operating-system packages, grant access, or authorize
+real data. Complete the [Linux deployment procedure](docs/LINUX-DEPLOYMENT.md)
+and independent recovery/acceptance before production.
 
 **Existing installation:** preserve the existing Frappe site, credentials,
 Docker volumes, encrypted backups and recovery keys. Do not reinstall or reset
@@ -39,7 +76,7 @@ change an existing site.
 Use the [protected update procedure](docs/CUSTOMER-UPDATES.md) or trusted
 support. Fresh-install authorization does not authorize updates or restore.
 
-**Existing-installation preservation/restore hold:** this is a separate preservation/restore hold from the fresh-install activation path; while it is in force, do not activate or change an existing site, and do not run backup, restore or retention cleanup against live institutional data without explicit authorization, a verified recent encrypted backup, and completed physical-host acceptance. Fresh-install activation and an existing-installation change are distinct authorizations; one does not grant the other.
+**Existing-installation preservation/restore hold:** this is a separate preservation/restore hold from the fresh-install activation path; while it is in force, do not activate or change an existing site, and do not run backup, restore or retention cleanup against live institutional data without explicit authorization, a verified encrypted backup that is recent, and completed physical-host acceptance. Fresh-install activation and an existing-installation change are distinct authorizations; one does not grant the other.
 
 ## Product scope
 
@@ -62,7 +99,7 @@ Owner policy and independent site acceptance.
 ## Optional Windows delivery (separate from the cloud architecture)
 
 The optional, single-file Windows Setup EXE remains a separate delivery
-channel pending safe retirement. No separate Docker, WSL, Python or Git
+channel for a compatible dedicated Windows computer. No separate Docker, WSL, Python or Git
 installation, manual commands, or configuration-file editing is required on
 that route. Windows consent, Docker licence acceptance and a separate
 physical backup disk are still required. The recovery kit is saved separately
@@ -103,8 +140,8 @@ addresses must not be invented; no invitations are sent to unknown addresses.
 Run the ERP on one dedicated Ubuntu LTS server (cloud or on-premise) with
 Docker Engine and Compose v2, following the qualified Linux release artifact
 and [Linux deployment contract](docs/LINUX-DEPLOYMENT.md). Staff computers
-reach the ERP through an authorized private access path (the existing
-Cloudflare-based architecture); they never connect to a public database,
+reach the ERP through an authorized private access path (a separately qualified
+private HTTPS path, with optional Cloudflare tunnel); they never connect to a public database,
 Redis or administrative port, and they do not need a local ERP installation.
 The authorized access path must be qualified before firewall enforcement;
 secure administrative access (for example AWS Systems Manager Session Manager
@@ -182,7 +219,8 @@ a release look complete.
 
 ## Documentation authority
 
-Start with [Documentation and release authority](docs/DOCUMENTATION.md).
+Start with [Documentation and release authority](docs/DOCUMENTATION.md) and the
+[production readiness checklist](docs/PRODUCTION-READINESS.md).
 It identifies maintained customer instructions, engineering specifications,
 the Owner's policy record and retained **dated audit evidence**. Old reports
 and synthetic histories are not the institute's operational history, and

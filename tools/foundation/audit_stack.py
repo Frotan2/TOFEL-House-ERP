@@ -213,7 +213,7 @@ def report_for(args: argparse.Namespace) -> dict[str, Any]:
             "limit": "No container-image or host-package vulnerability scanner is configured by this tool.",
         },
     }
-    npm_triage = triage_npm(npm)
+    npm_triage = triage_npm(npm, installed_versions=node_packages)
     py_triage = triage_python(osv["findings"])
     report["triage"] = {"node": npm_triage, "python": py_triage}
     report["status"] = overall_status(npm_result=npm_triage, py_result=py_triage)

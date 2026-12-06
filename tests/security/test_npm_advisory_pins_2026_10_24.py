@@ -50,7 +50,11 @@ class NpmAdvisoryPinTests(unittest.TestCase):
                 header = lock.split(expected_keys[name], 1)[1].split("\n\n", 1)[0]
                 self.assertIn(f'version "{patched}"', header)
                 self.assertIn(f"registry.npmjs.org/{name}/-/{name}-{patched}.tgz", header)
-                self.assertNotIn(f'version "{PATCHED[name][0]}"', lock)
+                # Match the package, not unrelated packages sharing a version.
+                self.assertNotIn(f"/{name}/-/{name}-{PATCHED[name][0]}.tgz", lock)
+                for block in lock.split("\n\n"):
+                    if f"/{name}/-/{name}-" in block:
+                        self.assertIn(f'version "{patched}"', block)
 
     def test_no_vulnerable_copy_remains_in_any_reviewed_lock_overlay(self):
         overlays = [

@@ -115,39 +115,29 @@ image is built locally from pinned upstream commits (the exact pin set and
 what is locked are recorded in
 [engineering/foundation-version-matrix.json](engineering/foundation-version-matrix.json)).
 The seven long-lived services use the `unless-stopped` restart policy; the
-one-shot bootstrap service uses `no`. A Docker Desktop restart recovers the
-long-lived stack; the Stop script's `compose down` is an explicit stop and
-still wins.
+one-shot bootstrap service uses `no`. The current delivery target is Docker
+Engine and Compose v2 on a dedicated Ubuntu LTS host, not Docker Desktop.
+The stack binds to loopback only. Staff use authorized browser access through
+a separately qualified private HTTPS path; Cloudflare tunnel access is
+optional and separately approved. The private LAN TLS option and exact
+synthetic-only trial are in [LINUX-DEPLOYMENT.md](LINUX-DEPLOYMENT.md).
+Do not publish direct application, MariaDB or Redis ports. Maintain one
+authoritative writable ERP, including background jobs.
 
-The product is bound to `127.0.0.1` only — no interface is opened for the
-LAN or the internet. The selected multi-user deployment (owner decision
-D15) reaches the ERP from authorized staff PCs through the owner's
-Tailscale tailnet: Tailscale Serve on the central PC terminates TLS and proxies to
-`127.0.0.1:8000`, tailnet-only (no Funnel, no public exposure). The current
-Tailscale Serve instructions route web traffic and `/socket.io`
-through the same HTTPS origin; the raw Socket.IO port remains loopback-only
-and Funnel/public exposure is prohibited. Owned CI verifies an HTTP proxy-style
-foreign-host request and the local Socket.IO healthcheck, but does not run
-Tailscale Serve or prove an actual tailnet/WebSocket upgrade. Record that
-real central-PC check as Owner/non-engineering evidence before claiming the
-Tailscale path qualified.
-The exact setup is in
-[engineering/LAUNCH-RUNBOOK.md](engineering/LAUNCH-RUNBOOK.md), section
-"Multi-user access (central server + Tailscale)".
+The optional Windows Setup EXE and central-PC Tailscale arrangement are
+separate legacy paths retained for existing installations and explicit
+Windows delivery. Their instructions, host receipts and acceptance evidence
+do not qualify Linux. The historical Owner decisions remain recorded in
+[owner-decisions.json](owner-decisions.json); the Linux delivery target is an
+engineering direction, not a new business approval or a live cutover.
 
-The owner uses double-click scripts in `product/windows/`: Install, Start,
-Stop and Repair for daily use; Backup is on the preservation hold below, and
-Activate / Deactivate are the guarded operational site-mode switch and
-rollback. A dedicated native Course Owner user (not the built-in Administrator)
-configures policies in the Configuration desk. Do not run Backup or proceed
-through activation while the retention/preservation hold remains (no complete backup policy is configured).
-After it is formally resolved and the implementation/docs agree,
-`Activate TOEFL House ERP.cmd` verifies the external backup set, manifest,
-current Owner policy and scheduled task on the Windows host; only then does it
-run `product/activate.py` inside the container for the site-mode and
-business-policy mirror checks. Any failed site-mode verification restores the
-previous settings. A failed deactivation verification restores the previous
-settings the same way (the site stays ACTIVE rather than half-deactivated).
+Linux uses the guarded platform-aware backup runner and verified encrypted
+exports to a separate filesystem. Policy, schedule, key custody, restoration
+on an independent system and local activation must be qualified on the
+selected host. Optional off-site transport copies the same encrypted export;
+it is not a second database backup. Do not run backup, restore, retention,
+update or activation against an existing installation under its preservation
+hold. No platform may activate by reusing the other's receipts.
 
 ### Native stock-book sales (engineering candidate)
 
@@ -206,10 +196,9 @@ recovery or Owner Windows; issue #35 stays open until those gates pass.
   fixes remain unavailable. A green audit therefore proves disposition
   coverage/runtime checks, not that every vendor advisory is patched or that
   production is ready. SEC-DEPS-01 remains the gate before any public-internet
-  exposure. The selected desktop deployment is loopback-only with private
-  Tailscale access, so public-edge exposure is not a current launch gate.
+  exposure. The Linux stack is loopback-only; any selected private LAN or tunnel access must be independently qualified. Public exposure is not authorized.
 - **Backup On/Off (Owner decision D18, 2026-10-25):** The Configuration desk provides an independent, audited Course Owner switch, **Off by default** on new and existing installations. Off blocks new TOEFL House packaged backup runs without deleting existing files. On is only permission to attempt the previously designed workflow once the full policy, separate fixed local disk, recovery key, encrypted backup verification and Owner acceptance are satisfied. A later Off/On cycle changes the switch identity and requires a new verified receipt before activation. This change does **not** remove the active preservation/recovery hold, turn on native unrelated backup products, or authorize real student/payment data.
-- **Backup** is a current local requirement, but the Windows helper is on a
+- **Backup** is a current requirement. The following Windows-specific historical recovery contract is retained for optional delivery; the Linux procedure is authoritative for Linux. The Windows helper is on a
   **preservation hold**: The Owner decided the retention behavior on 2026-10-14 (decision D17): delete valid older sets beyond the keep count.
   There is no default in the ERP; backup/activation remain fail-closed while
   the policy is incomplete. That decision must be reconciled with the active
@@ -228,7 +217,6 @@ recovery or Owner Windows; issue #35 stays open until those gates pass.
   artifacts, a separate restore site/database/site-data root, failure cleanup
   and post-restart verification. Those hosted checks cannot qualify a real
   Windows drive, PowerShell/GPG installation, Task Scheduler, Owner key custody
-  or the actual Owner restore ceremony. Off-site/NAS/second-device/cloud backup is
-  explicitly deferred future scope and is not a current release gate.
+  or the actual Owner restore ceremony. The historical Windows Owner policy deferred off-site copies; the Linux trial includes independent recovery and optional off-site transport. No new retention or billing policy is implied.
 - **Production authorization remains REJECT.** The operational site-mode
   transition to PRODUCTION is a guarded mechanism, not release/launch approval.

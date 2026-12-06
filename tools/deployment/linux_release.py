@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -17,6 +18,15 @@ def assemble(release, labels_path, evidence_path, version, revision):
     if not SAFE_VERSION.fullmatch(version) or not HEX40.fullmatch(revision):
         raise ValueError("Invalid release identity")
     verify_source_checkout(ROOT, revision)
+    # Linux installs the whole checkout, not the Windows customer allowlist.
+    # Refuse tracked changes elsewhere in the source used by the Linux build.
+    # The hosted image qualification writes untracked diagnostic probes; they
+    # are not installed from this checkout or included in the release artifact.
+    status = subprocess.run(
+        ["git", "--no-optional-locks", "-C", str(ROOT), "status", "--porcelain=v1",
+         "--untracked-files=no"], capture_output=True, text=True, check=True)
+    if status.stdout.strip():
+        raise ValueError("Linux release requires unchanged tracked source files")
     archive = release / "toefl-house-erp-app.tar"
     if not release.is_dir() or release.is_symlink() or not archive.is_file() or archive.is_symlink():
         raise ValueError("A regular prebuilt image archive is required")
@@ -72,7 +82,7 @@ def main():
     args = parser.parse_args()
     try:
         assemble(args.release, args.labels, args.evidence, args.version, args.revision)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         print("Linux release assembly refused; no production authorization.", file=sys.stderr)
         return 1
     return 0

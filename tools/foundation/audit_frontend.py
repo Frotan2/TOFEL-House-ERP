@@ -70,7 +70,7 @@ def main() -> int:
         "packages_with_advisories": len(advisories),
         "advisories": advisories,
     }
-    triage_result = triage_npm(advisories)
+    triage_result = triage_npm(advisories, installed_versions=versions)
     report["triage"] = triage_result
     report["status"] = overall_status(npm_result=triage_result)
     args.output.parent.mkdir(parents=True, exist_ok=True)

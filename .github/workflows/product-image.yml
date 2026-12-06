@@ -14,6 +14,7 @@ on:
       # Release-critical fixes must qualify before integration, not first
       # discover image/runtime failures after reaching main.
       - 'fix/**'
+      - maintenance/final-repository-cleanup
       - 'improve/central-laptop-installation'
       # Exact-SHA qualification for held non-Oracle release candidates.
       - 'integration/erp-non-oracle-audit-*'
@@ -45,6 +46,7 @@ on:
       - tools/release/windows-prerequisites.json
       - tools/release/create_customer_package.py
       - "tools/release/Build Customer Installer.ps1"
+      - "tools/release/Build Internal Online Installer.ps1"
       - tools/release/windows/**
       - tests/foundation/test_customer_exe.ps1
       # Any Windows setup / image receipt test change is release critical.
@@ -140,6 +142,7 @@ on:
       - tools/release/windows-prerequisites.json
       - tools/release/create_customer_package.py
       - "tools/release/Build Customer Installer.ps1"
+      - "tools/release/Build Internal Online Installer.ps1"
       - tools/release/windows/**
       - tests/foundation/test_customer_exe.ps1
       - tests/foundation/test_offline_runtime.ps1
@@ -150,7 +153,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Delivery target (Linux server is the default)"
+        description: "Manual delivery target (main pushes build Windows; Linux remains available)"
         type: choice
         options:
           - linux
@@ -158,7 +161,7 @@ on:
         default: linux
 
 env:
-  TOEFL_RELEASE_TARGET: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.target == 'windows') && 'windows' || 'linux' }}
+  TOEFL_RELEASE_TARGET: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.target == 'windows' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'windows' || 'linux' }}
 
 permissions:
   actions: write
@@ -2171,7 +2174,7 @@ jobs:
           fi
 
   windows-worktree-eol:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.target == 'windows'
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.target == 'windows' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     name: Windows stale-worktree EOL normalization
     runs-on: windows-2022
     timeout-minutes: 15
@@ -2281,7 +2284,7 @@ jobs:
           }
 
   offline-windows-installer:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.target == 'windows'
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.target == 'windows' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: image
     runs-on: windows-2022
     timeout-minutes: 45
@@ -2322,7 +2325,12 @@ jobs:
           if ($verification.ExitCode -ne 0) { throw 'Assembled executable payload verification failed.' }
           $hash = (Get-FileHash -LiteralPath $output).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText($output + '.sha256', $hash + '  TOEFL-House-ERP-Setup-TEST.exe' + [Environment]::NewLine)
-      - name: Attest offline TEST installer provenance
+      - name: Build the small internal online installer
+        shell: powershell
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP 'customer-installer'
+          & 'tools/release/Build Internal Online Installer.ps1' -FactorySetup (Join-Path $destination 'TOEFL-House-ERP-Setup-TEST.exe') -SourceRevision $env:GITHUB_SHA -OutputExe (Join-Path $destination 'TOEFL-House-ERP-Online-Setup.exe')
+      - name: Attest offline and online TEST installer provenance
         uses: actions/attest-build-provenance@520d128f165991a6c774bcb264f323e3d70747f4 # v2.2.0
         with:
           subject-path: '${{ runner.temp }}/customer-installer/*.exe'
@@ -2366,7 +2374,15 @@ jobs:
           old="$dir/TOEFL-House-ERP-Setup-TEST.exe"
           test -f "$old" && test ! -L "$old"
           test -f "$old.sha256" && test ! -L "$old.sha256"
-          test "$(find "$dir" -type f | wc -l)" -eq 2
+          test "$(find "$dir" -type f | wc -l)" -eq 4
+          online="TOEFL-House-ERP-Online-Setup.exe"
+          test -f "$dir/$online" && test ! -L "$dir/$online"
+          test -f "$dir/$online.sha256" && test ! -L "$dir/$online.sha256"
+          online_hash="$(sha256sum "$dir/$online" | cut -d' ' -f1)"
+          test "$(awk '{print $1}' "$dir/$online.sha256")" = "$online_hash"
+          test "$(stat -c %s "$dir/$online")" -le 20971520
+          gh attestation verify "$dir/$online" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/product-image.yml" --source-digest "$GITHUB_SHA"
+          online_checksum="$(sha256sum "$dir/$online.sha256" | cut -d' ' -f1)"
           hash="$(sha256sum "$old" | cut -d' ' -f1)"
           test "$(awk '{print $1}' "$old.sha256")" = "$hash"
           test "$(stat -c %s "$old")" -lt 2147483648
@@ -2379,11 +2395,12 @@ jobs:
           tag="internal-setup-${GITHUB_SHA:0:12}"
           notes="$RUNNER_TEMP/release-notes.md"
           cat > "$notes" <<EOF
-          Direct Windows installer for a new, empty institute PC. The exact source has passed hosted image, browser, native, Windows packaging and release checks.
+          Recommended download: TOEFL-House-ERP-Online-Setup.exe. It downloads the exact verified factory package. The larger Setup EXE is retained for internal recovery and support. Both are unsigned internal installers for a new, empty institute PC. The exact source has passed hosted image, browser, native, Windows packaging and release checks.
 
           Source: $GITHUB_SHA
           Build: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
           EXE SHA-256: $hash
+          Online EXE SHA-256: $online_hash
 
           Unsigned internal build; the local graphical Owner activation is required before real records. Hosted qualification is not physical Windows acceptance. This prerelease does not grant production authorization, enable signed updates, or permit reinstalling over an existing site.
 
@@ -2426,8 +2443,13 @@ jobs:
           }
           id="$(jq -r '.[0].id' "$RUNNER_TEMP/matches.json")"
           gh api "$base/releases/$id" > "$RUNNER_TEMP/release.json"
-          for name in "$exe" "$exe.sha256"; do
-            if [ "$name" = "$exe" ]; then expected="$hash"; else expected="$checksum"; fi
+          for name in "$exe" "$exe.sha256" "$online" "$online.sha256"; do
+            case "$name" in
+              "$exe") expected="$hash" ;;
+              "$exe.sha256") expected="$checksum" ;;
+              "$online") expected="$online_hash" ;;
+              "$online.sha256") expected="$online_checksum" ;;
+            esac
             if jq -e --arg name "$name" 'any(.assets[]; .name == $name)' "$RUNNER_TEMP/release.json" >/dev/null; then
               jq -e --arg name "$name" --arg digest "sha256:$expected" 'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' "$RUNNER_TEMP/release.json" >/dev/null || {
                 echo "Existing asset $name has an unexpected digest or state; refusing overwrite." >&2; exit 1;
@@ -2444,10 +2466,12 @@ jobs:
             fi
             gh api "$base/releases/$id" > "$RUNNER_TEMP/release.json"
           done
-          jq -e --arg name "$exe" --arg digest "sha256:$hash" --arg checksum "sha256:$checksum" --argjson size "$size" '
-            .prerelease == true and (.assets|length) == 2
+          jq -e --arg name "$exe" --arg digest "sha256:$hash" --arg checksum "sha256:$checksum" --argjson size "$size" --arg online "$online" --arg online_digest "sha256:$online_hash" --arg online_checksum "sha256:$online_checksum" '
+            .prerelease == true and (.assets|length) == 4
             and any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded" and .size == $size)
             and any(.assets[]; .name == ($name + ".sha256") and .digest == $checksum and .state == "uploaded")
+            and any(.assets[]; .name == $online and .digest == $online_digest and .state == "uploaded" and .size <= 20971520)
+            and any(.assets[]; .name == ($online + ".sha256") and .digest == $online_checksum and .state == "uploaded")
           ' "$RUNNER_TEMP/release.json" >/dev/null || { echo 'Release assets do not match the authenticated installer and checksum.' >&2; exit 1; }
           if [ "$(gh api "$base/git/ref/heads/main" --jq '.object.sha')" != "$GITHUB_SHA" ]; then
             echo 'Main advanced during upload; leave the draft unpublished.'
