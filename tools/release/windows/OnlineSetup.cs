@@ -2,6 +2,9 @@
 // Authenticode signing. It only retrieves an exact SHA-256-pinned signed offline
 // Setup EXE; that existing Setup owns all prerequisite and installation work.
 // Never accept a dynamic URL, update channel, credential, or executable argument.
+#if INTERNAL_ONLINE_SETUP && TEST_BUILD
+#error Internal distribution must never include test-only probes.
+#endif
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -29,7 +32,12 @@ internal sealed class OnlinePlan {
             if (resource == null) throw new InvalidDataException("The signed download plan is missing.");
             using (StreamReader reader = new StreamReader(resource, new UTF8Encoding(false, true))) {
                 string[] rows = reader.ReadToEnd().TrimEnd('\r', '\n').Split('\n');
-                if (rows.Length != 5 || rows[0].TrimEnd('\r') != "TH_ONLINE_PLAN_V1")
+#if INTERNAL_ONLINE_SETUP
+                const string planVersion = "TH_INTERNAL_ONLINE_PLAN_V1";
+#else
+                const string planVersion = "TH_ONLINE_PLAN_V1";
+#endif
+                if (rows.Length != 5 || rows[0].TrimEnd('\r') != planVersion)
                     throw new InvalidDataException("The download plan format is invalid.");
                 for (int i = 1; i < rows.Length; i++) {
                     rows[i] = rows[i].TrimEnd('\r');
@@ -49,8 +57,15 @@ internal sealed class OnlinePlan {
                 approved |= url.Scheme == Uri.UriSchemeHttp &&
                     (url.Host == "127.0.0.1" || url.Host == "localhost");
 #endif
-                if (!approved || !IsHex(rows[2], 64) || !IsHex(rows[4], 40))
-                    throw new InvalidDataException("The signed installer identity is invalid.");
+#if INTERNAL_ONLINE_SETUP
+                approved = approved && url.IsDefaultPort && System.Text.RegularExpressions.Regex.IsMatch(url.AbsolutePath,
+                    @"^/Frotan2/TOFEL-House-ERP/releases/download/internal-setup-[a-f0-9]{12}/TOEFL-House-ERP-Setup\.exe$");
+                bool identityValid = rows[4] == "INTERNAL_UNSIGNED";
+#else
+                bool identityValid = IsHex(rows[4], 40);
+#endif
+                if (!approved || !IsHex(rows[2], 64) || !identityValid)
+                    throw new InvalidDataException("The installer identity is invalid.");
                 long bytes;
                 if (!long.TryParse(rows[3], NumberStyles.None, CultureInfo.InvariantCulture, out bytes) ||
                     bytes < 1 || bytes >= 2147483648L)
@@ -128,7 +143,58 @@ internal static class InstallerTrust {
     }
 }
 
+internal sealed class SetupRequirementException : Exception {
+    internal SetupRequirementException(string message) : base(message) { }
+}
+
 internal static class OnlineDownloader {
+    private const long GiB = 1024L * 1024L * 1024L;
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus {
+        public uint Length, Load;
+        public ulong TotalPhysical, AvailablePhysical, TotalPageFile, AvailablePageFile;
+        public ulong TotalVirtual, AvailableVirtual, AvailableExtendedVirtual;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+
+    internal static void RequireDiskCapacity(long free, long pendingDownload) {
+        if (pendingDownload < 0 || pendingDownload >= 2147483648L ||
+            free < 30L * GiB + pendingDownload)
+            throw new SetupRequirementException("Free at least 30 GiB for ERP plus space for the remaining download, then click Retry.");
+    }
+
+    // Read-only checks before downloading a large package. The factory worker
+    // still independently verifies virtualization, Windows features and storage.
+    internal static void CheckHostCapacity(OnlinePlan plan, string root) {
+        if (!Environment.Is64BitOperatingSystem ||
+            !String.Equals(Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE"), "AMD64", StringComparison.OrdinalIgnoreCase))
+            throw new SetupRequirementException("This installer requires 64-bit Windows on an Intel or AMD PC.");
+        using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) {
+            int build;
+            if (key == null || !Int32.TryParse(Convert.ToString(key.GetValue("CurrentBuildNumber")), out build) ||
+                build < 19045 || (build >= 22000 && build < 22631))
+                throw new SetupRequirementException("Update Windows to a supported version, then reopen Setup.");
+        }
+        var memory = new MemoryStatus();
+        memory.Length = (uint)Marshal.SizeOf(typeof(MemoryStatus));
+        if (!GlobalMemoryStatusEx(ref memory))
+            throw new SetupRequirementException("Setup could not verify the computer's memory. Contact support.");
+        // Same visible-memory tolerance as the Windows prerequisite worker.
+        if (memory.TotalPhysical < 7UL * 1024UL * 1024UL * 1024UL)
+            throw new SetupRequirementException("ERP needs at least 8 GB RAM. Use a compatible central computer.");
+        string full = Path.GetFullPath(root);
+        RejectReparse(full);
+        string folder = Path.Combine(full, "Downloads");
+        RejectReparse(folder);
+        string file = Path.Combine(folder, "TOEFL-House-ERP-Setup-" + plan.Digest.Substring(0, 16) + ".exe");
+        RejectReparse(file); RejectReparse(file + ".part");
+        long already = File.Exists(file) && new FileInfo(file).Length == plan.Bytes ? plan.Bytes :
+            File.Exists(file + ".part") ? Math.Min(plan.Bytes, new FileInfo(file + ".part").Length) : 0;
+        var drive = new DriveInfo(Path.GetPathRoot(full));
+        if (!drive.IsReady) throw new SetupRequirementException("The installation drive is unavailable.");
+        RequireDiskCapacity(drive.AvailableFreeSpace, plan.Bytes - already);
+    }
     private static void RejectReparse(string path) {
         if (File.Exists(path) || Directory.Exists(path)) {
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
@@ -154,9 +220,9 @@ internal static class OnlineDownloader {
                 // A corrupt digest-named cache would otherwise prevent every retry.
                 // Remove ONLY this untrusted download; never an installed site.
                 File.Delete(destination);
-                throw new InvalidDataException("The cached download was damaged and removed. Click Download & Install to retry.");
+                throw new InvalidDataException("The cached download was damaged and removed. Click Retry to try again.");
             }
-#if !TEST_BUILD
+#if !TEST_BUILD && !INTERNAL_ONLINE_SETUP
             // Trust failures are not treated as ordinary cache corruption.
             // Preserve the file for trusted support; never execute it.
             InstallerTrust.VerifySignedInstaller(destination, plan.Signer);
@@ -167,7 +233,7 @@ internal static class OnlineDownloader {
         if (offset > plan.Bytes) {
             // An oversized partial is unrecoverable with HTTP Range.
             File.Delete(part);
-            throw new InvalidDataException("The partial download was invalid and removed. Click Download & Install to retry.");
+            throw new InvalidDataException("The partial download was invalid and removed. Click Retry to try again.");
         }
         if (offset != plan.Bytes) {
             // TLS 1.2 required by GitHub. HttpWebRequest handles HTTPS redirects,
@@ -208,15 +274,18 @@ internal static class OnlineDownloader {
                 using (Stream source = response.GetResponseStream()) {
                     if (offset > 0) target.Position = offset;
                     byte[] buffer = new byte[128 * 1024]; long current = offset;
-                    int count;
+                    int count, previousPercent = -1;
                     while ((count = source.Read(buffer, 0, buffer.Length)) > 0) {
                         if (worker != null && worker.CancellationPending)
                             throw new OperationCanceledException("Download cancelled. The partial download was retained.");
                         current += count;
                         if (current > plan.Bytes) throw new InvalidDataException("The server sent too much data.");
                         target.Write(buffer, 0, count);
-                        if (worker != null)
-                            worker.ReportProgress((int)(100 * current / plan.Bytes));
+                        int percent = (int)(100 * current / plan.Bytes);
+                        if (worker != null && percent != previousPercent) {
+                            worker.ReportProgress(percent);
+                            previousPercent = percent;
+                        }
                     }
                     target.Flush(true);
                     if (current != plan.Bytes)
@@ -234,7 +303,7 @@ internal static class OnlineDownloader {
         }
         if (worker != null && worker.CancellationPending)
             throw new OperationCanceledException("Download cancelled before installation.");
-#if !TEST_BUILD
+#if !TEST_BUILD && !INTERNAL_ONLINE_SETUP
         InstallerTrust.VerifySignedInstaller(part, plan.Signer);
 #endif
         if (worker != null && worker.CancellationPending)
@@ -243,6 +312,25 @@ internal static class OnlineDownloader {
         File.Move(part, destination);
         return destination;
     }
+    internal static FileStream LockVerifiedInstaller(string file, OnlinePlan plan) {
+        RejectReparse(file);
+        // Keep the verified bytes open without write/delete sharing through
+        // process creation. Never execute a path swapped after verification.
+        var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try {
+            if (stream.Length != plan.Bytes)
+                throw new InvalidDataException("Installer length changed.");
+            using (SHA256 sha = SHA256.Create()) {
+                string actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+                if (actual != plan.Digest) throw new InvalidDataException("Installer integrity changed.");
+            }
+#if !TEST_BUILD && !INTERNAL_ONLINE_SETUP
+            InstallerTrust.VerifySignedInstaller(file, plan.Signer);
+#endif
+            return stream;
+        } catch { stream.Dispose(); throw; }
+    }
+
     private static void VerifyDigest(string file, OnlinePlan plan) {
         RejectReparse(file);
         FileInfo info = new FileInfo(file);
@@ -264,42 +352,93 @@ public sealed class OnlineSetup : Form {
     readonly Button start = new Button();
     readonly Button cancel = new Button();
     readonly BackgroundWorker worker = new BackgroundWorker();
+    bool cancelRequested;
 
     internal OnlineSetup(OnlinePlan plan, string root) {
         this.plan = plan; this.root = root;
         Text = "The TOEFL House | Online Setup";
-        Width = 500; Height = 230;
+        ClientSize = new System.Drawing.Size(560, 270);
+        Font = new System.Drawing.Font("Segoe UI", 10);
+        BackColor = System.Drawing.Color.White;
+        AutoScaleMode = AutoScaleMode.Font;
+        MinimizeBox = false;
+        try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        status.SetBounds(20, 15, 440, 66);
-        status.Text = "Download and install the verified TOEFL House ERP package.\r\nInternet is required for the first download. Existing ERP data is preserved.";
-        progress.SetBounds(20, 88, 440, 22);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 16), ColumnCount = 1, RowCount = 4 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        var heading = new Label { Dock = DockStyle.Fill, Text = "Welcome to TOEFL House ERP", Font = new System.Drawing.Font("Segoe UI", 18, System.Drawing.FontStyle.Bold), ForeColor = System.Drawing.Color.FromArgb(228, 6, 19), TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
+        status.Dock = DockStyle.Fill;
+        status.Text = "Setup downloads and installs the verified application and its required components. Internet access is required. Existing ERP data is preserved.";
+        progress.Dock = DockStyle.Fill;
+        progress.Margin = new Padding(0, 6, 0, 10);
         progress.Minimum = 0; progress.Maximum = 100;
-        start.Text = "Download & Install"; start.SetBounds(20, 125, 230, 35);
-        cancel.Text = "Close"; cancel.SetBounds(265, 125, 195, 35);
-        Controls.Add(status); Controls.Add(progress); Controls.Add(start); Controls.Add(cancel);
+        start.Text = "Install"; start.Width = 112; start.Height = 36;
+        cancel.Text = "Cancel"; cancel.Width = 112; cancel.Height = 36;
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
+        buttons.Controls.Add(cancel); buttons.Controls.Add(start);
+        layout.Controls.Add(heading, 0, 0); layout.Controls.Add(status, 0, 1); layout.Controls.Add(progress, 0, 2); layout.Controls.Add(buttons, 0, 3);
+        Controls.Add(layout);
+        AcceptButton = start;
         worker.WorkerReportsProgress = true; worker.WorkerSupportsCancellation = true;
         worker.DoWork += (sender, args) => {
-            try { args.Result = OnlineDownloader.Download(plan, root, worker); }
-            catch (OperationCanceledException) { args.Cancel = true; }
+            try {
+                RefuseExistingInstallation(root);
+                OnlineDownloader.CheckHostCapacity(plan, root);
+                if (worker.CancellationPending) { args.Cancel = true; return; }
+                string file = OnlineDownloader.Download(plan, root, worker);
+                // Recheck downloaded bytes off the UI thread, retain the
+                // read lock until the worker completion handler launches it.
+                var locked = OnlineDownloader.LockVerifiedInstaller(file, plan);
+                if (worker.CancellationPending) { locked.Dispose(); args.Cancel = true; return; }
+                args.Result = locked;
+            } catch (OperationCanceledException) { args.Cancel = true; }
         };
         worker.ProgressChanged += (sender, args) => {
             progress.Value = Math.Max(0, Math.Min(100, args.ProgressPercentage));
-            status.Text = "Downloading verified offline installation package: " + progress.Value + "%\r\nDo not turn off this computer.";
+            status.Text = progress.Value == 100
+                ? "Download complete. Verifying the application before installation..."
+                : "Downloading application: " + progress.Value + "%";
         };
         worker.RunWorkerCompleted += (sender, args) => {
             start.Enabled = true; cancel.Enabled = true; cancel.Text = "Close";
             if (args.Error != null) {
-                status.Text = "Download failed. No ERP database was changed.";
-                MessageBox.Show(args.Error.Message, "TOEFL House Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                status.Text = "Setup could not complete the download. Your ERP data is unchanged.";
+                start.Text = "Retry";
+                // Keep a support-safe reason without exposing credentials or URLs.
+                if (args.Error is SetupRequirementException)
+                    status.Text = args.Error.Message;
+                else if (args.Error is InvalidDataException)
+                    status.Text = "The application could not be verified, or an existing ERP needs its own launcher. No installation was changed.";
+                else if (args.Error is WebException || args.Error is IOException)
+                    status.Text = "Check your internet connection and available disk space, then click Retry. Your ERP data is unchanged.";
+
             } else if (args.Cancelled) {
-                status.Text = "Download cancelled. Reopen Setup to resume.";
+                status.Text = "Download paused. Click Resume to continue where you stopped.";
+                start.Text = "Resume";
             } else {
                 try {
-                    status.Text = "Verified package. Opening the offline installer...";
-                    string file = (string)args.Result;
-                    Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+                    status.Text = "Application verified. Starting installation...";
+                    using (var locked = (FileStream)args.Result) {
+                        if (cancelRequested) {
+                            status.Text = "Download paused. Click Resume to continue.";
+                            start.Text = "Resume";
+                            return;
+                        }
+                        RefuseExistingInstallation(root);
+                        string file = locked.Name;
+#if INTERNAL_ONLINE_SETUP
+                        // Explicit Install consent was already given in this window.
+                        Process.Start(new ProcessStartInfo(file, "--online-install") { UseShellExecute = true });
+#else
+                        Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+#endif
+                    }
                     Close();
                 } catch (Exception error) {
                     MessageBox.Show(error.Message, "Unable to start verified installer", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -307,16 +446,18 @@ public sealed class OnlineSetup : Form {
             }
         };
         start.Click += (sender, args) => {
-            start.Enabled = false; cancel.Text = "Cancel download";
-            status.Text = "Connecting to verified release...";
+            start.Enabled = false; cancel.Enabled = true; cancel.Text = "Pause";
+            progress.Value = 0;
+            cancelRequested = false;
+            status.Text = "Checking this computer...";
             worker.RunWorkerAsync();
         };
         cancel.Click += (sender, args) => {
-            if (worker.IsBusy) { worker.CancelAsync(); cancel.Enabled = false; }
+            if (worker.IsBusy) { cancelRequested = true; worker.CancelAsync(); cancel.Enabled = false; }
             else Close();
         };
         FormClosing += (sender, args) => {
-            if (worker.IsBusy) { worker.CancelAsync(); args.Cancel = true; }
+            if (worker.IsBusy) { cancelRequested = true; worker.CancelAsync(); args.Cancel = true; }
         };
     }
     private static void RefuseExistingInstallation(string root) {
@@ -341,6 +482,12 @@ public sealed class OnlineSetup : Form {
 #if TEST_BUILD
             // Disposable CI only. Production builds never compile this entry.
             // Neither Authenticode policy nor launch is bypassable in production.
+            if (args.Length == 2 && args[0] == "--probe-capacity") {
+                long free;
+                if (!Int64.TryParse(args[1], out free)) return 1;
+                try { OnlineDownloader.RequireDiskCapacity(free, plan.Bytes); return 0; }
+                catch (SetupRequirementException) { return 1; }
+            }
             if (args.Length == 2 && args[0] == "--probe-download") {
                 OnlineDownloader.Download(plan, args[1], null);
                 Console.WriteLine("TEST_ONLY_NO_LAUNCH: download integrity verified");

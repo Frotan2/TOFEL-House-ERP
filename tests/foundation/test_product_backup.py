@@ -297,13 +297,13 @@ class NativeFrappeBackupAdapterTests(unittest.TestCase):
                 "input": (self.key + "\n").encode("ascii")}))
         return process
 
-    def _run_adapter(self):
+    def _run_adapter(self, **kwargs):
         caller_cwd = Path.cwd()
         try:
             with patch.dict(sys.modules, self.modules):
                 with patch.object(native_gpg.subprocess, "run", side_effect=self.fake_gpg_run):
                     with patch.object(native_gpg.subprocess, "Popen", self.fake_gpg_popen):
-                        self.backup._native_backup()
+                        return self.backup._native_backup(**kwargs)
         finally:
             self.assertEqual(Path.cwd(), caller_cwd)
 
@@ -370,6 +370,23 @@ class NativeFrappeBackupAdapterTests(unittest.TestCase):
         for _arguments, kwargs in encryption_calls:
             self.assertEqual(kwargs["input"], (self.key + "\n").encode("ascii"))
 
+    @unittest.skipUnless(os.name == "posix", "Linux backup file modes")
+    def test_linux_policy_change_after_publication_never_rotates_existing_backups(self):
+        policy = {"configured": True, "status": "CONFIGURED",
+                  "policy_hash": "a" * 64, "retention_behavior": self.backup.RETENTION_PRESERVE_ALL}
+        changed = dict(policy, policy_hash="b" * 64,
+                       retention_behavior=self.backup.RETENTION_DELETE_BEYOND_KEEP)
+        with patch.object(self.backup, "_current_owner_backup_policy",
+                          side_effect=[policy, changed]), \
+                patch.object(self.backup, "_apply_native_retention") as rotation:
+            with self.assertRaises(self.backup.BackupInputError):
+                self._run_adapter(preserve_policy_hash=policy["policy_hash"])
+        rotation.assert_not_called()
+        self.assertEqual(self.old_database.read_bytes(), self.old_database_bytes)
+        self.assertEqual(self.old_config.read_bytes(), self.old_config_bytes)
+        self.assertTrue(list(self.backup_dir.glob("20261009_091500*-receipt.json")))
+        self.assertEqual(self.backups.delete_temp_backups, self.original_cleanup)
+
     def test_gpg_packet_error_category_is_safe_and_does_not_retain_raw_output(self):
         with patch.object(self.backup, "probe_gpg_packets", return_value=types.SimpleNamespace(
                 returncode=2,
@@ -415,3 +432,19 @@ class NativeFrappeBackupAdapterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LinuxPreservePolicyTests(unittest.TestCase):
+    def test_native_preserve_policy_rejects_changed_or_destructive_policy(self):
+        backup = load_backup()
+        policy = {"configured": True, "status": "CONFIGURED",
+                  "policy_hash": "a" * 64, "retention_behavior": backup.RETENTION_PRESERVE_ALL}
+        with patch.object(backup, "_current_owner_backup_policy", return_value=policy):
+            backup._require_preserve_policy("a" * 64)
+            with self.assertRaises(backup.BackupInputError):
+                backup._require_preserve_policy("b" * 64)
+        for change in ({"configured": False}, {"status": "OFF"},
+                       {"retention_behavior": backup.RETENTION_DELETE_BEYOND_KEEP}):
+            with patch.object(backup, "_current_owner_backup_policy", return_value=dict(policy, **change)):
+                with self.assertRaises(backup.BackupInputError):
+                    backup._require_preserve_policy("a" * 64)

@@ -2,6 +2,12 @@
 
 Status: engineering candidate; synthetic trial only. No production authorization.
 
+**Recommended entry point:** [Automated Linux installation](LINUX-AUTOMATED-INSTALL.md).
+Use `linux_install.py` for preflight, publisher verification, installation and
+local checks. The low-level commands below document the underlying engine
+and are retained for engineering diagnostics; they are not a second
+recommended installation route.
+
 ## Architecture
 
 Use the same qualified Linux/amd64 application image, Compose services, MariaDB
@@ -25,9 +31,13 @@ Run `sudo python3 tools/deployment/linux_host.py preflight` before attempting a
 fresh installation. It reports the resource profile, free space and CPU count,
 refuses existing/partial data, ERP containers, volumes or the application image,
 and prints a safe next step. For an existing installation use
-`sudo python3 tools/deployment/linux_host.py status` instead. It distinguishes
-incomplete, starting, needs-review and locally observed ready services without
-printing credentials or granting production approval. A successful status is
+`sudo ./setup.sh status` and `sudo ./setup.sh diagnose` instead. The former
+checks trial provenance and readiness; the latter collects fixed-code support
+observations. A partial checkpoint is reportable even if Docker is down.
+The lower-level `linux_host.py status` is service inventory only, not trial
+qualification. These tools do not grant production approval. Unknown ERP-prefixed
+containers, missing process evidence and unexpected health states block a
+ready observation. A successful status is
 not a functional, load, access or restore acceptance result.
 
 Staff use browsers. Offline LAN access must be independently qualified using
@@ -84,6 +94,14 @@ older sidecars and partial exports are preserved for review. Cloudflare R2
 must eventually receive copies of these same verified exports, not run a
 second database backup. No R2 account, bucket, credentials or paid service
 is provisioned by this change.
+
+The scheduled and one-shot Linux native backup tools use the same validated
+Compose file selection (including a qualified lightweight profile) and
+the same local exclusive lock. This does not fence independent native
+or external operators. Systemd unit paths must be unambiguous absolute paths
+without spaces, shell/systemd expansion or control characters; existing
+conflicting or symlinked units are refused instead of overwritten.
+Never treat a generated unit or local process observation as host acceptance.
 
 ## Optional Cloudflare R2 off-site transport
 
@@ -152,8 +170,8 @@ can trade concurrency for lower memory; no performance claim is made.
 
 Use an isolated, dedicated amd64 host. Start with nominal 4 GiB RAM, two vCPUs,
 and at least 30 GiB free on both the checkout and Docker storage filesystems.
-These are trial admission limits, not production capacity claims. Use Python
-3.11+ and a supported Docker Engine/Compose version installed through the
+These are trial admission limits, not production capacity claims. Use Ubuntu 24.04 LTS, Python
+3.11+, a supported Docker Engine 28+ and Compose v2 installed through the
 approved Ubuntu/provider procedure. Verify secure administrative access and
 the existing zero-public-inbound firewall before considering a tunnel. Do not
 change public website DNS or connect a second live tunnel origin.
@@ -168,12 +186,18 @@ change public website DNS or connect a second live tunnel origin.
 2. Use a root-owned clean source checkout and a separate root-owned release
    directory, neither writable by untrusted users. Do not use a personal
    machine, existing installation, or shared Docker host.
-3. Run `sudo python3 tools/deployment/linux_host.py preflight`.
+3. Prefer the automated installer described above. The following are low-level
+   diagnostic/engineering steps for an independently verified release.
+   Run `sudo python3 tools/deployment/linux_host.py preflight`.
 4. Run `python3 tools/deployment/linux_host.py verify --release /path/to/release
    --manifest-sha256 VERIFIED_SHA256 --revision EXACT_COMMIT` as one command.
+   Verification also binds the manifest dependency matrix to the selected
+   source and refuses non-regular release inputs. Publisher attestation must
+   still be verified independently.
 5. On the authorized disposable host only, repeat with sudo, command
    `fresh-trial` and `--synthetic-only`. The command inventories existing ERP
-   storage, claims a new data directory, creates credentials without printing
+   storage, requires GitHub publisher attestation even through this low-level
+   route, claims a new data directory, creates credentials without printing
    them, imports the verified image, pulls digest-pinned runtime dependencies,
    and starts the existing Compose stack without building from source.
 6. Use secure administrative access to check bootstrap exit, Compose health,
@@ -213,6 +237,25 @@ change public website DNS or connect a second live tunnel origin.
   the verified set to a separate filesystem, and publishes the authenticated
   platform-aware activation receipt. A native backup alone still does not
   qualify restoration or activation. Do not export plaintext site config.
+- Linux scheduled and trial backup currently require the Owner's explicit
+  **Preserve all valid backup sets** policy. The native Linux export contract
+  preserves all prior receipts; automatic deletion under the alternative
+  retention policy is not qualified. Do not change the Owner's policy just
+  to pass a gate. Monitor free space on both filesystems and arrange reviewed
+  capacity/retention procedures before production. Windows retention remains
+  unchanged. The Linux runner revalidates the policy identity and recovery
+  key, checks the loaded systemd service and timer against the expected unit
+  contents (no drop-ins or pending reload), compares invocation identity/PID
+  and matches the triggering unit and monotonic timer event supplied by
+  systemd (version 252 or newer) against the manager's current evidence.
+  It refuses missing or conflicting evidence before publishing an authenticated
+  activation receipt. Older Linux receipts lacking the scheduler evidence
+  record are refused by activation and safe-update preflight; regenerate
+  through a genuinely unattended timer run on the qualified host. These
+  checks are host-local corroboration, not protection against a privileged
+  administrator or independent proof of restoration.
+  Failed/incomplete operations preserve backup material for secure review.
+
 - Rehearse migration in an isolated destination using the existing guarded
   restore adapter and exact compatible release, compare synthetic financial
   totals, attachments, permissions and academic history; preserve the source.
@@ -309,7 +352,9 @@ For the single-authority migration rehearsal, collect local evidence using
 and, on a retired Linux source only, use `--role source-stopped`. These
 commands check local expected service inventory, loopback port bindings,
 application image identity, stopped/running state and whether the source
-restart policy remains enabled. They do not stop or start containers. A
+restart policy remains enabled. A destination trial also requires successful
+bootstrap exit, no OOM indication, process-result evidence and disabled
+bootstrap restart. They do not stop or start containers. A
 missing container is not proof a source is fenced. A passing local observation
 cannot prove that there is no other writer, that a restored site is refused,
 or that Cloudflare is disconnected. No distributed lease is implemented.

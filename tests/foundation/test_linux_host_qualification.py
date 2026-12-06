@@ -1,6 +1,10 @@
+import hashlib
 import importlib.util
 from pathlib import Path
 import tempfile
+import io
+import tarfile
+from datetime import datetime, timezone
 import json
 from unittest.mock import patch
 import unittest
@@ -46,6 +50,80 @@ class LinuxHostQualification(unittest.TestCase):
             (p / "release-manifest.json").write_text("{}")
             with self.assertRaises(ValueError):
                 host.verify_release(p, "a" * 64, "b" * 40)
+
+    def test_release_checks_exact_matrix_and_regular_files(self):
+        from tools.release.verify_ci_gates import (
+            LINUX_WORKFLOWS, evaluate_gate_runs, make_gate_evidence,
+        )
+        revision = "a" * 40
+        labels = {"org.toefl-house.source-revision": revision,
+                  "org.toefl-house.release-version": "test-1",
+                  "org.toefl-house.source-eol": "lf-v1"}
+        rows = [{"path": path, "head_sha": revision, "id": i + 1,
+                 "run_attempt": 1, "created_at": datetime.now(timezone.utc).isoformat(),
+                 "status": "completed", "conclusion": "success"}
+                for i, path in enumerate(LINUX_WORKFLOWS)]
+        q = make_gate_evidence(evaluate_gate_runs(rows, revision, None, target="linux"),
+                               "example/erp", target="linux")
+        matrix_hash, dependencies = host.dependency_manifest(ROOT)
+        layer = b"synthetic test layer"
+        config = json.dumps({"os": "linux", "architecture": "amd64",
+                             "config": {"Labels": labels},
+                             "rootfs": {"type": "layers", "diff_ids": [
+                                 "sha256:" + hashlib.sha256(layer).hexdigest()]}}).encode()
+        config_hash = hashlib.sha256(config).hexdigest()
+        config_name = config_hash + ".json"
+        archive_manifest = json.dumps([{"Config": config_name, "RepoTags": [host.TAG],
+                                        "Layers": ["layer.tar"]}]).encode()
+        with tempfile.TemporaryDirectory() as d:
+            release = Path(d)
+            archive = release / "toefl-house-erp-app.tar"
+            with tarfile.open(archive, "w") as tar:
+                for name, payload in (("manifest.json", archive_manifest),
+                                      (config_name, config), ("layer.tar", layer)):
+                    info = tarfile.TarInfo(name)
+                    info.size = len(payload)
+                    tar.addfile(info, io.BytesIO(payload))
+            evidence = release / "ci-gates.json"
+            evidence.write_text(json.dumps(q))
+            manifest = {
+                "schema_version": 1, "product": "TOEFL House ERP",
+                "release_target": "linux", "version": "test-1",
+                "release_status": "TEST PACKAGE - NO REAL DATA",
+                "production_authorization": "REJECT", "source_revision": revision,
+                "provider_attestation": {"type": "GitHub Actions artifact attestation",
+                                         "required_for_delivery": True},
+                "dependency_matrix_sha256": matrix_hash, "dependencies": dependencies,
+                "image": {"tag": host.TAG, "archive": "product/release/toefl-house-erp-app.tar",
+                          "size_bytes": archive.stat().st_size, "sha256": host.digest(archive),
+                          "labels": labels, "config_digest": "sha256:" + config_hash},
+                "qualification": {"evidence": "product/release/ci-gates.json",
+                                  "source_revision": revision, "real_owner_linux": "NOT_VERIFIED",
+                                  "sha256": host.digest(evidence), "gates": q["gates"],
+                                  "scope": q["scope"], "repository": q["repository"]},
+            }
+            path = release / "release-manifest.json"
+
+            def verify(value):
+                path.write_text(json.dumps(value))
+                return host.verify_release(release, host.digest(path), revision)
+
+            self.assertEqual(verify(manifest), manifest)
+            for key, value in (("dependency_matrix_sha256", "0" * 64),
+                               ("dependencies", []), ("provider_attestation", {}),
+                               ("schema_version", True), ("version", "../invalid"),
+                               ("image", []), ("qualification", [])):
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    verify({**manifest, key: value})
+            self.assertEqual(verify(manifest), manifest)
+            moved = release / "original.tar"
+            archive.rename(moved)
+            try:
+                archive.symlink_to(moved)
+            except OSError:
+                self.skipTest("symlink creation unavailable")
+            with self.assertRaises(ValueError):
+                host.verify_release(release, host.digest(path), revision)
 
     def test_no_production_or_destructive_actions(self):
         code = (ROOT / "tools/deployment/linux_host.py").read_text()
@@ -131,7 +209,18 @@ class LinuxHostQualification(unittest.TestCase):
         services[1]["health"] = "healthy"
         services[2]["oom_killed"] = True
         self.assertEqual(host.service_readiness(report), "needs-review")
+        services[2]["oom_killed"] = None
+        self.assertEqual(host.service_readiness(report), "needs-review")
         services[2]["oom_killed"] = False
+        services[2]["exit_code"] = False
+        self.assertEqual(host.service_readiness(report), "needs-review")
+        services[2]["exit_code"] = 0
+        services[2]["health"] = "unknown"
+        self.assertEqual(host.service_readiness(report), "needs-review")
+        services[2]["health"] = "not configured"
+        report["unrecognized_services"] = [host.PROJECT + "-unexpected"]
+        self.assertEqual(host.service_readiness(report), "needs-review")
+        report["unrecognized_services"] = []
         services.pop()
         self.assertEqual(host.service_readiness(report), "incomplete")
 

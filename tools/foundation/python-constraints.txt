@@ -18,3 +18,6 @@
 # python-dateutil<3,>=2.9.0.post0. Evidence:
 # docs/engineering/evidence/python-resolver-constraints-2026-12-01/README.md
 holidays==0.109
+
+# filelock is upgraded only after bench init, by secure_frappe_python.py.
+# A global 4.x constraint conflicts with upstream Frappe's initial 3.x metadata.

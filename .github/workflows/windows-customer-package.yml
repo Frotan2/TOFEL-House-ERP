@@ -9,6 +9,7 @@ on:
       - main
       - work
       - 'fix/**'
+      - maintenance/final-repository-cleanup
       - 'improve/central-laptop-installation'
       # Exact-SHA qualification for held non-Oracle release candidates.
       - 'integration/erp-non-oracle-audit-*'

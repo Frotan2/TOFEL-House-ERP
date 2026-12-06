@@ -39,6 +39,12 @@ POLICY = {
 }
 SOURCE_DEVICE = 65024
 BACKUP_DEVICE = 65025
+SCHEDULER_EVIDENCE = {
+    "version": 1, "invocation_id": "a" * 32,
+    "trigger_unit": "toefl-house-erp-backup.timer",
+    "trigger_monotonic_us": 10000000,
+    "service_start_monotonic_us": 10000001,
+}
 
 
 def load_activate():
@@ -85,6 +91,7 @@ class LinuxReceiptValidation(unittest.TestCase):
             "timer_name": "toefl-house-erp-backup.timer",
             "timer_state": "enabled",
             "launched_by_systemd": True,
+            "scheduler_evidence": dict(SCHEDULER_EVIDENCE),
             "source_path": "/srv/toefl-house-erp/product/data/sites",
             "backup_path": "/mnt/backup-usb/toefl-house-erp",
             "source_device": SOURCE_DEVICE,
@@ -133,7 +140,7 @@ class LinuxReceiptValidation(unittest.TestCase):
 
     def test_linux_receipt_is_refused_without_the_scheduler(self):
         for field in ("scheduler", "timer_name", "timer_state",
-                      "launched_by_systemd", "source_path", "backup_path",
+                      "launched_by_systemd", "scheduler_evidence", "source_path", "backup_path",
                       "source_device", "backup_device"):
             with self.subTest(missing=field):
                 receipt = self.linux_receipt(**{field: None})
@@ -151,6 +158,21 @@ class LinuxReceiptValidation(unittest.TestCase):
         with self.assertRaisesRegex(self.act.Refused, "did not run under"):
             self.act._validate_backup_receipt(
                 SITE, self.linux_receipt(launched_by_systemd=False),
+                time.time(), self.backup_dir, "synthetic-backup-key-for-tests")
+
+    def test_old_linux_receipt_and_malformed_trigger_evidence_are_refused(self):
+        for evidence in (None, {}, dict(SCHEDULER_EVIDENCE, version=True),
+                         dict(SCHEDULER_EVIDENCE, invocation_id="0" * 32),
+                         dict(SCHEDULER_EVIDENCE, trigger_unit="other.timer"),
+                         dict(SCHEDULER_EVIDENCE, trigger_monotonic_us=True),
+                         dict(SCHEDULER_EVIDENCE, service_start_monotonic_us=1)):
+            with self.subTest(evidence=evidence), self.assertRaisesRegex(self.act.Refused, "attested"):
+                self.act._validate_backup_receipt(
+                    SITE, self.linux_receipt(scheduler_evidence=evidence),
+                    time.time(), self.backup_dir, "synthetic-backup-key-for-tests")
+        with self.assertRaisesRegex(self.act.Refused, "retention deletion"):
+            self.act._validate_backup_receipt(
+                SITE, self.linux_receipt(retention_behavior="Delete valid older sets beyond keep count"),
                 time.time(), self.backup_dir, "synthetic-backup-key-for-tests")
 
     def test_relative_or_unnormalized_paths_are_refused(self):
@@ -218,6 +240,11 @@ class LinuxRunnerContracts(unittest.TestCase):
                        {"destination": "mnt/backup"},
                        {"public_key": "/mnt/../mnt/backup"},
                        {"destination": "/mnt/backup/"},
+                       {"destination": "/mnt/backup with spaces"},
+                       {"public_key": "/mnt/recovery%h.asc"},
+                       {"runner": "/srv/runner.py\nExecStart=/bin/false"},
+                       {"public_key": "/mnt/$HOME.asc"},
+                       {"destination": "//mnt/backup"},
                        {"fingerprint": "a" * 40},
                        {"fingerprint": "A" * 39}):
             base = {"runner": "/srv/tools/deployment/linux_backup_runner.py",
@@ -228,6 +255,40 @@ class LinuxRunnerContracts(unittest.TestCase):
             with self.subTest(**kwargs):
                 with self.assertRaises(ValueError):
                     linux_backup_runner.timer_units("02:30", **base)
+
+    def test_install_units_prechecks_conflicts_and_never_follows_symlinks(self):
+        service = linux_backup_runner.TIMER_NAME.removesuffix(".timer") + ".service"
+        timer = linux_backup_runner.TIMER_NAME
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            contents = {service: "expected service", timer: "expected timer"}
+            (directory / timer).write_text("conflicting timer")
+            with self.assertRaises(ValueError):
+                linux_backup_runner.install_unit_files(directory, contents)
+            self.assertFalse((directory / service).exists())
+            (directory / timer).unlink()
+            (directory / "target").write_text("expected timer")
+            (directory / timer).symlink_to(directory / "target")
+            with self.assertRaises(ValueError):
+                linux_backup_runner.install_unit_files(directory, contents)
+            self.assertTrue((directory / timer).is_symlink())
+            self.assertFalse((directory / service).exists())
+            (directory / timer).unlink()
+            linux_backup_runner.install_unit_files(directory, contents)
+            inode = (directory / service).stat().st_ino
+            linux_backup_runner.install_unit_files(directory, contents)
+            self.assertEqual((directory / service).stat().st_ino, inode)
+            self.assertEqual((directory / service).read_text(), contents[service])
+
+    def test_scheduled_backup_uses_validated_compose_profile(self):
+        profile = ["-f", "/base.yml", "-f", "/verified-override.json"]
+        with patch.object(linux_backup_runner, "compose_files", return_value=profile) as files, \
+                patch.object(linux_backup_runner.subprocess, "run") as process:
+            linux_backup_runner.execute_native("a" * 64, "b" * 64)
+        files.assert_called_once_with(linux_backup_runner.ROOT)
+        args = process.call_args.args[0]
+        self.assertIn("/verified-override.json", args)
+        self.assertIn("exec", args)
 
     def test_separate_filesystem_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -268,7 +329,8 @@ class LinuxRunnerContracts(unittest.TestCase):
             source_device=SOURCE_DEVICE,
             backup_device=BACKUP_DEVICE,
             created_utc="2026-12-02T02:30:00Z",
-            backup_secret="synthetic-backup-key-for-tests")
+            backup_secret="synthetic-backup-key-for-tests",
+            scheduler_evidence=SCHEDULER_EVIDENCE)
         load_activate()._validate_linux_backup_profile(receipt)
         self.assertIn("authentication", receipt)
         self.assertEqual(receipt["backup_set"], BACKUP_SET)
@@ -282,7 +344,8 @@ class LinuxRunnerContracts(unittest.TestCase):
                 source_path="/srv/sites", backup_path="/mnt/backup",
                 source_device=1, backup_device=2,
                 created_utc="2026-12-02T02:30:00Z",
-                backup_secret="synthetic-backup-key-for-tests")
+                backup_secret="synthetic-backup-key-for-tests",
+            scheduler_evidence=SCHEDULER_EVIDENCE)
 
     def test_receipt_publication_is_atomic_and_bounded(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -296,11 +359,73 @@ class LinuxRunnerContracts(unittest.TestCase):
             leftovers = [p for p in Path(tmp).iterdir() if p.name != target.name]
             self.assertEqual(leftovers, [])
 
-    def test_systemd_context_requires_the_invocation_id(self):
-        with patch.dict(os.environ, {}, clear=True):
-            self.assertFalse(linux_backup_runner.systemd_context())
-        with patch.dict(os.environ, {"INVOCATION_ID": "abc"}):
-            self.assertTrue(linux_backup_runner.systemd_context())
+    def test_policy_requires_preserve_all_and_exact_identity(self):
+        self.assertEqual(linux_backup_runner.validated_policy(POLICY), POLICY)
+        for changes in ({"configured": False}, {"retention_versions": True},
+                        {"policy_hash": "invalid"}, {"schedule_time": "25:00"},
+                        {"retention_behavior": "Delete valid older sets beyond keep count"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                linux_backup_runner.validated_policy(dict(POLICY, **changes))
+        with self.assertRaises(ValueError):
+            linux_backup_runner.assert_policy_unchanged(POLICY, dict(POLICY, policy_hash="c" * 64))
+
+    def test_scheduler_evidence_refuses_environment_only_and_stale_or_altered_units(self):
+        runner = linux_backup_runner
+        destination, key = Path("/mnt/backup"), Path("/mnt/public.asc")
+        invocation = "a" * 32
+        common = {"LoadState": "loaded", "DropInPaths": "", "NeedDaemonReload": "no"}
+        service = dict(common, FragmentPath="/etc/systemd/system/" + runner.SERVICE_NAME,
+                       InvocationID=invocation, ExecMainPID=str(os.getpid()),
+                       ExecMainStartTimestampMonotonic="10000001", TriggeredBy=runner.TIMER_NAME)
+        timer = dict(common, FragmentPath="/etc/systemd/system/" + runner.TIMER_NAME,
+                     ActiveState="active", UnitFileState="enabled", Triggers=runner.SERVICE_NAME,
+                     LastTriggerUSecMonotonic="10000000")
+        units = runner.timer_units(POLICY["schedule_time"],
+                                   runner=str(runner.ROOT / "tools/deployment/linux_backup_runner.py"),
+                                   destination=str(destination), public_key=str(key),
+                                   fingerprint="A" * 40)
+        with patch.dict(os.environ, {"INVOCATION_ID": "abc"}, clear=True):
+            with self.assertRaises(ValueError):
+                runner.assert_scheduler_evidence(POLICY, destination, key, "A" * 40)
+        with patch.dict(os.environ, {"INVOCATION_ID": invocation}, clear=True):
+            with self.assertRaises(ValueError):
+                runner.assert_scheduler_evidence(POLICY, destination, key, "A" * 40)
+        cases = [(service, timer, units, True),
+                 (dict(service, ExecMainPID="0"), timer, units, False),
+                 (dict(service, InvocationID="b" * 32), timer, units, False),
+                 (service, dict(timer, LastTriggerUSecMonotonic="1",
+                                ActiveState="inactive"), units, False),
+                 (dict(service, ExecMainStartTimestampMonotonic="30000000"), timer, units, True),
+                 (dict(service, ExecMainStartTimestampMonotonic="9999999"), timer, units, False),
+                 (service, dict(timer, LastTriggerUSecMonotonic="9999999"), units, False),
+                 (dict(service, DropInPaths="/etc/override.conf"), timer, units, False),
+                 (service, dict(timer, UnitFileState="disabled"), units, False),
+                 (service, dict(timer, NeedDaemonReload="yes"), units, False),
+                 (service, timer, ("altered service", units[1]), False)]
+        for observed_service, observed_timer, contents, allowed in cases:
+            with self.subTest(service=observed_service, timer=observed_timer, allowed=allowed), \
+                    patch.dict(os.environ, {"INVOCATION_ID": invocation,
+                                            "TRIGGER_UNIT": runner.TIMER_NAME,
+                                            "TRIGGER_TIMER_MONOTONIC_USEC": "10000000"}, clear=True), \
+                    patch.object(runner, "_unit_properties", side_effect=[observed_service, observed_timer]), \
+                    patch.object(runner, "assert_trusted_path"), \
+                    patch.object(Path, "is_file", return_value=True), \
+                    patch.object(Path, "read_text", side_effect=contents):
+                if allowed:
+                    actual = runner.assert_scheduler_evidence(POLICY, destination, key, "A" * 40)
+                    self.assertEqual(actual["invocation_id"], invocation)
+                    self.assertEqual(actual["trigger_monotonic_us"], 10000000)
+                else:
+                    with self.assertRaises(ValueError):
+                        runner.assert_scheduler_evidence(POLICY, destination, key, "A" * 40)
+
+    def test_unit_properties_fail_closed_on_missing_duplicate_and_unknown_fields(self):
+        runner = linux_backup_runner
+        for output in ("A=1", "A=1\nA=2\nB=3", "A=1\nB=2\nC=3"):
+            with patch.object(runner, "run", return_value=output), self.assertRaises(ValueError):
+                runner._unit_properties("unit", ("A", "B"))
+        with patch.object(runner, "run", return_value="B=2\nA=1"):
+            self.assertEqual(runner._unit_properties("unit", ("A", "B")), {"A": "1", "B": "2"})
 
 
 if __name__ == "__main__":

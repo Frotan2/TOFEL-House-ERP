@@ -28,8 +28,8 @@ EVIDENCE = ROOT / "docs" / "engineering" / "evidence" / "sec-deps-01" / "npm-adv
 
 # package -> (vulnerable baseline versions, patched resolution, new npm advisory ids)
 PATCHED = {
-    "cross-spawn": (("7.0.3", "7.0.6"), "7.1.0", (1250823,)),
-    "engine.io": (("6.6.11",), "6.6.12", (1250824,)),
+    "cross-spawn": (("7.0.3", "7.0.6", "7.1.0"), "7.1.2", (1250823,)),
+    "engine.io": (("6.6.11", "6.6.12"), "6.6.13", (1250824,)),
     "react-router": (("8.4.0",), "8.5.1", (1250825, 1250827)),
 }
 
@@ -44,12 +44,12 @@ OVERLAYS = [
 # package occurs in that tree at all.
 EXPECTED_ENTRIES = {
     "cross-spawn": {
-        "education-locks/frontend": ("cross-spawn@^7.0.0:", "7.1.0"),
-        "hrms-locks/frontend": ("cross-spawn@^7.0.2, cross-spawn@^7.0.6:", "7.1.0"),
-        "banking-locks/banking": ("cross-spawn@^7.0.6:", "7.1.0"),
+        "education-locks/frontend": ("cross-spawn@^7.0.0:", "7.1.2"),
+        "hrms-locks/frontend": ("cross-spawn@^7.0.2, cross-spawn@^7.0.6:", "7.1.2"),
+        "banking-locks/banking": ("cross-spawn@^7.0.6:", "7.1.2"),
     },
     "engine.io": {
-        "realtime-locks": ("engine.io@6.6.12, engine.io@~6.6.0:", "6.6.12"),
+        "realtime-locks": ("engine.io@6.6.13, engine.io@~6.6.0:", "6.6.13"),
     },
     "react-router": {
         "banking-locks/banking": ("react-router@^8.3.0:", "8.5.1"),
@@ -74,9 +74,9 @@ def _lock_entries(text: str) -> dict[str, str]:
 class NpmAdvisoryPinTests(unittest.TestCase):
     def test_realtime_resolution_pins_patched_engine_io(self):
         package = json.loads((LOCKS / "realtime-locks" / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(package["resolutions"]["engine.io"], "6.6.12")
+        self.assertEqual(package["resolutions"]["engine.io"], "6.6.13")
         manifest = json.loads((LOCKS / "realtime-locks" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["fixed_minimums"]["engine.io"], "6.6.12")
+        self.assertEqual(manifest["fixed_minimums"]["engine.io"], "6.6.13")
 
     def test_locks_resolve_the_patched_entries(self):
         for name, (_vulnerable, patched, _ids) in PATCHED.items():
@@ -133,7 +133,9 @@ class NpmAdvisoryPinTests(unittest.TestCase):
                 for advisory_id in new_ids:
                     self.assertIn(advisory_id, by_id)
                     # Every recorded vulnerable range excludes the pinned release.
-                    self.assertTrue(by_id[advisory_id]["vulnerable_versions"].endswith(f"<{patched}"), by_id[advisory_id])
+                    first_fix = {"cross-spawn": "7.1.0", "engine.io": "6.6.12", "react-router": "8.5.1"}[name]
+                    self.assertTrue(by_id[advisory_id]["vulnerable_versions"].endswith(f"<{first_fix}"), by_id[advisory_id])
+                    self.assertGreaterEqual(_version_tuple(patched), _version_tuple(first_fix))
                 self.assertEqual(by_id[new_ids[0]]["url"].rsplit("/", 1)[-1],
                                  {"cross-spawn": "GHSA-ghv9-86vm-4v8m", "engine.io": "GHSA-v775-f652-7rv6",
                                   "react-router": "GHSA-2rq8-3rm6-2w8f"}[name])
@@ -164,7 +166,7 @@ class NpmAdvisoryPinTests(unittest.TestCase):
 # 2026-12-01. Five are removed by real lock uplifts; minimatch 1251034 has no
 # release inside its consumer ranges and is the only new BUILD_ONLY record.
 WS_OVERLAYS = {
-    "realtime-locks": "ws@8.23.1, ws@~8.11.0, ws@~8.21.0:",
+    "realtime-locks": "ws@8.23.1, ws@^8.23.0, ws@~8.11.0:",
     "education-locks/frontend": "ws@8.23.1, ws@~8.11.0:",
     "banking-locks/banking": "ws@8.23.1, ws@~8.17.1:",
     "hrms-locks/frontend": "ws@8.23.1, ws@~8.21.0:",

@@ -122,6 +122,29 @@ class AdvisoryTriageTests(unittest.TestCase):
             triage, package="@tiptap/extension-link", advisories=[advisory]))
 
 
+class DecemberGlobScopeTests(unittest.TestCase):
+    def test_only_reviewed_installed_versions_can_use_build_only_evidence(self):
+        advisory = {"glob": [{"id": 1251594, "url":
+                    "https://github.com/advisories/GHSA-c6wh-w8c3-cv3g"}]}
+        for versions in (None, {}, {"glob": []}, {"glob": ["12.0.0"]},
+                         {"glob": ["10.3.10", "12.0.0"]}):
+            with self.subTest(versions=versions):
+                self.assertEqual(t.triage_npm(advisory, installed_versions=versions)["open"], 1)
+        result = t.triage_npm(advisory, installed_versions={"glob": ["7.2.3", "10.3.10", "11.1.0"]})
+        self.assertEqual(result["findings"][0]["disposition"], "BUILD_ONLY")
+        self.assertEqual(result["open"], 0)
+
+    def test_live_audits_pass_inventory_and_runtime_graph_excludes_glob(self):
+        stack = (ROOT / "tools/foundation/audit_stack.py").read_text()
+        frontend = (ROOT / "tools/foundation/audit_frontend.py").read_text()
+        native = (ROOT / "tools/native/security_acceptance.py").read_text()
+        graph = (ROOT / "tools/foundation/runtime_frontend_graph.cjs").read_text()
+        self.assertIn("triage_npm(npm, installed_versions=node_packages)", stack)
+        self.assertIn("triage_npm(advisories, installed_versions=versions)", frontend)
+        self.assertIn('{"glob", "minimatch"}', native)
+        self.assertIn("row.name==='glob'&&row.rendered_bytes>0", graph)
+
+
 class AdvisoryDeltaTests(unittest.TestCase):
     """Dated, additive deltas extend the immutable 2026-09-23 register."""
 

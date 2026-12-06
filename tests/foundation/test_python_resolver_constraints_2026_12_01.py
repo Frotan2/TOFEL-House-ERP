@@ -35,6 +35,10 @@ class ConstraintFileTests(unittest.TestCase):
         names = {re.split(r"[=<>~!]", r, 1)[0].lower() for r in _requirements()}
         self.assertNotIn("python-dateutil", names)
 
+    def test_pre_overlay_constraints_do_not_conflict_with_upstream_filelock(self):
+        # bench init resolves unmodified Frappe before the security overlay.
+        self.assertFalse(any(pin.lower().startswith("filelock==") for pin in _requirements()))
+
     def test_file_is_lf_and_documents_the_trigger(self):
         data = CONSTRAINTS.read_bytes()
         self.assertNotIn(b"\r", data)

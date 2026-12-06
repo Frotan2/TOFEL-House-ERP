@@ -1,10 +1,11 @@
 # Internal Windows delivery
 
-The TOEFL House uses one Windows Setup EXE for a designated central computer
+This optional internal Windows delivery uses one Windows Setup EXE for a designated central computer
 without existing ERP data, including a compatible laptop, Mini PC or desktop.
 This is an internal deployment, not a commercial distribution or licensing
 product. Use [the installation guide](INSTALL-NEW-INSTITUTE-PC.md) for the
-four graphical steps and supported Windows requirements.
+four graphical steps and supported Windows requirements. For the primary Linux
+engineering delivery path, see [Linux deployment](LINUX-DEPLOYMENT.md).
 
 ## What the installer does
 
@@ -24,7 +25,7 @@ or JSON editing. Windows consent, virtualization where disabled, Docker
 licence acceptance, recovery-key custody and a separate physical backup
 disk remain real prerequisites. Staff need only an authorized browser session
 on the central ERP; no separate database or application installation is required.
-Candidate features such as role selection, early disk checking, compact controls,
+Candidate features such as the small online installer, early disk checking, compact controls,
 local health, AC-only power configuration and managed online access require
 exact-release and physical-host acceptance before operational use.
 
@@ -32,7 +33,7 @@ exact-release and physical-host acceptance before operational use.
 
 Use the exact-source artifact from the
 [Product image workflow](https://github.com/Frotan2/TOFEL-House-ERP/actions/workflows/product-image.yml).
-The CI artifact ZIP contains the single Setup EXE and checksum. Published
+The CI artifact ZIP contains the offline and small online Setup EXEs and their checksums. Published
 internal EXEs and their matching checksums are listed in the
 [release index](https://github.com/Frotan2/TOFEL-House-ERP/releases). Verify the
 EXE's SHA-256 against the trusted build record, and review the attestation.

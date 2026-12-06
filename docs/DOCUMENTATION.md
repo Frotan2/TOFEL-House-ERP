@@ -7,12 +7,22 @@ Approved legal names and immutable identifiers may retain their original script.
 
 ## Current operating model
 
-The institute uses the internal Windows Setup EXE, its graphical first-run
-wizard, and local single-Owner activation. Until successful activation, the
-site refuses real operational use. An unsigned TEST artifact, a passing CI
-run, or a historical release decision is not evidence of actual Windows
-acceptance. The signed update channel and emergency recovery have separate
-authorization rules.
+The current engineering delivery target is one dedicated Ubuntu LTS server
+with the qualified Docker Compose stack and authorized browser-only staff
+access. Follow [owner-controlled local installation](LINUX-OWNER-INSTALL.md) or
+[automated Linux installation](LINUX-AUTOMATED-INSTALL.md), and
+[Linux deployment](LINUX-DEPLOYMENT.md) for a disposable synthetic trial. The actual host, access path and recovery ceremony remain
+unqualified until independently evidenced. The Owner's historical
+Windows/Tailscale deployment decisions are preserved; changing a live site,
+choosing hosting or authorizing production requires separate approval.
+
+The optional Windows Setup EXE is a separate internal delivery/maintenance
+channel, not the Linux installation procedure. Do not mix platform receipts,
+installation instructions or acceptance results. Until successful platform
+acceptance and authorized activation, the site refuses real operational use.
+An unsigned TEST artifact, passing CI or historical release decision is not
+proof of physical-host acceptance. Signed updates and emergency recovery
+have separate authorization rules.
 
 ## Sources of truth
 
@@ -20,14 +30,16 @@ authorization rules.
 | --- | --- |
 | Installed behavior and state | Exact installed build, server-enforced native schema, guarded application code and local activation status |
 | Owner-approved business policies | `docs/owner-decisions.json` and explicitly approved superseding decisions |
-| Fresh installation | [New institute PC](INSTALL-NEW-INSTITUTE-PC.md) and [Customer delivery](CUSTOMER-DELIVERY.md) |
+| Fresh installation | [Owner-controlled local installation](LINUX-OWNER-INSTALL.md), [Automated Linux installation](LINUX-AUTOMATED-INSTALL.md) and [Linux deployment](LINUX-DEPLOYMENT.md) (synthetic only); optional Windows: [New institute PC](INSTALL-NEW-INSTITUTE-PC.md) and [Customer delivery](CUSTOMER-DELIVERY.md) |
 | Daily operation | [Daily use guide](../product/windows/DAILY%20USE%20GUIDE.txt) and [Owner handbook](../product/windows/OWNER%20HANDBOOK.txt) |
 | Existing installations | [Customer updates](CUSTOMER-UPDATES.md); preserve site, credentials, database volumes and backups |
-| Engineering release evidence | Exact-head GitHub Actions results and applicable independent Windows evidence; never a dated status claim |
+| Engineering release evidence | Exact-head GitHub Actions results and independent acceptance of the selected platform; never a dated status claim |
 
 ## Maintained reading path
 
-**Operator — start here:** [New institute computer installation](INSTALL-NEW-INSTITUTE-PC.md),
+**Linux administrator — start here:** [Owner-controlled local installation](LINUX-OWNER-INSTALL.md), [Automated Linux installation](LINUX-AUTOMATED-INSTALL.md), [Linux deployment](LINUX-DEPLOYMENT.md) and [production readiness checklist](PRODUCTION-READINESS.md).
+
+**Optional Windows operator — start here:** [New institute computer installation](INSTALL-NEW-INSTITUTE-PC.md),
 [Owner Handbook](../product/windows/OWNER%20HANDBOOK.txt),
 [Daily Use Guide](../product/windows/DAILY%20USE%20GUIDE.txt),
 [Customer delivery](CUSTOMER-DELIVERY.md), and

@@ -3,6 +3,14 @@ on:
   pull_request:
     paths:
       - tools/deployment/**
+      - product/docker-compose.yml
+      - product/backup.py
+      - product/activate.py
+      - product/web.cjs
+      - setup.sh
+      - tests/foundation/test_linux_diagnostics.py
+      - tests/foundation/test_linux_owner_install.py
+      - tests/foundation/test_linux_install.py
       - tests/foundation/test_linux_host_qualification.py
       - tests/foundation/test_linux_backup_runner.py
       - tests/foundation/test_linux_r2_backup.py
@@ -14,6 +22,9 @@ on:
       - tests/foundation/test_linux_portable_backup.py
       - tests/foundation/test_linux_operations_plan.py
       - tests/foundation/test_linux_trial_backup.py
+      - docs/engineering/foundation-version-matrix.json
+      - docs/PRODUCTION-READINESS.md
+      - docs/LINUX-OWNER-INSTALL.md
       - docs/LINUX-DEPLOYMENT.md
       - .github/workflows/linux-deployment-contract.yml
   push:
@@ -21,6 +32,7 @@ on:
       - main
       - work
       - fix/**
+      - maintenance/final-repository-cleanup
       - improve/central-laptop-installation
       - integration/**
   workflow_dispatch:
@@ -38,8 +50,13 @@ jobs:
         run: |
           set -euo pipefail
           command -v gpg
+          command -v gpgv
+          sh -n setup.sh
           test "$(stat -c %d .)" != "$(stat -c %d /dev/shm)"
-          python3 tools/foundation/annotated_step.py "Compile Linux tools" -- python3 -m py_compile tools/deployment/linux_host.py tools/deployment/portable_backup.py tools/deployment/verify_portable_backup.py tools/deployment/linux_backup_plan.py tools/deployment/linux_cutover_evidence.py tools/deployment/linux_trial_backup.py tools/deployment/linux_private_https.py
+          python3 tools/foundation/annotated_step.py "Compile Linux tools" -- python3 -m py_compile tools/deployment/*.py
+          python3 tools/foundation/annotated_step.py "Unified installation diagnostics and wizard" -- python3 -m unittest discover -s tests/foundation -p test_linux_diagnostics.py -v
+          python3 tools/foundation/annotated_step.py "Owner signed local installer contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_owner_install.py -v
+          python3 tools/foundation/annotated_step.py "Automated Linux installer contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_install.py -v
           python3 tools/foundation/annotated_step.py "Linux deployment contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_host_qualification.py -v
           python3 tools/foundation/annotated_step.py "Portable backup contract" -- python3 -m unittest discover -s tests/foundation -p test_linux_portable_backup.py -v
           python3 tools/foundation/annotated_step.py "Linux operations plan" -- python3 -m unittest discover -s tests/foundation -p test_linux_operations_plan.py -v

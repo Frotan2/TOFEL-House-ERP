@@ -13,20 +13,22 @@ through the unchanged, held ``product/activate.py`` gates.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 
-from linux_backup_plan import CLOCK, BEHAVIORS
+from linux_backup_plan import CLOCK, HEX, schedule_plan
 from linux_host import (DOCKER, ENV, PROJECT, ROOT, assert_local_engine,
-                        assert_trusted_path, require, run)
-from linux_trial_backup import (DATA, new_set, preflight_recovery_key,  # noqa: F401
+                        assert_trusted_path, compose_files, require, run)
+from linux_trial_backup import (BACKUP_LOCK, DATA, new_set, preflight_recovery_key,  # noqa: F401
                                 set_names)
 from portable_backup import (FPR, SET, SUFFIXES, authenticated_source, copy_verified,
                              export, regular, sha, sync_directory)
@@ -38,9 +40,14 @@ from native_gpg import (authenticate_backup_receipt,  # noqa: E402
 SITE = "toeflhouse.localhost"
 SCHEDULER = "systemd"
 TIMER_NAME = "toefl-house-erp-backup.timer"
-LOCK = DATA / ".linux-backup-runner.lock"
+SERVICE_NAME = TIMER_NAME.removesuffix(".timer") + ".service"
+PRESERVE = "Preserve all valid backup sets"
+LOCK = BACKUP_LOCK
 RECEIPT_PATH = DATA / "activation" / "backup-receipt.json"
 INVOCATION = "INVOCATION_ID"
+TRIGGER_UNIT = "TRIGGER_UNIT"
+TRIGGER_TIME = "TRIGGER_TIMER_MONOTONIC_USEC"
+UNIT_PATH = re.compile(r"/[A-Za-z0-9._/-]+\Z")
 
 
 def current_site_mode_allowed(mode: str) -> bool:
@@ -66,9 +73,8 @@ try:
         raise RuntimeError("Scheduled backup requires a real operational mode")
     policy = current_backup_policy()
     if (policy.get("configured") is not True
-            or policy.get("retention_behavior") not in
-            {"Preserve all valid backup sets",
-             "Delete valid older sets beyond keep count"}):
+            or policy.get("retention_behavior") != "Preserve all valid backup sets"
+            or policy.get("policy_hash") != sys.argv[2]):
         raise RuntimeError("Explicit Owner backup policy required")
     public = base64.b64decode(current_backup_public_key_b64(), validate=True)
     if (hashlib.sha256(public).hexdigest() != sys.argv[1]
@@ -79,7 +85,7 @@ try:
 finally:
     frappe.destroy()
 from backup import _native_backup
-_native_backup()
+_native_backup(preserve_policy_hash=sys.argv[2])
 """
 
 
@@ -97,16 +103,12 @@ def on_calendar(schedule_time: str) -> str:
 def timer_units(schedule_time: str, *, runner: str, destination: str,
                 public_key: str, fingerprint: str) -> tuple[str, str]:
     """Return the exact service and timer unit texts for the Owner policy."""
-    require(isinstance(runner, str) and runner.startswith("/") and os.path.normpath(runner) == runner,
-            "Runner path must be absolute")
-    require(isinstance(destination, str) and destination.startswith("/")
-            and os.path.normpath(destination) == destination,
-            "Destination path must be absolute")
+    for value in (runner, destination, public_key):
+        require(isinstance(value, str) and UNIT_PATH.fullmatch(value)
+                and os.path.normpath(value) == value and not value.startswith("//"),
+                "Absolute unambiguous systemd unit path required")
     require(FPR.fullmatch(fingerprint), "Pinned public fingerprint required")
-    require(isinstance(public_key, str) and public_key.startswith("/")
-            and os.path.normpath(public_key) == public_key,
-            "Public key path must be absolute")
-    exec_line = (f"ExecStart=/usr/bin/env python3 {runner} --scheduled "
+    exec_line = (f"ExecStart=/usr/bin/python3 {runner} --scheduled "
                  f"--destination {destination} "
                  f"--public-key {public_key} "
                  f"--fingerprint {fingerprint}")
@@ -138,9 +140,87 @@ def timer_units(schedule_time: str, *, runner: str, destination: str,
     return service, timer
 
 
-def systemd_context() -> bool:
-    """True only when systemd itself launched this process."""
-    return bool(os.environ.get(INVOCATION))
+def validated_policy(policy: dict) -> dict:
+    """Validate all current Owner policy fields, never infer a policy."""
+    plan = schedule_plan(policy, datetime.now(timezone.utc))
+    require(plan["status"].startswith("PLAN ONLY"), "Owner backup policy is not configured")
+    require(policy["retention_behavior"] == PRESERVE,
+            "Linux retention deletion is not qualified; explicit preserve-all policy required")
+    return policy
+
+
+def assert_policy_unchanged(expected: dict, observed: dict) -> None:
+    require(validated_policy(observed) == expected,
+            "Owner backup policy changed during scheduled backup")
+
+
+def _unit_properties(name: str, properties: tuple[str, ...]) -> dict[str, str]:
+    output = run(["systemctl", "show", "--all", "--no-pager",
+                  *[f"--property={key}" for key in properties], name])
+    result = {}
+    for line in output.splitlines():
+        key, sep, value = line.partition("=")
+        require(sep and key in properties and key not in result,
+                "Unexpected systemd unit evidence")
+        result[key] = value
+    require(set(result) == set(properties), "Missing systemd unit evidence")
+    return result
+
+
+def assert_scheduler_evidence(policy: dict, destination: Path, public_key: Path,
+                              fingerprint: str) -> dict:
+    """Corroborate current unit, process and timer trigger.
+
+    systemd >= 252 reports the triggering unit and timer time. Missing or
+    coalesced trigger details fail closed. This is host-local corroboration,
+    not a tamper-proof attestation against privileged administrators.
+    """
+    invocation = os.environ.get(INVOCATION, "")
+    require(re.fullmatch(r"[0-9a-f]{32}", invocation) and invocation != "0" * 32,
+            "Missing systemd invocation identity")
+    trigger_unit = os.environ.get(TRIGGER_UNIT, "")
+    trigger_time = os.environ.get(TRIGGER_TIME, "")
+    require(trigger_unit == TIMER_NAME and trigger_time.isascii()
+            and trigger_time.isdecimal() and len(trigger_time) <= 20
+            and 0 < int(trigger_time) < 2**64,
+            "Missing qualified systemd timer trigger details")
+    expected = timer_units(policy["schedule_time"],
+                           runner=str(ROOT / "tools/deployment/linux_backup_runner.py"),
+                           destination=str(destination), public_key=str(public_key),
+                           fingerprint=fingerprint)
+    common = ("LoadState", "FragmentPath", "DropInPaths", "NeedDaemonReload")
+    service = _unit_properties(SERVICE_NAME, common + (
+        "InvocationID", "ExecMainPID", "ExecMainStartTimestampMonotonic", "TriggeredBy"))
+    timer = _unit_properties(TIMER_NAME, common + (
+        "ActiveState", "UnitFileState", "Triggers", "LastTriggerUSecMonotonic"))
+    for name, properties, content in (
+            (SERVICE_NAME, service, expected[0]), (TIMER_NAME, timer, expected[1])):
+        path = Path("/etc/systemd/system") / name
+        require(properties["LoadState"] == "loaded"
+                and properties["FragmentPath"] == str(path)
+                and not properties["DropInPaths"]
+                and properties["NeedDaemonReload"] == "no",
+                "Unexpected or stale systemd unit configuration")
+        assert_trusted_path(path)
+        require(path.is_file() and path.read_text(encoding="utf-8") == content,
+                "Installed systemd unit differs from Owner policy")
+    require(timer["ActiveState"] == "active" and timer["UnitFileState"] == "enabled"
+            and timer["Triggers"] == SERVICE_NAME and service["TriggeredBy"] == TIMER_NAME,
+            "Qualified timer is not active and enabled")
+    require(service["InvocationID"] == invocation
+            and service["ExecMainPID"] == str(os.getpid()),
+            "Current process is not the qualified service invocation")
+    start = service["ExecMainStartTimestampMonotonic"]
+    trigger = timer["LastTriggerUSecMonotonic"]
+    require(start.isascii() and start.isdecimal() and len(start) <= 20
+            and trigger.isascii() and trigger.isdecimal() and len(trigger) <= 20,
+            "Missing monotonic trigger evidence")
+    require(0 < int(trigger) == int(trigger_time) <= int(start) < 2**64,
+            "Service start does not corroborate the current timer trigger")
+    # A legitimate delayed service start (e.g. Docker startup after reboot)
+    # is allowed if the invocation and manager's exact trigger agree.
+    return {"version": 1, "invocation_id": invocation, "trigger_unit": trigger_unit,
+            "trigger_monotonic_us": int(trigger), "service_start_monotonic_us": int(start)}
 
 
 def separate_filesystem(source: Path, destination: Path) -> tuple[int, int]:
@@ -217,7 +297,7 @@ def complete_export(source: Path, destination: Path, name: str, manifest: dict) 
 def build_linux_receipt(*, native_receipt: dict, native_receipt_sha256: str,
                         policy: dict, source_path: str, backup_path: str,
                         source_device: int, backup_device: int,
-                        created_utc: str, backup_secret: str) -> dict:
+                        created_utc: str, backup_secret: str, scheduler_evidence: dict) -> dict:
     """Assemble the authenticated platform-aware activation receipt."""
     require(isinstance(native_receipt_sha256, str)
             and re.fullmatch(r"[0-9a-f]{64}", native_receipt_sha256),
@@ -225,8 +305,7 @@ def build_linux_receipt(*, native_receipt: dict, native_receipt_sha256: str,
     for key in ("schedule_time", "retention_versions", "retention_behavior",
                 "policy_hash", "recovery_key_sha256"):
         require(key in policy, f"Owner policy is missing {key}")
-    require(policy["retention_behavior"] in BEHAVIORS,
-            "Invalid Owner retention behavior")
+    validated_policy(policy)
     require(isinstance(source_device, int) and isinstance(backup_device, int)
             and source_device != backup_device,
             "Separate filesystem evidence required")
@@ -238,6 +317,7 @@ def build_linux_receipt(*, native_receipt: dict, native_receipt_sha256: str,
         "timer_name": TIMER_NAME,
         "timer_state": "enabled",
         "launched_by_systemd": True,
+        "scheduler_evidence": scheduler_evidence,
         "source_path": source_path,
         "backup_path": backup_path,
         "source_device": source_device,
@@ -255,6 +335,11 @@ def build_linux_receipt(*, native_receipt: dict, native_receipt_sha256: str,
         "manifest_sha256": native_receipt_sha256,
         "artifacts": native_receipt["artifacts"],
     }
+    from activate import Refused, _validate_linux_backup_profile
+    try:
+        _validate_linux_backup_profile(receipt)
+    except Refused as exc:
+        raise ValueError("Invalid Linux backup receipt profile") from exc
     try:
         return authenticate_backup_receipt(receipt, backup_secret)
     except ValueError:
@@ -292,13 +377,14 @@ def write_activation_receipt(receipt: dict, destination: Path) -> None:
                 pass
 
 
-def execute_native(key_hash: str) -> None:
+def execute_native(key_hash: str, policy_hash: str) -> None:
     """Run the guarded native backup inside the existing web container."""
+    require(HEX.fullmatch(key_hash) and HEX.fullmatch(policy_hash), "Invalid backup policy identity")
     args = [*DOCKER, "compose", "--project-name", PROJECT,
             "--env-file", "/dev/null",
-            "-f", str(ROOT / "product" / "docker-compose.yml"),
+            *compose_files(ROOT),
             "exec", "-T", "web",
-            "/home/frappe/bench/env/bin/python", "-", key_hash]
+            "/home/frappe/bench/env/bin/python", "-", key_hash, policy_hash]
     subprocess.run(args, input=NATIVE_GUARD, text=True, cwd=ROOT, env=ENV,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    check=True, timeout=3600)
@@ -306,12 +392,11 @@ def execute_native(key_hash: str) -> None:
 
 def scheduled_backup(destination: Path, public_key: Path, fingerprint: str) -> dict:
     """One scheduled, evidence-bearing backup; refuses outside systemd."""
-    require(systemd_context(),
-            "Scheduled backups must be launched by the qualified systemd timer")
     assert_local_engine(trial_capacity=False)
     assert_trusted_path(ROOT)
     assert_trusted_path(DATA)
     assert_trusted_path(destination)
+    assert_trusted_path(public_key)
     require(destination.is_dir()
             and destination.stat().st_uid == os.geteuid()
             and not destination.stat().st_mode & 0o077,
@@ -321,15 +406,18 @@ def scheduled_backup(destination: Path, public_key: Path, fingerprint: str) -> d
             "Unsafe native backup path")
     require(source.is_dir(), "Native backup folder unavailable")
     source_device, destination_device = separate_filesystem(source, destination)
-    policy = json.loads(json.dumps(_load_policy()))
     fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        policy = json.loads(json.dumps(validated_policy(_load_policy())))
+        evidence = assert_scheduler_evidence(policy, destination, public_key, fingerprint)
         with tempfile.TemporaryDirectory(prefix="th-runner-key-") as temporary:
             snapshot, key_hash = preflight_recovery_key(
                 public_key, fingerprint, Path(temporary))
             before = set_names(source)
-            execute_native(key_hash)
+            require(key_hash == policy["recovery_key_sha256"], "Recovery key differs from Owner policy")
+            assert_policy_unchanged(policy, _load_policy())
+            execute_native(key_hash, policy["policy_hash"])
             name = new_set(source, before)
             require(hashlib.sha256(public_key.read_bytes().strip()).hexdigest()
                     == key_hash, "Recovery public key changed")
@@ -346,7 +434,13 @@ def scheduled_backup(destination: Path, public_key: Path, fingerprint: str) -> d
                 source_device=source_device,
                 backup_device=destination_device,
                 created_utc=_utc_now(),
-                backup_secret=secret)
+                backup_secret=secret,
+                scheduler_evidence=evidence)
+            assert_policy_unchanged(policy, _load_policy())
+            require(assert_scheduler_evidence(policy, destination, public_key, fingerprint) == evidence,
+                    "systemd invocation evidence changed during scheduled backup")
+            require(separate_filesystem(source, destination) == (source_device, destination_device),
+                    "Backup filesystem changed during scheduled backup")
             write_activation_receipt(receipt, RECEIPT_PATH)
             return {"backup_set": name,
                     "status": "SCHEDULED BACKUP COMPLETE",
@@ -362,8 +456,36 @@ def _load_policy() -> dict:
 
 
 def _utc_now() -> str:
-    from datetime import datetime, timezone
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def install_unit_files(directory: Path, units: dict[str, str]) -> None:
+    """Precheck both units and publish create-only; preserve existing files."""
+    require(directory.is_dir() and not directory.is_symlink(),
+            "systemd unit directory unavailable")
+    for name, text in units.items():
+        require(name in {TIMER_NAME, TIMER_NAME.removesuffix(".timer") + ".service"},
+                "Unexpected systemd unit name")
+        path = directory / name
+        if os.path.lexists(path):
+            require(stat.S_ISREG(path.lstat().st_mode)
+                    and path.read_text(encoding="utf-8") == text,
+                    "Existing systemd unit differs; review before installing")
+    for name, text in units.items():
+        path = directory / name
+        if os.path.lexists(path):
+            continue
+        fd, temporary = tempfile.mkstemp(prefix=".th-backup-", dir=directory)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                os.fchmod(handle.fileno(), 0o644)
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.link(temporary, path, follow_symlinks=False)
+        finally:
+            os.unlink(temporary)
+    sync_directory(directory)
 
 
 def install_timer(schedule_time: str, *, runner: str, destination: str,
@@ -373,18 +495,10 @@ def install_timer(schedule_time: str, *, runner: str, destination: str,
     service, timer = timer_units(schedule_time, runner=runner,
                                  destination=destination,
                                  public_key=public_key, fingerprint=fingerprint)
-    for name, text in ((TIMER_NAME, timer),
-                       (TIMER_NAME[:-len(".timer")] + ".service", service)):
-        unit = Path("/etc/systemd/system") / name
-        if unit.exists():
-            require(unit.read_text(encoding="utf-8") == text,
-                    f"Existing unit {name} differs; review before installing")
-        parent = unit.parent
-        require(parent.is_dir(), "systemd unit directory unavailable")
-        temporary = unit.with_name("." + name + ".new")
-        temporary.write_text(text, encoding="utf-8")
-        os.chmod(temporary, 0o644)
-        os.replace(temporary, unit)
+    install_unit_files(Path("/etc/systemd/system"), {
+        TIMER_NAME[:-len(".timer")] + ".service": service,
+        TIMER_NAME: timer,
+    })
     run(["systemctl", "daemon-reload"])
     run(["systemctl", "enable", "--now", TIMER_NAME])
     state = run(["systemctl", "is-enabled", TIMER_NAME]).strip()
@@ -412,7 +526,7 @@ def main(argv=None) -> int:
             require(args.destination.is_dir(),
                     "Backup destination directory must exist")
             print(json.dumps(install_timer(
-                _load_policy()["schedule_time"],
+                validated_policy(_load_policy())["schedule_time"],
                 runner=str(ROOT / "tools" / "deployment" / "linux_backup_runner.py"),
                 destination=str(args.destination.resolve()),
                 public_key=str(args.public_key.resolve()),
