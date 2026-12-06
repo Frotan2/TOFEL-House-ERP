@@ -206,7 +206,7 @@ RUN python3 /product/secure_weasyprint.py /home/frappe/bench/apps/frappe \
     && python3 /product/secure_hrms.py /home/frappe/bench/apps/hrms \
     && python3 /product/secure_hrms.py /home/frappe/bench/apps/erpnext --banking
 # Frozen overlay, then fail-closed verification of every installed copy of engine.io
-# (>= 6.6.12), ws (>= 8.23.0) and socket.io-parser (>= 4.2.7), per realtime-locks
+# (>= 6.6.13), ws (>= 8.23.0) and socket.io-parser (>= 4.2.7), per realtime-locks
 # manifest fixed_minimums. Any drift aborts the build.
 RUN python3 /product/secure_realtime.py /home/frappe/bench/apps/frappe
 RUN python3 /product/secure_markdown.py /home/frappe/bench/apps/frappe
