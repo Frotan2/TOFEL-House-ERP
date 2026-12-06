@@ -236,7 +236,8 @@ def owner_accepted_override(rec: dict[str, Any], package: str) -> dict[str, Any]
                 f"{rec.get('runtime_disposition')}. Not closed, not fixed. " + str(rec.get("runtime_disposition_evidence") or ""))}
 
 
-def triage_npm(advisories: dict, triage: dict[str, Any] | None = None) -> dict:
+def triage_npm(advisories: dict, triage: dict[str, Any] | None = None, *,
+               installed_versions: dict[str, list[str]] | None = None) -> dict:
     """Apply triage to a raw npm advisory response.
 
     Returns {"findings": [...], "untriaged": [...], "closed": n, "open": n}.
@@ -257,6 +258,13 @@ def triage_npm(advisories: dict, triage: dict[str, Any] | None = None) -> dict:
             ids.extend(_extract_ids(title))
             rec = disposition_for_finding(triage, package=pkg, advisories=ids,
                                           finding_id=str(adv.get("id")))
+            if rec is not None and "reviewed_installed_versions" in rec:
+                # The build-only proof applies only to the reviewed complete
+                # inventory. An unknown version or missing evidence must fail.
+                observed = set((installed_versions or {}).get(pkg, []))
+                reviewed = set(rec["reviewed_installed_versions"])
+                if not observed or not observed.issubset(reviewed):
+                    rec = None
             if rec is not None:
                 rec = owner_accepted_override(rec, pkg)
             out = {"package": pkg, "id": adv.get("id"), "url": url,

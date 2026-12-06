@@ -127,3 +127,9 @@ live dependency audit, exact-source image and native runtime checks. No
 advisory is waived; any remaining npm finding must be remediated or supported
 by independently reviewed reachability evidence before publication. Keep the
 local activation, existing-site preservation, recovery and signed-update gates.
+
+The next review pins Engine.IO 6.6.13 and cross-spawn 7.1.2 with frozen
+integrity-checked lockfile overlays. Glob remains a visible build-tool-only
+finding limited to the exact reviewed installed versions; a new version,
+missing inventory or runtime/browser inclusion fails the corresponding
+security check. Re-run all gates before considering the candidate qualified.
