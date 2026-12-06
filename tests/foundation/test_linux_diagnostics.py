@@ -125,7 +125,7 @@ class WizardContract(unittest.TestCase):
         with patch.object(installer.os, "geteuid", return_value=0), \
              patch.object(installer.sys, "platform", "linux"), \
              patch.object(installer.sys.stdin, "isatty", return_value=tty), \
-             contextlib.redirect_stderr(io.StringIO()) as err, \
+             contextlib.redirect_stderr(io.StringIO()), \
              patch.object(installer.sys.stderr, "isatty", return_value=tty), \
              patch("builtins.input", side_effect=answers) as prompt, \
              patch.object(installer, "main", side_effect=[verify_result, 0]) as action:
