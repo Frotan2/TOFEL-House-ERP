@@ -124,7 +124,7 @@ class CustomerDocumentationContractTests(unittest.TestCase):
         self.assertNotIn("$dariSuffix", builder)
         guide = source("docs/DARI-INSTALL-GUIDE.md")
         for action in (
-            "Install central ERP", "Institute and Owner", "Recovery kit",
+            "**Install**", "Institute and Owner", "Recovery kit",
             "Back Up Now", "Activate for Daily Use", "Verify Backup",
             "Connect Online Access", "Server power settings", "System health",
         ):

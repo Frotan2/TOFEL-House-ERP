@@ -23,6 +23,9 @@ if a[:2] == ['run', 'download']:
     d = pathlib.Path(a[a.index('--dir') + 1]); exe = d / 'TOEFL-House-ERP-Setup-TEST.exe'
     exe.write_bytes(b'authenticated installer')
     (d / (exe.name + '.sha256')).write_text(hashlib.sha256(exe.read_bytes()).hexdigest() + '  ' + exe.name + '\n')
+    online = d / 'TOEFL-House-ERP-Online-Setup.exe'
+    online.write_bytes(b'authenticated online installer')
+    (d / (online.name + '.sha256')).write_text(hashlib.sha256(online.read_bytes()).hexdigest() + '  ' + online.name + '\n')
 elif a[:2] == ['attestation', 'verify']:
     pass
 elif a[:2] == ['release', 'create']:
@@ -94,16 +97,20 @@ class PublicationStateMachine(unittest.TestCase):
         result = self.run_job()
         self.assertEqual(result.returncode, 0, result.stderr)
         state = json.loads(self.state.read_text())
-        self.assertEqual(state['uploads'], 2)
+        self.assertEqual(state['uploads'], 4)
         self.assertEqual(state['patches'], 1)
         self.assertEqual(state['tag_creates'], 1)
         self.assertEqual(state['tag_sha'], 'a' * 40)
         self.assertEqual(state['tag_type'], 'commit')
         self.assertFalse(state['release']['draft'])
+        self.assertEqual({asset['name'] for asset in state['release']['assets']}, {
+            'TOEFL-House-ERP-Setup.exe', 'TOEFL-House-ERP-Setup.exe.sha256',
+            'TOEFL-House-ERP-Online-Setup.exe', 'TOEFL-House-ERP-Online-Setup.exe.sha256',
+        })
         result = self.run_job()
         self.assertEqual(result.returncode, 0, result.stderr)
         state = json.loads(self.state.read_text())
-        self.assertEqual(state['uploads'], 2)
+        self.assertEqual(state['uploads'], 4)
         self.assertEqual(state['patches'], 1)
         self.assertEqual(state['tag_creates'], 1)
 
@@ -115,7 +122,7 @@ class PublicationStateMachine(unittest.TestCase):
         result = self.run_job()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('refusing overwrite', result.stderr)
-        self.assertEqual(json.loads(self.state.read_text())['uploads'], 2)
+        self.assertEqual(json.loads(self.state.read_text())['uploads'], 4)
 
     def test_failed_discovery_does_not_create_release(self):
         state = json.loads(self.state.read_text())
@@ -134,7 +141,7 @@ class PublicationStateMachine(unittest.TestCase):
         result = self.run_job()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('metadata does not match', result.stderr)
-        self.assertEqual(json.loads(self.state.read_text())['uploads'], 2)
+        self.assertEqual(json.loads(self.state.read_text())['uploads'], 4)
 
     def test_wrong_tag_never_published(self):
         state = json.loads(self.state.read_text())
@@ -165,14 +172,14 @@ class PublicationStateMachine(unittest.TestCase):
         self.state.write_text(json.dumps(state))
         self.assertNotEqual(self.run_job().returncode, 0)
         state = json.loads(self.state.read_text())
-        self.assertEqual(state['uploads'], 2)
+        self.assertEqual(state['uploads'], 4)
         self.assertTrue(state['release']['draft'])
         del state['tag_lookup_error']
         self.state.write_text(json.dumps(state))
         result = self.run_job()
         self.assertEqual(result.returncode, 0, result.stderr)
         state = json.loads(self.state.read_text())
-        self.assertEqual(state['uploads'], 2)
+        self.assertEqual(state['uploads'], 4)
         self.assertEqual(state['tag_creates'], 1)
         self.assertEqual(state['patches'], 1)
         self.assertFalse(state['release']['draft'])
