@@ -63,7 +63,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "First live day in the new ERP. Every historical line is dated before this day; the opening journal posts the day before.",
+   "description": "First live day in the new ERP. Historical payment and earned dates precede this day; existing tuition contracts may end or be due later. The opening journal posts the day before.",
    "fieldname": "cutover_date",
    "fieldtype": "Date",
    "in_list_view": 1,
@@ -87,7 +87,7 @@
   },
   {
    "default": "Draft",
-   "description": "Draft -> Approved (Finance Manager) -> Posted (native Opening Entry submitted). Void cancels the native journals.",
+   "description": "Draft -> Approved (Finance Manager) -> Posted (native Opening Entry submitted when nonzero; audit-only when fully settled). Void cancels the native journals.",
    "fieldname": "status",
    "fieldtype": "Select",
    "in_list_view": 1,
@@ -187,7 +187,7 @@
    "label": "Posting and approval trail"
   },
   {
-   "description": "The submitted native Opening Entry Journal Entry. Set by the post command only.",
+   "description": "The submitted native Opening Entry, when balances are nonzero. Fully settled batches have no journal.",
    "fieldname": "journal_entry",
    "fieldtype": "Link",
    "in_list_view": 1,

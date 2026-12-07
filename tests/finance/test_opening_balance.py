@@ -94,6 +94,30 @@ class OpeningValidationTests(unittest.TestCase):
         self.assertEqual(clean, [])
         self.assertTrue(any("before the cutover" in e["message"] for e in errors))
 
+    def test_active_semester_can_end_after_cutover_without_new_cash(self):
+        rows = [dict(category="STUDENT_TUITION_OUTSTANDING", party_type="Student", party="S1",
+                     account="Debtors - TH", period_from="2026-10-01", period_to="2026-11-30",
+                     due_date="2026-11-10", gross_amount=2000, already_paid=2000,
+                     historical_payment_date="2026-10-01", reference_text="Active semester")]
+        clean, errors, _ = validate(rows)
+        self.assertEqual(errors, [])
+        self.assertEqual(clean[0]["outstanding"], D("0"))
+        built = OB.build_opening_journal(company=COMPANY, currency="AFN", cutover_date=CUTOVER,
+                                         equity_account="Retained Earnings - TH", cost_center="",
+                                         clean_lines=clean)
+        self.assertEqual(built["journal"]["accounts"], [])
+
+    def test_active_semester_partial_payment_carries_only_remainder(self):
+        rows = [dict(category="STUDENT_TUITION_OUTSTANDING", party_type="Student", party="S1",
+                     account="Debtors - TH", period_from="2026-10-01", period_to="2026-11-30",
+                     due_date="2026-11-10", gross_amount=2000, already_paid=1500,
+                     historical_payment_date="2026-10-01")]
+        clean, errors, _ = validate(rows)
+        self.assertEqual(errors, [])
+        self.assertEqual(clean[0]["outstanding"], D("500"))
+        rows[0]["historical_payment_date"] = "2026-11-01"
+        self.assertTrue(validate(rows)[1])
+
     def test_paid_exceeding_gross_and_missing_history_date(self):
         rows = [dict(category="SALARY_PAYABLE", party_type="Employee", party="E1",
                      account="Salary Payable - TH", period_from="2026-09-23", period_to="2026-10-22",

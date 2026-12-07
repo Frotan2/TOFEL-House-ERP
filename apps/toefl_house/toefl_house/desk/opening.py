@@ -16,7 +16,7 @@ BATCH_FIELDS = [
 NEXT_BY_STATUS = {
     "Draft": ("Awaiting Finance Manager approval", "Finance Manager"),
     "Approved": ("Ready to post the Opening Entry journal", "Finance Manager"),
-    "Posted": ("Opening balances live; settlements and reports reconcile from them", "Finance Officer"),
+    "Posted": ("Opening evidence finalized; any nonzero balances reconcile with the ledger", "Finance Officer"),
     "Void": ("Voided; prepare a corrected batch if needed", "Finance Officer"),
 }
 
@@ -51,9 +51,9 @@ def finance_sections():
     posted = sum(1 for row in batches if row.get("status") == "Posted")
     facts = [
         {"label": "Opening batches", "value": len(batches),
-         "definition": "Migration batches in your company scope. Posted batches are in the native ledger as Opening Entry journals."},
+         "definition": "Migration batches in your company scope. Nonzero posted balances are in the native ledger; fully settled batches preserve audit evidence."},
         {"label": "Posted batches", "value": posted,
-         "definition": "Batches whose Opening Entry journal is submitted. Their balances reconcile in every financial report."},
+         "definition": "Finalized migration batches, including fully settled audit-only batches."},
     ]
     links = [{
         "title": "Opening Balance and Migration Center",

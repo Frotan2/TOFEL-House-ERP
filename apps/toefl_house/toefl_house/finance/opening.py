@@ -521,9 +521,17 @@ def post_opening_batch(request_key, batch):
         doc = _locked_batch(batch)
         if doc.status != "Approved":
             raise frappe.ValidationError("Only an Approved opening batch can be posted. Prepare and approve it first")
-        if doc.prepared_by == actor and doc.approved_by == actor:
+        if doc.prepared_by == actor or doc.approved_by != actor:
             raise frappe.PermissionError("The approving Finance Manager must post this batch, not its preparer")
         require_finance_company(doc.company)
+        # Serialize company cutover with other batches and tuition issuance.
+        frappe.db.sql("select name from `tabCompany` where name=%s for update", (doc.company,))
+        dates = frappe.db.sql(
+            "select distinct cutover_date from `tabTH Opening Batch` "
+            "where company=%s and status='Posted' and name!=%s",
+            (doc.company, doc.name), as_dict=True)
+        if any(str(row["cutover_date"]) != str(doc.cutover_date) for row in dates):
+            raise frappe.ValidationError("Opening batches must share the company's established cutover date")
         currency = _company_currency(doc.company)
         opening_date = str(doc.opening_date)
         if not _fiscal_year_covers(doc.company, opening_date):
@@ -556,29 +564,36 @@ def post_opening_batch(request_key, batch):
             if int(stock_doc.docstatus) != 1:
                 raise frappe.ValidationError("The opening stock entry did not post; nothing was recorded")
             stock_entry_name = stock_doc.name
-        journal_payload = built["journal"]
-        journal_payload.update(
-            th_opening_batch=doc.name, th_opening_recorder=actor,
-            th_opening_synthetic=record_synthetic_flag())
-        journal_doc = frappe.get_doc(journal_payload)
-        journal_doc.flags.ignore_permissions = True
-        journal_doc.insert(ignore_permissions=True)
-        journal_doc.flags.ignore_permissions = True
-        journal_doc.submit()
-        posted = frappe.db.get_value(JOURNAL, journal_doc.name,
-                                     ["docstatus", "total_debit", "total_credit", "company"], as_dict=True)
-        expected_total = max(totals["journal_debit"], totals["journal_credit"])
-        if (not posted or int(posted["docstatus"]) != 1 or posted["company"] != doc.company
-                or Decimal(str(posted["total_debit"])) != Decimal(str(posted["total_credit"]))
-                or Decimal(str(posted["total_debit"])) != expected_total):
-            raise frappe.ValidationError("The opening journal did not post exactly as previewed; nothing was recorded")
+        journal_name = ""
+        # A fully paid historical batch is an audit record, not a zero-value
+        # accounting transaction. Keep its evidence without a fake voucher.
+        if built["journal"]["accounts"]:
+            journal_payload = built["journal"]
+            journal_payload.update(
+                th_opening_batch=doc.name, th_opening_recorder=actor,
+                th_opening_synthetic=record_synthetic_flag())
+            journal_doc = frappe.get_doc(journal_payload)
+            journal_doc.flags.ignore_permissions = True
+            journal_doc.insert(ignore_permissions=True)
+            journal_doc.flags.ignore_permissions = True
+            journal_doc.submit()
+            posted = frappe.db.get_value(JOURNAL, journal_doc.name,
+                                         ["docstatus", "total_debit", "total_credit", "company"], as_dict=True)
+            expected_total = max(totals["journal_debit"], totals["journal_credit"])
+            if (not posted or int(posted["docstatus"]) != 1 or posted["company"] != doc.company
+                    or Decimal(str(posted["total_debit"])) != Decimal(str(posted["total_credit"]))
+                    or Decimal(str(posted["total_debit"])) != expected_total):
+                raise frappe.ValidationError("The opening journal did not post exactly as previewed; nothing was recorded")
+            journal_name = journal_doc.name
+        elif stock_entry_name or any(line["outstanding"] for line in clean):
+            raise frappe.ValidationError("Nonzero opening balances require a native journal")
         doc.status = "Posted"
-        doc.journal_entry = journal_doc.name
+        doc.journal_entry = journal_name
         doc.stock_entry = stock_entry_name
         doc.posted_by = actor
         doc.posted_on = frappe.utils.now_datetime()
         doc.save(ignore_permissions=True)
-        result = dict(_batch_facts(doc), status="Posted", journal_entry=journal_doc.name,
+        result = dict(_batch_facts(doc), status="Posted", journal_entry=journal_name,
                       stock_entry=stock_entry_name,
                       equity_plug=float(totals["equity_plug"]), equity_side=totals["equity_side"])
         return result, dict(target=doc.name, after_hash=digest(result))
@@ -611,9 +626,12 @@ def void_opening_batch(request_key, batch, reason):
             stock_doc = frappe.get_doc("Stock Entry", doc.stock_entry)
             stock_doc.flags.ignore_permissions = True
             stock_doc.cancel()
-        journal_doc = frappe.get_doc(JOURNAL, doc.journal_entry)
-        journal_doc.flags.ignore_permissions = True
-        journal_doc.cancel()
+        if doc.journal_entry:
+            journal_doc = frappe.get_doc(JOURNAL, doc.journal_entry)
+            journal_doc.flags.ignore_permissions = True
+            journal_doc.cancel()
+        elif any(Decimal(str(line.get("outstanding_amount") or 0)) for line in doc.get("lines") or []):
+            raise frappe.ValidationError("A nonzero opening batch is missing its journal")
         doc.status = "Void"
         doc.voided_by = actor
         doc.void_reason = explanation

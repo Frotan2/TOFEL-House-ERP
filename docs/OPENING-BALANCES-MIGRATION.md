@@ -36,15 +36,14 @@ a transaction.
 
 ## Opening Balance and Migration Center
 
-Open **TH Finance → Opening Balance and Migration Center**
+Open **Finance Desk → Opening Balance and Migration Center**
 (`th-opening-centre`, Finance Officer / Finance Manager roles), or the
 "Opening balances and migration" section of the Finance Desk.
 
 ### Step 1 — Cutover date and accounts
 
 * **Company** — must be configured in **AFN**.
-* **Cutover date** — the first live day in the new ERP. Every historical
-  date must be before it. The opening journal posts the day before.
+* **Cutover date** — the first live day in the new ERP. Historical payment and salary earned dates must be before it. Existing tuition contracts may retain a later semester end or payment due date. The opening journal posts the day before.
 * **Opening Balance Equity account** — a leaf Equity account such as
   retained earnings. The wizard refuses Income/Expense accounts.
 * **Cost center** — one cost center carries every opening leg, so later
@@ -90,7 +89,7 @@ if it disagrees, a line is missing; do not force it.
 2. **Different Finance Manager → Approve.** The preparer cannot approve
    their own batch.
 3. **Finance Manager → Post.** One submitted Opening Entry journal is
-   created (plus the opening stock entry for counted inventory). The
+   created for nonzero balances (plus the opening stock entry for counted inventory). Fully settled batches retain evidence without a journal. The
    batch becomes read-only history.
 
 **Void** (Finance Manager, with reason) cancels the native journals —
@@ -166,3 +165,22 @@ paying old salary arrears decreases cash without inventing expense.
    agree it to the old trial balance.
 5. Settle arrears from the Center as cash allows; issue live Fees and
    Payroll Entries only for post-cutover activity.
+
+## Continuing semesters at cutover
+
+Preserve the original start and end dates and agreed tuition, not the ERP
+installation date. A 2,000 AFN contract with 2,000 already collected has
+zero outstanding and creates no cash or receivable entry. A 1,500 AFN
+historical payment leaves only 500 AFN receivable. Do not issue a second
+Fees document for the same contract. Both live tuition billing commands
+now refuse enrollments whose original date predates a posted company
+cutover; use opening tuition settlements instead. A missing migrated
+balance is a reconciliation issue, not permission to bill again.
+
+This is a financial cutover safeguard, not an operational import workflow.
+The existing enrollment command still requires admission and creates
+enrollments dated today. A dedicated authorized operational import must
+establish native students, original enrollment dates, class memberships,
+contract identity, verified attendance/assessment history and applicable
+deferred-revenue recognition before importing live cohorts. Do not enter
+continuing students as fresh admissions to work around the safeguard.

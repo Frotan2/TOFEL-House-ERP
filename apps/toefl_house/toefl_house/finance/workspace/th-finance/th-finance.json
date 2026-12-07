@@ -94,12 +94,6 @@
 			"type": "Link"
 		},
 		{
-			"label": "Opening Balance and Migration Center",
-			"link_to": "th-opening-centre",
-			"link_type": "Page",
-			"type": "Link"
-		},
-		{
 			"is_query_report": 1,
 			"label": "TH Daily Financial Report",
 			"link_to": "TH Daily Financial Report",

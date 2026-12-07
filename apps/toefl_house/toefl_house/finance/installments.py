@@ -401,6 +401,10 @@ def issue_tuition_installment_plan(request_key, program_enrollment, fee_structur
                 "Tuition is already billed for this enrollment; "
                 "Finance must use the audited correction process")
 
+        from toefl_house.finance.company_scope import require_finance_company
+        from toefl_house.finance.cutover_guard import guard_live_tuition
+        require_finance_company(fs.company or COMPANY)
+        guard_live_tuition(fs.company or COMPANY, pe_name)
         fee_components, applied_discounts, gross_total = \
             resolved_billable_components(pe, fs_name)
         plan = build_installment_components(fee_components, count,
@@ -411,8 +415,6 @@ def issue_tuition_installment_plan(request_key, program_enrollment, fee_structur
                 "The discount was not applied to the plan; refuse rather than bill the gross price")
 
         company = fs.company or COMPANY
-        from toefl_house.finance.company_scope import require_finance_company
-        require_finance_company(company)
         company_currency = frappe.get_cached_value(
             "Company", company, "default_currency")
         student_name = frappe.db.get_value("Student", pe.student, "student_name")

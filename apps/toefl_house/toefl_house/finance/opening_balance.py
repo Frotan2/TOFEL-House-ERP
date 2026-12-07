@@ -270,7 +270,13 @@ def validate_lines(rows, *, company, currency, cutover_date, equity_account_fact
                 err(str(exc))
                 dates[field] = ""
                 continue
-            if parsed >= cutover:
+            # An already contracted tuition obligation can have a future
+            # semester end or due date. These are not payment/earning dates.
+            future_contract_date = (
+                category == "STUDENT_TUITION_OUTSTANDING"
+                and field in ("period_to", "due_date")
+            )
+            if parsed >= cutover and not future_contract_date:
                 err(f"The {label} ({parsed.isoformat()}) must be before the cutover date ({cutover.isoformat()}); later amounts belong in live transactions, not opening balances.")
             dates[field] = parsed.isoformat()
         if dates.get("period_from") and dates.get("period_to") and dates["period_from"] > dates["period_to"]:
@@ -279,6 +285,9 @@ def validate_lines(rows, *, company, currency, cutover_date, equity_account_fact
             err("Salary lines need the worked Period From and Period To (the month the salary was earned).")
         if category == "STUDENT_TUITION_OUTSTANDING" and not dates.get("due_date"):
             err("Tuition lines need the original Due Date so arrears age from the correct period.")
+        if (category == "STUDENT_TUITION_OUTSTANDING"
+                and dates.get("period_to") and not dates.get("period_from")):
+            err("A continuing semester needs its original Period From date.")
         if category == "INVENTORY" and not dates.get("period_to"):
             # Inventory is a stock count at cutover; the count date is the
             # day before cutover. Store it explicitly on the clean line.
