@@ -126,18 +126,18 @@ def fetch_payroll_periods(company, account=None):
             "Payroll Entry", filters=filters,
             fields=["name", "company", "payroll_payable_account", "start_date", "end_date", "docstatus"],
             order_by="end_date asc", limit_page_length=MAX_GL_ROWS + 1))
-    try:
-        from toefl_house.finance.opening import opening_lines_remaining
-        for line in opening_lines_remaining(company, categories=["SALARY_PAYABLE"], account=account):
-            if line["period_from"] and line["period_to"]:
-                periods.append({
-                    "reference_type": "TH Opening Line", "reference_name": line["reference_name"],
-                    "company": company, "account": line["account"],
-                    "worked_from": line["period_from"], "worked_to": line["period_to"], "docstatus": 1,
-                })
-    except Exception:
-        # Pre-migration sites have no opening batches; native periods still report.
-        pass
+    if len(periods) > MAX_GL_ROWS:
+        raise frappe.ValidationError("Payroll reference read is incomplete.")
+    from toefl_house.finance.opening import opening_lines_remaining, require_schema
+    require_schema()
+    for line in opening_lines_remaining(company, categories=["SALARY_PAYABLE"], account=account):
+        if not line["period_from"] or not line["period_to"]:
+            raise frappe.ValidationError("Opening salary reference has no worked period.")
+        periods.append({
+            "reference_type": "TH Opening Line", "reference_name": line["reference_name"],
+            "company": company, "account": line["account"],
+            "worked_from": line["period_from"], "worked_to": line["period_to"], "docstatus": 1,
+        })
     return periods
 
 

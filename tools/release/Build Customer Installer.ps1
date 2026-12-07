@@ -302,12 +302,17 @@ try {
         foreach ($scriptFile in @(Get-ChildItem -LiteralPath $kit -File -Recurse |
             Where-Object Extension -in @('.ps1','.cmd','.vbs'))) {
             $text = [IO.File]::ReadAllText($scriptFile.FullName)
-            $filtered = $text -replace '(?i) -ExecutionPolicy Bypass(?=\s|$)', ''
-            $filtered = $filtered -replace "(?i)[`"']-ExecutionPolicy[`"'],\s*[`"']Bypass[`"'],\s*", ''
-            if ($filtered -match '(?i)ExecutionPolicy[^\r\n]{0,24}Bypass|Unblock-File') {
+            if ($text -match '(?i)\bUnblock-File\b') {
                 throw 'An internal installer script attempts to override Windows trust policy.'
             }
-            if ($filtered -cne $text) { [IO.File]::WriteAllText($scriptFile.FullName, $filtered, $utf8) }
+            if ($signingCertificate) {
+                $filtered = $text -replace '(?i) -ExecutionPolicy Bypass(?=\s|$)', ''
+                $filtered = $filtered -replace "(?i)[`"']-ExecutionPolicy[`"'],\s*[`"']Bypass[`"'],\s*", ''
+                if ($filtered -match '(?i)ExecutionPolicy[^\r\n]{0,24}Bypass|Unblock-File') {
+                    throw 'An internal installer script attempts to override Windows trust policy.'
+                }
+                if ($filtered -cne $text) { [IO.File]::WriteAllText($scriptFile.FullName, $filtered, $utf8) }
+            }
         }
     } else {
         Copy-Item -LiteralPath $WslInstaller -Destination (Join-Path $prerequisites 'wsl-x64.msi')

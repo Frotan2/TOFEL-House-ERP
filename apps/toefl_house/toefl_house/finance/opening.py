@@ -647,7 +647,9 @@ def opening_lines_remaining(company, categories=None, party_type=None, party=Non
         return []
     filters = {"company": company, "status": "Posted"}
     batches = frappe.get_all(BATCH, filters=filters,
-                             fields=["name", "cutover_date", "journal_entry"], limit_page_length=50)
+                             fields=["name", "cutover_date", "journal_entry"], limit_page_length=51)
+    if len(batches) > 50:
+        raise frappe.ValidationError("Opening batch read exceeds the safe scope; reconcile before continuing")
     if not batches:
         return []
     batch_names = [row["name"] for row in batches]
@@ -665,7 +667,9 @@ def opening_lines_remaining(company, categories=None, party_type=None, party=Non
                            fields=["name", "parent", "category", "party_type", "party", "account",
                                    "period_from", "period_to", "due_date", "gross_amount",
                                    "already_paid", "outstanding_amount", "reference_text", "line_key"],
-                           order_by="idx asc", limit_page_length=5000)
+                           order_by="idx asc", limit_page_length=5001)
+    if len(lines) > 5000:
+        raise frappe.ValidationError("Opening line read exceeds the safe scope; reconcile before continuing")
     settled = _settled_by_line([row["name"] for row in lines])
     out = []
     for row in lines:

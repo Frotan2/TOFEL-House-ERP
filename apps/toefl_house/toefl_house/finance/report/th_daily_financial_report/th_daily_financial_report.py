@@ -31,8 +31,9 @@ def execute(filters=None):
         data.append(item)
     summary = [
         {"label": "Opening cash and bank", "value": float(report["opening_cash"]), "datatype": "Currency", "currency": currency},
-        {"label": "Receipts today", "value": float(report["receipts_today"]), "datatype": "Currency", "currency": currency},
-        {"label": "Payments today", "value": float(report["payments_today"]), "datatype": "Currency", "currency": currency},
+        {"label": "Receipts today (external)", "value": float(report["receipts_today"]), "datatype": "Currency", "currency": currency},
+        {"label": "Payments today (external)", "value": float(report["payments_today"]), "datatype": "Currency", "currency": currency},
+        {"label": "Internal cash/bank transfers (excluded)", "value": float(report["internal_transfers_today"]), "datatype": "Currency", "currency": currency},
         {"label": "Closing cash and bank", "value": float(report["closing_cash"]), "datatype": "Currency", "currency": currency},
         {"label": "Income today (posted)", "value": float(report["income_today"]), "datatype": "Currency", "currency": currency},
         {"label": "Expense today (posted)", "value": float(report["expense_today"]), "datatype": "Currency", "currency": currency},
@@ -41,7 +42,7 @@ def execute(filters=None):
     message = (
         f"TOEFL House Daily Financial Report for {end.isoformat()}. Opening cash/bank includes "
         "pre-cutover opening balances; receipts and payments are today's submitted native GL "
-        "movements only (opening rows never count as today's cash). Income/expense are posted "
+        "movements only (opening rows never count as today's cash; internal transfers are excluded from external totals). Income/expense are posted "
         "accruals for the day, not cash. Every account reconciles opening + movement = closing.")
     return columns, data, message, None, summary
 

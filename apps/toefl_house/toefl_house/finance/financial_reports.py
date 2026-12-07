@@ -95,7 +95,7 @@ def account_rollforward(rows, start, end):
         raise ValueError("Report end date is before its start date")
     buckets = {}
     for row in clean_rows(rows):
-        if row["_date"] > end and not _is_opening(row):
+        if row["_date"] > end:
             continue
         bucket = buckets.setdefault(row["account"], {
             "account": row["account"], "root_type": row["root_type"],
@@ -236,7 +236,7 @@ def cash_flow(rows, start, end):
         if not _is_cash_account(row):
             continue
         balance = row["_debit"] - row["_credit"]
-        if _is_opening(row) or row["_date"] < start:
+        if row["_date"] <= end and (_is_opening(row) or row["_date"] < start):
             opening_cash += balance
         if row["_date"] <= end:
             closing_cash += balance
@@ -297,7 +297,7 @@ def party_rollforward(rows, start, end, *, party_type=None, account_types=("Rece
             continue
         if not row.get("party"):
             continue
-        if row["_date"] > end and not _is_opening(row):
+        if row["_date"] > end:
             continue
         key = (row.get("party_type") or "", row["party"], row["account"], row["root_type"], row.get("account_type") or "")
         bucket = buckets.setdefault(key, {
@@ -347,7 +347,7 @@ def student_tuition_rollforward(rows, fees, start, end):
     for row in clean_rows(rows):
         if row.get("party_type") != "Student" or (row.get("account_type") or "") != "Receivable":
             continue
-        if row["_date"] > end and not _is_opening(row):
+        if row["_date"] > end:
             continue
         bucket = buckets.setdefault(row["party"], {
             "student": row["party"], "accounts": set(),
@@ -452,13 +452,34 @@ def daily_report(rows, day):
     cash_rows = [row for row in roll if row["root_type"] == "Asset" and row["account_type"] in CASH_TYPES]
     pnl = profit_and_loss(rows, day, day)
     cleaned = clean_rows(rows)
-    receipts = payments = ZERO
+    receipts = payments = transfers = ZERO
+    vouchers = {}
     for row in cleaned:
-        if _is_opening(row) or row["_date"] != day or not _is_cash_account(row):
+        if _is_opening(row) or row["_date"] != day:
             continue
-        receipts += row["_debit"]
-        payments += row["_credit"]
+        key = (row.get("company"), row.get("voucher_type"), row.get("voucher_no"))
+        if not all(key):
+            raise ValueError("Missing native cash voucher identity")
+        vouchers.setdefault(key, []).append(row)
+    for legs in vouchers.values():
+        cash = [leg for leg in legs if _is_cash_account(leg)]
+        debit = sum((leg["_debit"] for leg in cash), ZERO)
+        credit = sum((leg["_credit"] for leg in cash), ZERO)
+        # Only a balanced, entirely cash/bank voucher is a proven internal
+        # transfer. Do not guess allocations in compound external vouchers.
+        if cash and len(cash) == len(legs) and debit == credit:
+            transfers += debit
+            continue
+        if debit and credit:
+            raise ValueError("Mixed cash voucher requires verified transfer allocation")
+        receipts += debit
+        payments += credit
+    opening = sum((row["opening"] for row in cash_rows), ZERO)
+    closing = sum((row["closing"] for row in cash_rows), ZERO)
+    if opening + receipts - payments != closing:
+        raise ValueError("Daily external cash movements do not reconcile")
     return {"date": day.isoformat(), "cash_accounts": cash_rows,
+            "internal_transfers_today": transfers,
             "opening_cash": sum((r["opening"] for r in cash_rows), ZERO),
             "closing_cash": sum((r["closing"] for r in cash_rows), ZERO),
             "receipts_today": receipts, "payments_today": payments,

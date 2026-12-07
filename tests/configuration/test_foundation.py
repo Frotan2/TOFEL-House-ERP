@@ -467,6 +467,7 @@ class ConfigurationAuditContractTests(unittest.TestCase):
             "set_level_fee_component": "business_policy",
             "remove_level_fee_component": "business_policy",
             "create_discount_rule": "business_policy",
+            "edit_discount_rule": "business_policy",
             "set_discount_rule_status": "business_policy",
             "create_returning_student_policy": "business_policy",
             "set_returning_student_policy_version": "business_policy",
@@ -520,6 +521,11 @@ class ConfigurationAuditContractTests(unittest.TestCase):
             "create_timetable_template": "business_policy",
             "set_timetable_slots": "business_policy",
             "set_timetable_template_status": "business_policy",
+            # Unified Policy Management Studio & Institutional Initialization.
+            "update_policy_metadata": "business_policy",
+            "archive_policy": "business_policy",
+            "duplicate_policy": "business_policy",
+            "initialize_toefl_house": "business_policy",
         })
 
     def test_audit_reuses_the_command_pattern_without_site_gates(self):

@@ -3,34 +3,40 @@
 # configuration change, Docker volume creation, or network access grant.
 param([switch]$Probe, [switch]$SmokeTest)
 $ErrorActionPreference = 'Stop'
+
 function Format-Health([psobject]$report) {
-    @(
+    $lines = @(
         'Local ERP: ' + [string]$report.ERP
         'Database storage: ' + [string]$report.Storage
         'Windows drive: ' + [string]$report.Disk
         'Online connector: ' + [string]$report.Connector
         'Encrypted backup: ' + [string]$report.Backup
+    )
+    if ($report.PSObject.Properties['PowerPlan'] -and $report.PowerPlan) {
+        $lines += ('Server power plan: ' + [string]$report.PowerPlan)
+    }
+    if ($report.PSObject.Properties['OnlineEndpoint'] -and $report.OnlineEndpoint) {
+        $lines += ('Online address (erp.toeflhouse.com): ' + [string]$report.OnlineEndpoint)
+    }
+    $lines += @(
         ''
         'Online staff login and backup recovery need separate verification.'
         'No repair, restart or data change was attempted.'
-    ) -join [Environment]::NewLine
+    )
+    return ($lines -join [Environment]::NewLine)
 }
-if ($SmokeTest) {
-    $sample = [pscustomobject]@{ ERP = 'Ready locally'; Storage = 'Location confirmed, contents not tested'; Disk = '20 GiB free'; Connector = 'Running locally, online access not verified'; Backup = 'Receipt present, use Verify Backup' }
-    $summary = Format-Health $sample
-    foreach ($required in @('Ready locally','online access not verified','use Verify Backup','No repair')) {
-        if (-not $summary.Contains($required)) { throw 'Health summary qualification failed.' }
-    }
-    exit 0
-}
-if ($Probe) {
-    $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+
+function Invoke-HealthProbe {
+    param([string]$scriptDir)
+    $root = [IO.Path]::GetFullPath((Join-Path $scriptDir '..'))
     $result = [ordered]@{
         ERP = 'Not verified'
         Storage = 'Not verified'
         Disk = 'Not available'
         Connector = 'Not verified'
         Backup = 'No verification receipt found'
+        PowerPlan = 'Not checked'
+        OnlineEndpoint = 'Not checked'
     }
     try {
         $drive = New-Object IO.DriveInfo([IO.Path]::GetPathRoot($root))
@@ -42,12 +48,67 @@ if ($Probe) {
     } catch { }
     try {
         $connector = Get-Service -Name 'cloudflared' -ErrorAction SilentlyContinue
-        if (-not $connector) { $result.Connector = 'Service not found' }
-        elseif ($connector.Status -eq 'Running') { $result.Connector = 'Running locally, online access not verified' }
-        else { $result.Connector = 'Service not running' }
+        if (-not $connector) {
+            $result.Connector = 'Service not found'
+        } elseif ($connector.Status -eq 'Running') {
+            $extra = ''
+            try {
+                $scExe = Join-Path $env:SystemRoot 'System32\sc.exe'
+                $qf = @(& $scExe qfailure cloudflared 2>$null) -join ' '
+                if ($qf -match 'RESTART') { $extra = ' (auto-restart enabled)' }
+            } catch { }
+            $result.Connector = 'Running locally' + $extra + ', online access not verified'
+        } else {
+            $result.Connector = 'Service not running (' + $connector.Status + ')'
+        }
     } catch { }
-    if (Test-Path -LiteralPath (Join-Path $root 'data\activation\backup-receipt.json') -PathType Leaf) {
-        $result.Backup = 'Receipt present, use Verify Backup'
+    try {
+        $powercfg = Join-Path $env:SystemRoot 'System32\powercfg.exe'
+        $activeScheme = @(& $powercfg /getactivescheme 2>$null) -join ' '
+        if ($activeScheme -match 'a6f3108d-44ae-487c-8df9-223503c39e65') {
+            $result.PowerPlan = 'TOEFL House ERP - Central PC (active)'
+        } elseif ($activeScheme) {
+            $result.PowerPlan = 'Standard Windows power plan (use Server power settings for AC wake)'
+        }
+    } catch { }
+    try {
+        $tls12 = [Net.SecurityProtocolType]::Tls12
+        if (([Net.ServicePointManager]::SecurityProtocol -band $tls12) -eq 0) {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor $tls12
+        }
+        $req = [Net.HttpWebRequest]::Create('https://erp.toeflhouse.com')
+        $req.Method = 'HEAD'
+        $req.Timeout = 5000
+        $req.AllowAutoRedirect = $false
+        $resp = $null
+        try {
+            $resp = $req.GetResponse()
+            $result.OnlineEndpoint = 'HTTPS reachable (HTTP ' + [int]$resp.StatusCode + ')'
+        } catch [Net.WebException] {
+            if ($_.Exception.Response) {
+                $code = [int]$_.Exception.Response.StatusCode
+                if ($code -in @(301, 302, 303, 307, 308, 401, 403)) {
+                    $result.OnlineEndpoint = 'Protected by Cloudflare Access (HTTP ' + $code + ')'
+                } else {
+                    $result.OnlineEndpoint = 'HTTP ' + $code + ' response'
+                }
+            } else {
+                $result.OnlineEndpoint = 'Offline or unreachable from this PC'
+            }
+        } finally {
+            if ($resp) { $resp.Close() }
+        }
+    } catch {
+        $result.OnlineEndpoint = 'Offline or unreachable from this PC'
+    }
+    $receiptPath = Join-Path $root 'data\activation\backup-receipt.json'
+    if (Test-Path -LiteralPath $receiptPath -PathType Leaf) {
+        try {
+            $age = (Get-Item -LiteralPath $receiptPath -Force).LastWriteTime
+            $result.Backup = 'Receipt present (' + $age.ToString('yyyy-MM-dd HH:mm') + '), use Verify Backup'
+        } catch {
+            $result.Backup = 'Receipt present, use Verify Backup'
+        }
     }
     $site = Test-Path -LiteralPath (Join-Path $root 'data\sites\toeflhouse.localhost\site_config.json') -PathType Leaf
     $secret = Test-Path -LiteralPath (Join-Path $root 'data\secrets\db.env') -PathType Leaf
@@ -64,8 +125,8 @@ if ($Probe) {
                 "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin")) {
                 if (Test-Path -LiteralPath (Join-Path $bin 'docker.exe') -PathType Leaf) { $env:PATH = $bin + ';' + $env:PATH }
             }
-            . (Join-Path $PSScriptRoot 'Test Local Docker.ps1')
-            . (Join-Path $PSScriptRoot 'Test Existing Installation.ps1')
+            . (Join-Path $scriptDir 'Test Local Docker.ps1')
+            . (Join-Path $scriptDir 'Test Existing Installation.ps1')
             Assert-LocalDockerEngine
             Test-ExistingInstallation -ProductRoot $root
             $result.Storage = 'Location confirmed, contents not tested'
@@ -75,7 +136,27 @@ if ($Probe) {
             $result.ERP = 'Not ready or could not be verified'
         }
     }
-    [pscustomobject]$result
+    return [pscustomobject]$result
+}
+
+if ($SmokeTest) {
+    $sample = [pscustomobject]@{
+        ERP = 'Ready locally'
+        Storage = 'Location confirmed, contents not tested'
+        Disk = '20 GiB free'
+        Connector = 'Running locally, online access not verified'
+        Backup = 'Receipt present, use Verify Backup'
+        PowerPlan = 'TOEFL House ERP - Central PC (active)'
+        OnlineEndpoint = 'Protected by Cloudflare Access (HTTP 302)'
+    }
+    $summary = Format-Health $sample
+    foreach ($required in @('Ready locally','online access not verified','use Verify Backup','No repair')) {
+        if (-not $summary.Contains($required)) { throw 'Health summary qualification failed.' }
+    }
+    exit 0
+}
+if ($Probe) {
+    Invoke-HealthProbe $PSScriptRoot
     exit 0
 }
 
@@ -85,70 +166,111 @@ Add-Type -AssemblyName System.Drawing
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'TOEFL House ERP | System health'
 $form.StartPosition = 'CenterScreen'
-$form.ClientSize = New-Object System.Drawing.Size(620, 330)
-$form.MinimumSize = New-Object System.Drawing.Size(500, 300)
+$form.ClientSize = New-Object System.Drawing.Size(640, 380)
+$form.MinimumSize = New-Object System.Drawing.Size(520, 320)
+$form.BackColor = [System.Drawing.Color]::White
+$iconPath = Join-Path $PSScriptRoot 'toefl-house.ico'
+if (Test-Path -LiteralPath $iconPath -PathType Leaf) {
+    try { $form.Icon = New-Object System.Drawing.Icon($iconPath) } catch { }
+}
 $heading = New-Object System.Windows.Forms.Label
 $heading.Text = 'Central PC health'
-$heading.Font = New-Object System.Drawing.Font('Segoe UI', 18, [System.Drawing.FontStyle]::Bold)
+$heading.Font = New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold)
 $heading.ForeColor = [System.Drawing.Color]::FromArgb(228, 6, 19)
 $heading.Location = New-Object System.Drawing.Point(20, 18)
-$heading.Size = New-Object System.Drawing.Size(570, 36)
+$heading.Size = New-Object System.Drawing.Size(590, 34)
 $form.Controls.Add($heading)
 $details = New-Object System.Windows.Forms.TextBox
-$details.Location = New-Object System.Drawing.Point(20, 65)
-$details.Size = New-Object System.Drawing.Size(580, 195)
+$details.Location = New-Object System.Drawing.Point(20, 62)
+$details.Size = New-Object System.Drawing.Size(600, 250)
 $details.Anchor = 'Top, Bottom, Left, Right'
 $details.Font = New-Object System.Drawing.Font('Segoe UI', 10)
 $details.Multiline = $true
 $details.ReadOnly = $true
 $details.ScrollBars = 'Vertical'
+$details.BackColor = [System.Drawing.Color]::FromArgb(248, 249, 250)
 $details.Text = 'Checking this computer without making changes...'
 $form.Controls.Add($details)
 $refresh = New-Object System.Windows.Forms.Button
 $refresh.Text = 'Check again'
-$refresh.Location = New-Object System.Drawing.Point(20, 280)
-$refresh.Size = New-Object System.Drawing.Size(145, 32)
+$refresh.Location = New-Object System.Drawing.Point(20, 328)
+$refresh.Size = New-Object System.Drawing.Size(145, 34)
 $refresh.Anchor = 'Bottom, Left'
 $form.Controls.Add($refresh)
-$script:job = $null
+$closeButton = New-Object System.Windows.Forms.Button
+$closeButton.Text = 'Close'
+$closeButton.Location = New-Object System.Drawing.Point(510, 328)
+$closeButton.Size = New-Object System.Drawing.Size(110, 34)
+$closeButton.Anchor = 'Bottom, Right'
+$closeButton.Add_Click({ $form.Close() })
+$form.Controls.Add($closeButton)
+
+$script:psRun = $null
+$script:asyncHandle = $null
 $script:deadline = $null
-$script:sourceFile = $PSCommandPath
+$script:scriptDir = $PSScriptRoot
+$script:probeBody = (Get-Command Invoke-HealthProbe -CommandType Function).ScriptBlock.ToString()
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 500
+$timer.Interval = 400
+
+function Stop-ActiveProbe {
+    if ($script:psRun) {
+        try { $script:psRun.Stop() } catch { }
+        try { $script:psRun.Dispose() } catch { }
+        $script:psRun = $null
+    }
+    $script:asyncHandle = $null
+}
+
 function Start-HealthCheck {
-    if ($script:job) { return }
+    if ($script:psRun) { return }
     $refresh.Enabled = $false
     $details.Text = 'Checking this computer without making changes...'
     try {
-        $script:job = Start-Job -ScriptBlock { param($path) & $path -Probe } -ArgumentList $script:sourceFile
+        # In-process Runspace avoids Start-Job child process policy failures.
+        $ps = [PowerShell]::Create()
+        [void]$ps.AddScript($script:probeBody).AddArgument($script:scriptDir)
+        $script:psRun = $ps
+        $script:asyncHandle = $ps.BeginInvoke()
         $script:deadline = [DateTime]::UtcNow.AddSeconds(60)
         $timer.Start()
     } catch {
+        Stop-ActiveProbe
         $details.Text = 'Health check could not start. No changes were made.'
         $refresh.Enabled = $true
     }
 }
+
 $timer.Add_Tick({
-    if (-not $script:job) { $timer.Stop(); return }
-    if ($script:job.State -eq 'Running' -or $script:job.State -eq 'NotStarted') {
+    if (-not $script:psRun -or -not $script:asyncHandle) { $timer.Stop(); return }
+    if (-not $script:asyncHandle.IsCompleted) {
         if ([DateTime]::UtcNow -lt $script:deadline) { return }
         $details.Text = 'Health check timed out. Try again or contact support. No changes were made.'
-        Stop-Job -Job $script:job -ErrorAction SilentlyContinue
-    } elseif ($script:job.State -eq 'Completed') {
-        $rows = @(Receive-Job -Job $script:job -ErrorAction SilentlyContinue)
-        if ($rows.Count -eq 1 -and $rows[0].PSObject.Properties['ERP']) { $details.Text = Format-Health $rows[0] }
-        else { $details.Text = 'Health check did not return a verified result.' }
-    } else { $details.Text = 'Health check did not finish. No changes were made.' }
-    Remove-Job -Job $script:job -Force -ErrorAction SilentlyContinue
-    $script:job = $null
+        Stop-ActiveProbe
+        $timer.Stop()
+        $refresh.Enabled = $true
+        return
+    }
+    try {
+        $rows = @($script:psRun.EndInvoke($script:asyncHandle))
+        if ($rows.Count -ge 1 -and $rows[-1].PSObject.Properties['ERP']) {
+            $details.Text = Format-Health $rows[-1]
+        } else {
+            $details.Text = 'Health check did not return a verified result.'
+        }
+    } catch {
+        $details.Text = 'Health check did not finish. No changes were made.'
+    }
+    Stop-ActiveProbe
     $timer.Stop()
     $refresh.Enabled = $true
 })
+
 $refresh.Add_Click({ Start-HealthCheck })
 $form.Add_Shown({ Start-HealthCheck })
 $form.Add_FormClosing({
     $timer.Stop()
-    if ($script:job) { Stop-Job -Job $script:job -ErrorAction SilentlyContinue; Remove-Job -Job $script:job -Force -ErrorAction SilentlyContinue }
+    Stop-ActiveProbe
 })
 [void]$form.ShowDialog()
 $timer.Dispose()

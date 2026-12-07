@@ -167,6 +167,26 @@ class ReportReconciliationTests(unittest.TestCase):
         self.assertEqual(daily["payments_today"], D("12000"))
         self.assertEqual(daily["receipts_today"], D("0"))
 
+    def test_daily_internal_transfer_excluded_from_external_totals(self):
+        rows = self.rows + [
+            gl("Cash - TH", "Asset", "Cash", "2026-11-15", credit=3000, voucher_no="TRANSFER"),
+            gl("Bank - TH", "Asset", "Bank", "2026-11-15", debit=3000, voucher_no="TRANSFER"),
+        ]
+        report = FR.daily_report(rows, "2026-11-15")
+        self.assertEqual(report["internal_transfers_today"], D("3000"))
+        self.assertEqual(report["receipts_today"], D("0"))
+        self.assertEqual(report["payments_today"], D("12000"))
+        self.assertEqual(report["opening_cash"] - D("12000"), report["closing_cash"])
+
+    def test_future_opening_not_in_earlier_report(self):
+        rows = self.rows + [
+            gl("Cash - TH", "Asset", "Cash", "2026-12-01", debit=500, opening=True),
+            gl("Retained Earnings - TH", "Equity", "", "2026-12-01", credit=500, opening=True),
+        ]
+        self.assertEqual(FR.account_rollforward(rows, START, END),
+                         FR.account_rollforward(self.rows, START, END))
+        self.assertEqual(FR.cash_flow(rows, START, END), FR.cash_flow(self.rows, START, END))
+
     def test_unbalanced_ledger_refused(self):
         broken = self.rows + [gl("Cash - TH", "Asset", "Cash", "2026-11-25", debit=1)]
         with self.assertRaises(ValueError):
