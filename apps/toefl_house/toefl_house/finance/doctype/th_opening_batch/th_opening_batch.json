@@ -1,0 +1,310 @@
+{
+ "allow_rename": 0,
+ "autoname": "naming_series:",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "naming_series",
+  "company",
+  "column_break_1",
+  "cutover_date",
+  "opening_date",
+  "currency",
+  "status",
+  "source",
+  "accounts_section",
+  "equity_account",
+  "stock_adjustment_account",
+  "cost_center",
+  "lines_section",
+  "lines",
+  "totals_section",
+  "journal_debit",
+  "column_break_2",
+  "journal_credit",
+  "equity_plug",
+  "equity_side",
+  "posting_section",
+  "journal_entry",
+  "stock_entry",
+  "prepared_by",
+  "approved_by",
+  "approved_on",
+  "posted_by",
+  "posted_on",
+  "voided_by",
+  "void_reason",
+  "notes_section",
+  "notes",
+  "synthetic"
+ ],
+ "fields": [
+  {
+   "default": "TH-OPEN-.YYYY.-",
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Series",
+   "options": "TH-OPEN-.YYYY.-",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "description": "Company whose historical balances are migrated. Opening balances post only in AFN.",
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "First live day in the new ERP. Every historical line is dated before this day; the opening journal posts the day before.",
+   "fieldname": "cutover_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Cutover Date (first live day)",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "description": "Posting date of the native Opening Entry journal: the day before cutover.",
+   "fieldname": "opening_date",
+   "fieldtype": "Date",
+   "label": "Opening Journal Date",
+   "read_only": 1
+  },
+  {
+   "description": "Company currency enforced for opening balances.",
+   "fieldname": "currency",
+   "fieldtype": "Data",
+   "label": "Currency",
+   "read_only": 1
+  },
+  {
+   "default": "Draft",
+   "description": "Draft -> Approved (Finance Manager) -> Posted (native Opening Entry submitted). Void cancels the native journals.",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Draft\nApproved\nPosted\nVoid",
+   "reqd": 1
+  },
+  {
+   "description": "How the lines were captured: typed in the Migration Center or imported from Excel.",
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "options": "Manual\nExcel Import\nMixed",
+   "reqd": 1
+  },
+  {
+   "fieldname": "accounts_section",
+   "fieldtype": "Section Break",
+   "label": "Balancing and stock accounts"
+  },
+  {
+   "description": "Leaf Equity account (e.g. retained earnings) that balances the opening journal. Never an Income account.",
+   "fieldname": "equity_account",
+   "fieldtype": "Link",
+   "label": "Opening Balance Equity Account",
+   "options": "Account",
+   "reqd": 1
+  },
+  {
+   "description": "Company Stock Adjustment account used by the opening stock entry reclassification. Required when inventory lines exist.",
+   "fieldname": "stock_adjustment_account",
+   "fieldtype": "Link",
+   "label": "Stock Adjustment Account",
+   "options": "Account"
+  },
+  {
+   "description": "Single cost center carried by every opening journal leg, so later settlements reconcile dimension-for-dimension.",
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "lines_section",
+   "fieldtype": "Section Break",
+   "label": "Historical opening lines"
+  },
+  {
+   "description": "One row per student, employee, supplier, cash/bank, stock or asset balance at cutover. Only the outstanding remainder posts.",
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Opening Lines",
+   "options": "TH Opening Line",
+   "reqd": 1
+  },
+  {
+   "fieldname": "totals_section",
+   "fieldtype": "Section Break",
+   "label": "Previewed journal totals"
+  },
+  {
+   "description": "Total debits of the previewed Opening Entry journal (including the inventory reclassification leg).",
+   "fieldname": "journal_debit",
+   "fieldtype": "Currency",
+   "label": "Journal Debits",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Total credits of the previewed Opening Entry journal.",
+   "fieldname": "journal_credit",
+   "fieldtype": "Currency",
+   "label": "Journal Credits",
+   "read_only": 1
+  },
+  {
+   "description": "Balancing amount posted to Opening Balance Equity (retained earnings brought forward).",
+   "fieldname": "equity_plug",
+   "fieldtype": "Currency",
+   "label": "Opening Equity Amount",
+   "read_only": 1
+  },
+  {
+   "description": "Debit or Credit side of the equity plug.",
+   "fieldname": "equity_side",
+   "fieldtype": "Data",
+   "label": "Equity Side",
+   "read_only": 1
+  },
+  {
+   "fieldname": "posting_section",
+   "fieldtype": "Section Break",
+   "label": "Posting and approval trail"
+  },
+  {
+   "description": "The submitted native Opening Entry Journal Entry. Set by the post command only.",
+   "fieldname": "journal_entry",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Opening Journal Entry",
+   "options": "Journal Entry",
+   "read_only": 1
+  },
+  {
+   "description": "The submitted native Material Receipt for counted opening inventory, when the batch has inventory lines.",
+   "fieldname": "stock_entry",
+   "fieldtype": "Link",
+   "label": "Opening Stock Entry",
+   "options": "Stock Entry",
+   "read_only": 1
+  },
+  {
+   "description": "Finance Officer who prepared this batch in the Migration Center.",
+   "fieldname": "prepared_by",
+   "fieldtype": "Link",
+   "label": "Prepared By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_on",
+   "fieldtype": "Datetime",
+   "label": "Approved On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "posted_by",
+   "fieldtype": "Link",
+   "label": "Posted By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "posted_on",
+   "fieldtype": "Datetime",
+   "label": "Posted On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "voided_by",
+   "fieldtype": "Link",
+   "label": "Voided By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "void_reason",
+   "fieldtype": "Small Text",
+   "label": "Void Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break",
+   "label": "Notes"
+  },
+  {
+   "description": "Migration notes: source of the historical figures (old trial balance date, payroll register, bank statements).",
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  },
+  {
+   "default": "1",
+   "description": "1 on synthetic qualification sites, 0 on the activated production site. Stamped by the command; never typed.",
+   "fieldname": "synthetic",
+   "fieldtype": "Check",
+   "label": "Synthetic",
+   "read_only": 1
+  }
+ ],
+ "is_submittable": 0,
+ "module": "Finance",
+ "name": "TH Opening Batch",
+ "naming_series": "TH-OPEN-.YYYY.-",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Finance Officer",
+   "select": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Finance Manager",
+   "select": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Finance Auditor",
+   "select": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Course Owner",
+   "select": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "track_changes": 1
+}

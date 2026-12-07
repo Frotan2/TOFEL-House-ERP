@@ -35,6 +35,7 @@ from toefl_house.finance.executive_reporting import executive_cash_facts
 from toefl_house.finance import taxes as tax_configuration
 from toefl_house.finance import shamsi as solar_calendar
 from toefl_house.desk.collections import finance_sections
+from toefl_house.desk.opening import finance_sections as opening_sections
 from toefl_house.desk.expenses import finance_sections as expense_sections
 from toefl_house.desk.tuition_refunds import refund_sections
 
@@ -924,6 +925,18 @@ def work():
                     for dt in ("GL Entry", "Company"))):
         management_links.extend(native_report_links((
             ("Solar Hijri annual financial performance", "TH Annual Financial Performance", "GL Entry"),
+            ("Daily financial report", "TH Daily Financial Report", "GL Entry"),
+            ("Monthly financial report", "TH Monthly Financial Report", "GL Entry"),
+            ("Annual financial report", "TH Annual Financial Report", "GL Entry"),
+            ("Cash and bank balances", "TH Cash and Bank Balance", "GL Entry"),
+            ("Student outstanding tuition", "TH Student Outstanding Tuition", "GL Entry"),
+            ("Employee salary balance", "TH Employee Salary Balance", "GL Entry"),
+            ("Accounts receivable and payable", "TH Accounts Receivable and Payable", "GL Entry"),
+            ("Income and expense report", "TH Income and Expense Report", "GL Entry"),
+            ("Profit and loss statement", "TH Profit and Loss Statement", "GL Entry"),
+            ("Balance sheet (TH)", "TH Balance Sheet", "GL Entry"),
+            ("Cash flow statement (TH)", "TH Cash Flow Statement", "GL Entry"),
+            ("Executive financial dashboard", "TH Executive Financial Dashboard", "GL Entry"),
         )))
     management_reports = [section(
         "management-financial-statements", "Financial statements and planning", "links",
@@ -941,6 +954,7 @@ def work():
         "title": DESKS[SLUG]["title"],
         "sections": [
             *finance_sections(),
+            *opening_sections(),
             *expense_sections(day),
             *refund_sections("finance"),
             section("daily-financial-review", "Daily financial review", "facts",

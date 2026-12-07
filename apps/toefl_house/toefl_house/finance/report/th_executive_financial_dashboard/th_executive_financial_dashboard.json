@@ -1,0 +1,24 @@
+{
+ "add_total_row": 0,
+ "disabled": 0,
+ "docstatus": 0,
+ "doctype": "Report",
+ "is_standard": "Yes",
+ "module": "Finance",
+ "name": "TH Executive Financial Dashboard",
+ "prepared_report": 0,
+ "ref_doctype": "GL Entry",
+ "report_name": "TH Executive Financial Dashboard",
+ "report_type": "Script Report",
+ "roles": [
+  {
+   "role": "Finance Manager"
+  },
+  {
+   "role": "Finance Auditor"
+  },
+  {
+   "role": "Course Owner"
+  }
+ ]
+}

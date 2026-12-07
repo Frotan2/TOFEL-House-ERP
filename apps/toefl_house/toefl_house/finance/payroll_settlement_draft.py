@@ -9,7 +9,12 @@ tuple (company cost center, no project or custom dimensions) only.
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from toefl_house.finance.payroll_balance import reconcile_payroll, propose_settlement
+from toefl_house.finance.payroll_balance import (
+    OPENING_LINE,
+    PAYROLL_ENTRY,
+    propose_settlement,
+    reconcile_payroll,
+)
 
 
 def _identity(value, label):
@@ -82,9 +87,12 @@ def build_settlement_draft(*, employee, company, currency, payable, source,
         value = item["proposed"]
         if not value:
             continue
+        reference_type = item.get("reference_type") or PAYROLL_ENTRY
+        if reference_type not in (PAYROLL_ENTRY, OPENING_LINE):
+            raise ValueError("Unsupported payroll settlement reference.")
         legs.append({
             "account": payable_name, "party_type": "Employee", "party": employee,
-            "reference_type": "Payroll Entry", "reference_name": item["payroll_entry"],
+            "reference_type": reference_type, "reference_name": item["reference_name"],
             "debit_in_account_currency": float(value), "credit_in_account_currency": 0,
             "cost_center": cost_center, "exchange_rate": 1,
         })

@@ -603,6 +603,9 @@ def can_read(kind, roles, actor, owner, status=None):
     if kind == "cashier_day":
         return bool(roles & {"Finance Officer", "Finance Auditor",
                              "Finance Manager"})
+    if kind == "opening_batch":
+        return bool(roles & {"Finance Officer", "Finance Auditor",
+                             "Finance Manager", "Course Owner"})
     if kind == "attendance_correction":
         return bool(roles & {"Attendance Recorder", "Teaching Auditor"})
     if kind == "enrollment_exit":

@@ -1,0 +1,156 @@
+{
+ "doctype": "DocType",
+ "name": "TH Opening Line",
+ "module": "Finance",
+ "istable": 1,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "category",
+  "party_type",
+  "party",
+  "account",
+  "period_from",
+  "period_to",
+  "due_date",
+  "gross_amount",
+  "already_paid",
+  "outstanding_amount",
+  "historical_payment_date",
+  "reference_text",
+  "item_code",
+  "warehouse",
+  "qty",
+  "rate",
+  "line_key",
+  "notes"
+ ],
+ "fields": [
+  {
+   "description": "Historical obligation category. Determines the posting side and the required party/account.",
+   "fieldname": "category",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Category",
+   "options": "STUDENT_TUITION_OUTSTANDING\nSTUDENT_ADVANCE\nSALARY_PAYABLE\nEMPLOYEE_ADVANCE\nCASH_BALANCE\nBANK_BALANCE\nSUPPLIER_PAYABLE\nOTHER_RECEIVABLE\nPREPAID_EXPENSE\nUNPAID_EXPENSE\nINVENTORY\nFIXED_ASSET\nOTHER_ASSET\nOTHER_LIABILITY",
+   "reqd": 1
+  },
+  {
+   "description": "Native party type for this category (Student, Employee, Supplier or Customer); empty for cash, bank, stock and asset lines.",
+   "fieldname": "party_type",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Party Type"
+  },
+  {
+   "description": "The existing native Student, Employee, Supplier or Customer record this historical balance belongs to.",
+   "fieldname": "party",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "label": "Party",
+   "options": "party_type"
+  },
+  {
+   "description": "Native balance-sheet Account in the company chart. Income and Expense accounts are refused for opening lines.",
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Account",
+   "options": "Account",
+   "reqd": 1
+  },
+  {
+   "description": "Worked-period start for salary lines (before cutover).",
+   "fieldname": "period_from",
+   "fieldtype": "Date",
+   "label": "Period From"
+  },
+  {
+   "description": "Worked-period end for salary lines (before cutover); count date for inventory.",
+   "fieldname": "period_to",
+   "fieldtype": "Date",
+   "label": "Period To"
+  },
+  {
+   "description": "Original tuition due date for student arrears, so ageing starts in the correct Solar Hijri period.",
+   "fieldname": "due_date",
+   "fieldtype": "Date",
+   "label": "Due Date"
+  },
+  {
+   "description": "Historical amount billed, earned or counted before cutover.",
+   "fieldname": "gross_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Gross Amount",
+   "reqd": 1
+  },
+  {
+   "description": "Amount already settled before cutover. Audit evidence only: it never posts again.",
+   "fieldname": "already_paid",
+   "fieldtype": "Currency",
+   "label": "Already Paid"
+  },
+  {
+   "description": "Gross minus Already Paid: the amount the Opening Entry journal posts. Computed, never typed.",
+   "fieldname": "outstanding_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Outstanding at Cutover",
+   "read_only": 1
+  },
+  {
+   "description": "Date of the historical partial payment (before cutover), when Already Paid is positive.",
+   "fieldname": "historical_payment_date",
+   "fieldtype": "Date",
+   "label": "Historical Payment Date"
+  },
+  {
+   "description": "Legacy invoice, payroll or receipt reference from the previous system, for traceability.",
+   "fieldname": "reference_text",
+   "fieldtype": "Data",
+   "label": "Legacy Reference"
+  },
+  {
+   "description": "Native Item for inventory lines (counted books/stock).",
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "label": "Item Code",
+   "options": "Item"
+  },
+  {
+   "description": "Native Warehouse holding the counted opening stock.",
+   "fieldname": "warehouse",
+   "fieldtype": "Link",
+   "label": "Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "description": "Counted quantity for inventory lines.",
+   "fieldname": "qty",
+   "fieldtype": "Float",
+   "label": "Quantity"
+  },
+  {
+   "description": "Opening valuation rate per unit for inventory lines. Gross must equal Quantity x Rate.",
+   "fieldname": "rate",
+   "fieldtype": "Currency",
+   "label": "Rate"
+  },
+  {
+   "description": "Duplicate-prevention identity (category, party, account, period, reference). Computed by the command.",
+   "fieldname": "line_key",
+   "fieldtype": "Data",
+   "label": "Line Key",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  }
+ ],
+ "permissions": [],
+ "sort_field": "idx",
+ "sort_order": "ASC"
+}

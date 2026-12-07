@@ -29,7 +29,13 @@ EXPECTED = {
 # module to hold a doctype the audience can read; TH Finance anchors to the
 # native Accounts module (finance officer = Accounts User).
 NATIVE_MODULES = {"Accounts"}
-KNOWN_REPORTS = {"TH Tuition Billing Register", "TH Placement Billing Register"}
+KNOWN_REPORTS = {"TH Tuition Billing Register", "TH Placement Billing Register",
+    "TH Daily Financial Report", "TH Monthly Financial Report", "TH Annual Financial Report",
+    "TH Cash and Bank Balance", "TH Student Outstanding Tuition", "TH Employee Salary Balance",
+    "TH Accounts Receivable and Payable", "TH Income and Expense Report",
+    "TH Profit and Loss Statement", "TH Balance Sheet", "TH Cash Flow Statement",
+    "TH Executive Financial Dashboard"}
+KNOWN_PAGES = {"th-opening-centre"}
 LAYOUT_FIELDS = {"Section Break", "Column Break", "Tab Break"}
 KNOWN_DOCTYPES = {
     # native (education/erpnext) targets used by the workspaces
@@ -123,6 +129,8 @@ class ReleaseFixtureTests(unittest.TestCase):
                 if link["type"] == "Link":
                     if link["link_type"] == "DocType":
                         self.assertIn(link["link_to"], KNOWN_DOCTYPES, (ws["name"], link))
+                    elif link["link_type"] == "Page":
+                        self.assertIn(link["link_to"], KNOWN_PAGES, (ws["name"], link))
                     else:
                         self.assertEqual(link["link_type"], "Report", (ws["name"], link))
                         self.assertIn(link["link_to"], KNOWN_REPORTS, (ws["name"], link))
