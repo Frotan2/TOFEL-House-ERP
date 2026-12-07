@@ -39,16 +39,19 @@ Windows/Docker licence prompts for the customer. Restarts and UAC may be needed.
   retry message, never executed, and never mistaken for customer site data.
   Reparse points and overwrites of existing published paths are refused.
   Partial downloads are never executed. HTTPS is required in production.
-- An existing `%LOCALAPPDATA%\TOEFL House ERP\Customer` directory causes
-  refusal **before network/download**; recognized portable ERP data folders on
-  the current user's Desktop are also refused. This discovery is not a
-  machine-wide inventory: other legacy paths or Docker volumes may remain
-  undetected, so the offline setup's independent site/volume/secret refusal is
-  mandatory. No Docker, data, credential, finance or Owner records are touched
-  by the online downloader.
-- Deliberate version pinning means an online bootstrap is **not an updater**:
-  a future release gets a newly approved, signed bootstrap. The held
-  signed-update feature cannot be bypassed with an online installer.
+- The **unsigned internal** online installer continues to refuse an existing
+  `%LOCALAPPDATA%\TOEFL House ERP\Customer` directory before download.
+  The publisher-signed variant instead offers Update for a managed existing
+  installation, verifies its own publisher signature and rechecks the route
+  before download and before launching the verified signed offline package.
+  Recognized portable ERP data folders on the Desktop and redirected
+  installation paths are refused. The offline installer independently checks
+  its authenticated servicing bundle, installed publisher, Owner authorization,
+  backup and rollback prerequisites. No Docker, data, credential, finance or
+  Owner records are touched by the online downloader.
+- This is a protected handoff, not independent update authority. A signed
+  bootstrap alone does not create an approved update bundle or enable the
+  held update channel. Fresh-only internal packages remain fresh-only.
 
 ## Provider-only release assembly
 
