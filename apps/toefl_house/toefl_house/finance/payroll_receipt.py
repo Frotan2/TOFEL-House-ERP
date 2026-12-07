@@ -11,6 +11,21 @@ from toefl_house.finance.payroll_settlement_draft import _exact_money
 from toefl_house.finance.shamsi import month_key
 
 
+PAYROLL_ENTRY = "Payroll Entry"
+OPENING_LINE = "TH Opening Line"
+
+
+def _period_ref(period):
+    """(reference_type, reference_name, payable_account, start, end) for a
+    native Payroll Entry row or a posted TH Opening Line period row."""
+    reference_type = period.get("reference_type") or PAYROLL_ENTRY
+    reference_name = period.get("reference_name") or period.get("name")
+    account = period.get("payroll_payable_account") or period.get("account")
+    start = period.get("start_date") or period.get("worked_from") or period.get("period_from")
+    end = period.get("end_date") or period.get("worked_to") or period.get("period_to")
+    return reference_type, reference_name, account, start, end
+
+
 def _identity(value):
     if not isinstance(value, str) or not value.strip():
         raise ValueError("Missing native document identity.")
@@ -37,14 +52,17 @@ def posted_receipt(header, ledger, periods, accounts, currency):
         by_account[key] = account
     by_period = {}
     for period in periods:
-        key = _identity(period.get("name"))
-        if key in by_period or period.get("company") != company or period.get("docstatus") != 1:
+        reference_type, key, period_account, start_raw, end_raw = _period_ref(period)
+        key = _identity(key)
+        if reference_type not in (PAYROLL_ENTRY, OPENING_LINE):
+            raise ValueError("Unsupported payroll reference type in receipt.")
+        if (reference_type, key) in by_period or period.get("company") != company or period.get("docstatus") != 1:
             raise ValueError("Invalid or cancelled payroll reference.")
-        start = date.fromisoformat(str(period.get("start_date")))
-        end = date.fromisoformat(str(period.get("end_date")))
+        start = date.fromisoformat(str(start_raw))
+        end = date.fromisoformat(str(end_raw))
         if end < start or end > day:
             raise ValueError("Invalid worked period in receipt.")
-        by_period[key] = (period, start, end)
+        by_period[(reference_type, key)] = (period, start, end, period_account)
 
     seen = set()
     employees = set()
@@ -68,14 +86,15 @@ def posted_receipt(header, ledger, periods, accounts, currency):
         dr, cr = _exact_money(row.get("debit")), _exact_money(row.get("credit"))
         if dr > 0 and cr == 0:
             ref = row.get("against_voucher")
-            period = by_period.get(ref)
+            ref_type = row.get("against_voucher_type") or PAYROLL_ENTRY
+            period = by_period.get((ref_type, ref))
             if (account.get("root_type") != "Liability" or account.get("account_type") != "Payable"
-                    or row.get("party_type") != "Employee" or row.get("against_voucher_type") != "Payroll Entry"
-                    or not period or period[0].get("payroll_payable_account") != account["name"]):
+                    or row.get("party_type") != "Employee" or ref_type not in (PAYROLL_ENTRY, OPENING_LINE)
+                    or not period or period[3] != account["name"]):
                 raise ValueError("Unlinked or non-payroll debit.")
             employees.add(_identity(row.get("party")))
             payable_accounts.add(account["name"])
-            applied[ref] = applied.get(ref, Decimal("0.00")) + dr
+            applied[(ref_type, ref)] = applied.get((ref_type, ref), Decimal("0.00")) + dr
         elif cr > 0 and dr == 0:
             expected_type = "Cash" if header["voucher_type"] == "Cash Entry" else "Bank"
             if (account.get("root_type") != "Asset" or account.get("account_type") != expected_type
@@ -90,10 +109,14 @@ def posted_receipt(header, ledger, periods, accounts, currency):
             or sum(applied.values(), Decimal("0.00")) != total or credit != total):
         raise ValueError("Native journal does not prove one employee's payroll settlement.")
     result = []
-    for key, value in sorted(applied.items(), key=lambda item: (by_period[item[0]][2], item[0])):
-        _, start, end = by_period[key]
+    for (reference_type, key), value in sorted(
+            applied.items(), key=lambda item: (by_period[item[0]][2], item[0][0], item[0][1])):
+        _period_row, start, end, _account = by_period[(reference_type, key)]
         first, last = month_key(start), month_key(end)
-        result.append({"payroll_entry": key, "period": first if first == last else first + " / " + last,
+        result.append({"payroll_entry": key, "reference_type": reference_type,
+                       "reference_name": key,
+                       "source": "Opening balance" if reference_type == OPENING_LINE else "Payroll Entry",
+                       "period": first if first == last else first + " / " + last,
                        "worked_from": start.isoformat(), "worked_to": end.isoformat(), "amount": value})
     return {"journal": journal, "company": company, "employee": next(iter(employees)),
             "payable": next(iter(payable_accounts)), "paid_from": next(iter(funding)),

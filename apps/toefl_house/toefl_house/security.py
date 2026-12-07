@@ -47,6 +47,7 @@ KIND_ROLES = {
     "expire_admission": "Admission Officer",
     "convert_applicant": "Admission Approver",
     "enroll_in_program": "Enrollment Officer",
+    "migrate_continuing_enrollment": "Course Owner",
     "withdraw_enrollment": "Enrollment Officer",
     "request_enrollment_dismissal": "Enrollment Officer",
     "approve_enrollment_dismissal": "Enrollment Officer",
@@ -96,6 +97,16 @@ KIND_ROLES = {
     # paid expense; a different Finance Manager voids a mistaken one.
     "record_expense": "Finance Officer",
     "void_expense": "Finance Manager",
+    # Opening Balance & Migration Center: a Finance Officer prepares and
+    # settles historical obligations; a different Finance Manager approves
+    # and posts the opening journal (separation of duties, like expenses).
+    "prepare_opening_batch": "Finance Officer",
+    "approve_opening_batch": "Finance Manager",
+    "post_opening_batch": "Finance Manager",
+    "void_opening_batch": "Finance Manager",
+    "pay_opening_salary": "Finance Officer",
+    "collect_opening_tuition": "Finance Officer",
+    "pay_opening_payable": "Finance Officer",
     # D2 teaching compensation: contracts and payroll calculation are the
     # finance/payroll side; skill-area assignment facts stay teaching ops.
     "create_teaching_contract": "Finance Officer",
@@ -158,6 +169,7 @@ DOCTYPES = {
     "TH Capacity Approval", "TH Class Suspension",
     # Finance cashier session carrier (PR #50).
     "TH Cashier Day",
+    "TH Opening Batch",
     "TH Assessment Book", "TH Academic Result", "TH Progression Decision",
 }
 CONFIG_DOCTYPES = ("TH Placement Blueprint Revision", "TH Placement Policy Revision",
@@ -296,6 +308,7 @@ ENROLLMENT_COMMANDS = {
     # the exit commands cancel the Program Enrollment (and delete its
     # derived Course Enrollments) inside the guarded context
     "enroll_in_program",
+    "migrate_continuing_enrollment",
     "withdraw_enrollment",
     "approve_enrollment_dismissal",
 }
@@ -394,7 +407,28 @@ FINANCE_COMMANDS = {
     "pay_tuition_refund": "Payment Entry",
     # the close records counted cash against the ledger; it posts nothing
     "reconcile_cashier_day": "TH Cashier Day",
+    # Opening migration writes the TH Opening Batch control record and
+    # settles historical lines through native Journal Entries.
+    "prepare_opening_batch": "TH Opening Batch",
+    "approve_opening_batch": "TH Opening Batch",
+    "post_opening_batch": "TH Opening Batch",
+    "void_opening_batch": "TH Opening Batch",
+    "pay_opening_salary": "Journal Entry",
+    "collect_opening_tuition": "Journal Entry",
+    "pay_opening_payable": "Journal Entry",
 }
+
+OPENING_COMMANDS = frozenset({
+    "prepare_opening_batch", "approve_opening_batch", "post_opening_batch",
+    "void_opening_batch", "pay_opening_salary", "collect_opening_tuition",
+    "pay_opening_payable",
+})
+
+
+def opening_command_active():
+    """True only inside an Opening Balance command for this actor."""
+    context = _CONTEXT.get()
+    return bool(context and context[0] in OPENING_COMMANDS and context[1] == frappe.session.user)
 
 
 def finance_command_active(doctype):

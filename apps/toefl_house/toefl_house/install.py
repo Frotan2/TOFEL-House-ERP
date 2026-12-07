@@ -51,6 +51,11 @@ def after_migrate():
     frappe.db.add_unique("TH Placement Course Map Revision", ["code", "revision"], "th_course_map_code_revision")
     frappe.db.add_index("TH Placement Audit Event", ["item_revision", "creation"])
     frappe.db.add_index("TH Placement Audit Event", ["target", "creation"])
+    # Opening Balance & Migration Center lookups. Additive indexes only:
+    # migrations never touch posted opening batches or their journals.
+    if frappe.db.exists("DocType", "TH Opening Batch"):
+        frappe.db.add_index("TH Opening Batch", ["company", "status", "cutover_date"])
+        frappe.db.add_index("TH Opening Batch", ["company", "cutover_date"])
     frappe.db.add_index("TH Placement Blueprint Revision", ["status", "creation"])
     frappe.db.add_index("TH Placement Policy Revision", ["status", "creation"])
     frappe.db.add_index("TH Placement Course Map Revision", ["status", "creation"])

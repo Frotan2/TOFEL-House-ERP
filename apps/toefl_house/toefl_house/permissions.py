@@ -28,6 +28,7 @@ KINDS = {
     "TH Capacity Approval": "capacity_approval",
     "TH Class Suspension": "class_suspension",
     "TH Cashier Day": "cashier_day",
+    "TH Opening Batch": "opening_batch",
     "TH Assessment Book": "assessment_book",
     "TH Academic Result": "academic_result",
     "TH Progression Decision": "progression_decision",
@@ -60,6 +61,7 @@ TABLES = {
     "capacity_approval": "`tabTH Capacity Approval`",
     "class_suspension": "`tabTH Class Suspension`",
     "cashier_day": "`tabTH Cashier Day`",
+    "opening_batch": "`tabTH Opening Batch`",
     "assessment_book": "`tabTH Assessment Book`",
     "academic_result": "`tabTH Academic Result`",
     "progression_decision": "`tabTH Progression Decision`",
@@ -552,6 +554,11 @@ def _query_role(kind, user=None):
     if kind == "cashier_day":
         return "1=1" if roles & {"Finance Officer", "Finance Auditor",
                                  "Finance Manager"} else "1=0"
+    # Opening batches carry the institute's migrated historical balances:
+    # finance staff and the auditor read them; nobody else does.
+    if kind == "opening_batch":
+        return "1=1" if roles & {"Finance Officer", "Finance Auditor",
+                                 "Finance Manager", "Course Owner"} else "1=0"
     if kind == "attendance_correction":
         return "1=1" if roles & {"Attendance Recorder", "Teaching Auditor"} else "1=0"
     if kind == "enrollment_exit":
@@ -640,6 +647,7 @@ def query_class_waiting_list(user=None): return query("class_waiting_list", user
 def query_capacity_approval(user=None): return query("capacity_approval", user)
 def query_class_suspension(user=None): return query("class_suspension", user)
 def query_cashier_day(user=None): return query("cashier_day", user)
+def query_opening_batch(user=None): return query("opening_batch", user)
 
 def query_assessment_book(user=None): return query("assessment_book", user)
 def query_academic_result(user=None): return query("academic_result", user)

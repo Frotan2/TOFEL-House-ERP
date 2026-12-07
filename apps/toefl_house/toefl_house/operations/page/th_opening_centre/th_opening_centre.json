@@ -1,0 +1,20 @@
+{
+  "content": null,
+  "doctype": "Page",
+  "module": "Operations",
+  "name": "th-opening-centre",
+  "page_name": "th-opening-centre",
+  "roles": [
+    {
+      "role": "Finance Officer"
+    },
+    {
+      "role": "Finance Manager"
+    },
+    {
+      "role": "Course Owner"
+    }
+  ],
+  "standard": "Yes",
+  "title": "TOEFL House Opening Balance and Migration Center"
+}

@@ -81,6 +81,10 @@ DESKS = {
 # through a desk, including sensitive internals (answers, hashes, seeds, keys,
 # payroll detail, result_json). Tested by tests/desk.
 PROJECTION_FIELDS = {
+    ("finance", "TH Opening Batch"): [
+        "name", "company", "cutover_date", "status", "source", "journal_entry",
+        "prepared_by", "approved_by", "posted_by", "creation",
+    ],
     ("finance", "TH Tuition Refund Request"): [
         "name", "student", "company", "fees", "requested_amount", "approved_amount",
         "reason", "evidence", "approval_evidence", "status", "requested_by",

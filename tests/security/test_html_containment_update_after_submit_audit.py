@@ -19,7 +19,11 @@ exists in the schema this repository owns:
   ``Text Editor`` / ``Text`` / ``Small Text`` / ``Markdown Editor``).
   None has ``allow_on_submit`` set. The full list is asserted indirectly
   by the exact ``allow_on_submit=1`` set below plus the submittable
-  check; the count guard keeps the walk honest.
+  check; the count guard keeps the walk honest. The Opening Balance
+  migration added three deliberate Small Text fields (TH Opening Batch
+  notes/void_reason, TH Opening Line notes) on non-submittable
+  doctypes with ``allow_on_submit`` unset, taking the count to 67;
+  the allow_on_submit set was re-reviewed unchanged.
 - The ONLY ``allow_on_submit=1`` field in the whole repo-owned schema is
   ``Payment Entry.th_collection_handover``, fieldtype ``Link`` — not
   HTML-capable, so it cannot carry a stored-HTML payload.
@@ -76,7 +80,7 @@ EXPECTED_ALLOW_ON_SUBMIT = {
 # The exact HTML-capable field count in the repo-owned schema, pinned:
 # a schema change must update this number deliberately, with the
 # allow_on_submit set above re-reviewed at the same time.
-EXPECTED_HTML_FIELD_COUNT = 64
+EXPECTED_HTML_FIELD_COUNT = 67
 
 # db.sql calls whose first argument is a named constant, not a string
 # literal. Both are SELECT constants; any addition must be reviewed

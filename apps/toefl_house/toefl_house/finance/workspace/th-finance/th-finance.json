@@ -92,6 +92,90 @@
 			"link_to": "TH Placement Billing Register",
 			"link_type": "Report",
 			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Daily Financial Report",
+			"link_to": "TH Daily Financial Report",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Monthly Financial Report",
+			"link_to": "TH Monthly Financial Report",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Annual Financial Report",
+			"link_to": "TH Annual Financial Report",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Cash and Bank Balance",
+			"link_to": "TH Cash and Bank Balance",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Student Outstanding Tuition",
+			"link_to": "TH Student Outstanding Tuition",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Employee Salary Balance",
+			"link_to": "TH Employee Salary Balance",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Accounts Receivable and Payable",
+			"link_to": "TH Accounts Receivable and Payable",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Income and Expense Report",
+			"link_to": "TH Income and Expense Report",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Profit and Loss Statement",
+			"link_to": "TH Profit and Loss Statement",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Balance Sheet",
+			"link_to": "TH Balance Sheet",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Cash Flow Statement",
+			"link_to": "TH Cash Flow Statement",
+			"link_type": "Report",
+			"type": "Link"
+		},
+		{
+			"is_query_report": 1,
+			"label": "TH Executive Financial Dashboard",
+			"link_to": "TH Executive Financial Dashboard",
+			"link_type": "Report",
+			"type": "Link"
 		}
 	],
 	"module": "Accounts",

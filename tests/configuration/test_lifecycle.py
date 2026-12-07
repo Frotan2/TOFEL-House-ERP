@@ -129,6 +129,8 @@ class _FakeFrappe:
     def __init__(self, roles, enrollments=()):
         self.session = types.SimpleNamespace(user="owner@example.com")
         self.store = {}
+        # Model the installed migration schema, with no posted opening batches.
+        self.store["DocType"] = {"TH Opening Batch": {"name": "TH Opening Batch"}}
         self.store.setdefault("User", {})["owner@example.com"] = {
             "name": "owner@example.com", "enabled": 1}
         self.conf = {
@@ -257,6 +259,8 @@ def _load_module(roles, enrollments=()):
     stub.db = types.SimpleNamespace(
         get_value=fake.get_value, exists=fake.exists,
         count=fake.count, get_all=fake.get_all, sql=fake.sql,
+        has_column=lambda doctype, field: (doctype, field) == (
+            "Program Enrollment", "th_opening_line"),
         db_type="mariadb", transaction_writes=0, _disable_transaction_control=0,
         commit=lambda: None, rollback=lambda: None)
     sys.modules["frappe"] = stub

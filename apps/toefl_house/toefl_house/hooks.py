@@ -63,9 +63,10 @@ _DESK_PAGES = (
     "th-teacher-desk", "th-configuration",
 )
 page_js.update({name: "public/js/th_role_desks.js" for name in _DESK_PAGES})
+page_js["th-opening-centre"] = "public/js/th_opening_center.js"
 page_js["th-course-assessment"] = "public/js/th_course_assessment.js"
 fixtures = [{"dt": "Role", "filters": [["name", "in", ["Placement Author", "Placement Publisher", "Placement Auditor", "Placement Invigilator", "Placement Assessor", "Placement Reviewer", "Placement Releaser", "Admission Officer", "Admission Reviewer", "Admission Approver", "Admission Auditor", "Enrollment Officer", "Enrollment Auditor", "Teaching Scheduler", "Attendance Recorder", "Teaching Auditor", "Finance Officer", "Finance Auditor", "Course Owner", "General Manager", "Academic Manager", "Finance Manager", "Reception", "Instructor"]]]},
-            {"dt": "Custom Field", "filters": [["dt", "in", ["Sales Invoice", "Fee Structure", "Fees", "Student Group", "Student Applicant", "Student", "Course Schedule", "Payment Entry", "Journal Entry"]]]},
+            {"dt": "Custom Field", "filters": [["dt", "in", ["Sales Invoice", "Fee Structure", "Fees", "Student Group", "Student Applicant", "Student", "Course Schedule", "Payment Entry", "Journal Entry", "Program Enrollment"]]]},
             {"dt": "Property Setter", "filters": [["doc_type", "=", "Student"], ["field_name", "=", "student_email_id"], ["property", "=", "reqd"]]}]
 has_permission = {
     name: "toefl_house.permissions.has_permission"
@@ -79,7 +80,7 @@ has_permission = {
                  "TH Teaching Assignment", "TH Correction Policy",
                  "TH Correction Request", "TH Attendance Correction Request",
                  "TH Tuition Refund Request",
-                 "TH Cashier Day",
+                 "TH Cashier Day", "TH Opening Batch",
                  "TH Enrollment Exit",
                  "TH Academic Program", "TH Program Level",
                  "TH Discount Rule", "TH Skill",
@@ -159,6 +160,7 @@ permission_query_conditions = {
         ("TH Correction Request", "correction_request"),
         ("TH Tuition Refund Request", "tuition_refund_request"),
         ("TH Cashier Day", "cashier_day"),
+        ("TH Opening Batch", "opening_batch"),
         ("TH Attendance Correction Request", "attendance_correction"),
         ("TH Enrollment Exit", "enrollment_exit"),
         ("TH Assessment Book", "assessment_book"),
@@ -390,6 +392,14 @@ doc_events = {
         "validate": "toefl_house.finance.cashier.guard",
         "before_cancel": "toefl_house.finance.cashier.guard",
         "before_update_after_submit": "toefl_house.finance.cashier.guard",
+    },
+    # Opening batches are migration control records: the guarded
+    # Migration Center commands are the only write path (all seams).
+    "TH Opening Batch": {
+        "validate": "toefl_house.finance.opening.guard_opening_batch",
+        "before_cancel": "toefl_house.finance.opening.guard_opening_batch",
+        "before_update_after_submit": "toefl_house.finance.opening.guard_opening_batch",
+        "on_trash": "toefl_house.finance.opening.guard_opening_batch",
     },
     "Fees": {
         "validate": "toefl_house.finance.guard_fees",

@@ -48,6 +48,7 @@ have separate authorization rules.
 **Engineering:** [Product and native ownership](PRODUCT.md),
 [Architecture decisions](DECISIONS.md),
 [Configuration plane](CONFIGURATION-PLANE.md),
+[Opening balances and migration](OPENING-BALANCES-MIGRATION.md),
 [Role-based work desks](ROLE-DESKS.md),
 [Academic assessment](ACADEMIC-ASSESSMENT.md),
 [Class operations](CLASS-OPERATIONS.md),

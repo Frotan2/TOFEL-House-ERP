@@ -1,1 +1,3 @@
 toefl_house.patches.remove_unused_operations_policies
+toefl_house.patches.add_opening_journal_fields
+toefl_house.patches.add_continuing_enrollment_field

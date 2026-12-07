@@ -358,12 +358,14 @@ def issue_tuition_fees(request_key, program_enrollment, fee_structure,
                 "Tuition is already billed for this enrollment; "
                 "Finance must use the audited correction process")
 
+        from toefl_house.finance.company_scope import require_finance_company
+        from toefl_house.finance.cutover_guard import guard_live_tuition
+        company = fs.company or COMPANY
+        require_finance_company(company)
+        guard_live_tuition(company, pe_name)
         fee_components, applied_discounts, gross_total = \
             resolved_billable_components(pe, fs_name)
 
-        company = fs.company or COMPANY
-        from toefl_house.finance.company_scope import require_finance_company
-        require_finance_company(company)
         # The framework prefills an empty `currency` field from the system
         # default; set the company's currency explicitly so the receivable is
         # never denominated in the wrong currency.

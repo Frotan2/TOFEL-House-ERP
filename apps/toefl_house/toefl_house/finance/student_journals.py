@@ -13,6 +13,26 @@ def guard_student_journal(doc, method=None):
     guard_expense_journal(doc, method)
     from toefl_house.finance.tuition_refund_native import protect_bound_artifact, exact_native_write_allowed, lock_cash_accounts
 
+    # Opening Balance & Migration Center journals (the Opening Entry
+    # journal and historical settlements) are qualified writes: they run
+    # only inside their guarded commands, which lock and revalidate the
+    # native liabilities before submitting. A TH Opening Line reference
+    # anywhere else is refused, and native Payroll Entry legs keep their
+    # existing lock-and-validate guard.
+    from toefl_house.security import opening_command_active
+    if opening_command_active():
+        lock_cash_accounts([row.get("account") for row in (doc.get("accounts") or [])])
+        if any(row.get("reference_type") == "Payroll Entry" for row in (doc.get("accounts") or [])):
+            from toefl_house.finance.payroll_journal_guard import lock_and_validate_payroll_journal
+            lock_and_validate_payroll_journal(doc, method)
+        return
+    if any(row.get("reference_type") == "TH Opening Line" for row in (doc.get("accounts") or [])):
+        raise frappe.ValidationError(
+            "Opening-balance lines settle only from the Opening Balance and Migration Center")
+    if doc.get("th_opening_batch"):
+        raise frappe.ValidationError(
+            "Opening journals are posted and voided only from the Opening Balance and Migration Center")
+
     if exact_native_write_allowed(doc, method):
         return
     protect_bound_artifact(doc)

@@ -29,6 +29,9 @@ GUARDS = {
     "Stock Reconciliation": "toefl_house.finance.books.guard_stock_reconciliation",
     # The cashier day close is a control record: command-only on every seam.
     "TH Cashier Day": "toefl_house.finance.cashier.guard",
+    # Opening batches are migration control records: command-only on
+    # every seam (prepare/approve/post/void via the Migration Center).
+    "TH Opening Batch": "toefl_house.finance.opening.guard_opening_batch",
     # Visitor identity is a protected operational record, not a free-edit CRM lead.
     "TH Reception Inquiry": "toefl_house.reception_intake.protect_inquiry",
     "Program Enrollment": "toefl_house.enrollment.guard_program_enrollment",
@@ -44,6 +47,7 @@ MODULE_FILES = {
     "toefl_house.enrollment": ROOT / "apps/toefl_house/toefl_house/enrollment/__init__.py",
     "toefl_house.finance": ROOT / "apps/toefl_house/toefl_house/finance/__init__.py",
     "toefl_house.finance.cashier": ROOT / "apps/toefl_house/toefl_house/finance/cashier.py",
+    "toefl_house.finance.opening": ROOT / "apps/toefl_house/toefl_house/finance/opening.py",
     "toefl_house.reception_intake": ROOT / "apps/toefl_house/toefl_house/reception_intake.py",
     "toefl_house.finance.refunds": ROOT / "apps/toefl_house/toefl_house/finance/refunds.py",
     "toefl_house.finance.student_journals": ROOT / "apps/toefl_house/toefl_house/finance/student_journals.py",
