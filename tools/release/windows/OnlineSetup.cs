@@ -347,6 +347,7 @@ internal static class OnlineDownloader {
 public sealed class OnlineSetup : Form {
     readonly OnlinePlan plan;
     readonly string root;
+    readonly bool existing;
     readonly Label status = new Label();
     readonly ProgressBar progress = new ProgressBar();
     readonly Button start = new Button();
@@ -354,8 +355,8 @@ public sealed class OnlineSetup : Form {
     readonly BackgroundWorker worker = new BackgroundWorker();
     bool cancelRequested;
 
-    internal OnlineSetup(OnlinePlan plan, string root) {
-        this.plan = plan; this.root = root;
+    internal OnlineSetup(OnlinePlan plan, string root, bool existing) {
+        this.plan = plan; this.root = root; this.existing = existing;
         Text = "The TOEFL House | Online Setup";
         ClientSize = new System.Drawing.Size(560, 270);
         Font = new System.Drawing.Font("Segoe UI", 10);
@@ -374,11 +375,13 @@ public sealed class OnlineSetup : Form {
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
         var heading = new Label { Dock = DockStyle.Fill, Text = "Welcome to TOEFL House ERP", Font = new System.Drawing.Font("Segoe UI", 18, System.Drawing.FontStyle.Bold), ForeColor = System.Drawing.Color.FromArgb(228, 6, 19), TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
         status.Dock = DockStyle.Fill;
-        status.Text = "Setup downloads and installs the verified application and its required components. Internet access is required. Existing ERP data is preserved.";
+        status.Text = existing
+            ? "Setup will open the verified package for your existing ERP. The protected updater will check authorization and backup before changing anything."
+            : "Setup downloads and installs the verified application and its required components. Internet access is required. Existing ERP data is preserved.";
         progress.Dock = DockStyle.Fill;
         progress.Margin = new Padding(0, 6, 0, 10);
         progress.Minimum = 0; progress.Maximum = 100;
-        start.Text = "Install"; start.Width = 112; start.Height = 36;
+        start.Text = existing ? "Update" : "Install"; start.Width = 112; start.Height = 36;
         cancel.Text = "Cancel"; cancel.Width = 112; cancel.Height = 36;
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
         buttons.Controls.Add(cancel); buttons.Controls.Add(start);
@@ -388,7 +391,7 @@ public sealed class OnlineSetup : Form {
         worker.WorkerReportsProgress = true; worker.WorkerSupportsCancellation = true;
         worker.DoWork += (sender, args) => {
             try {
-                RefuseExistingInstallation(root);
+                RequireSameRoute();
                 OnlineDownloader.CheckHostCapacity(plan, root);
                 if (worker.CancellationPending) { args.Cancel = true; return; }
                 string file = OnlineDownloader.Download(plan, root, worker);
@@ -423,19 +426,22 @@ public sealed class OnlineSetup : Form {
                 start.Text = "Resume";
             } else {
                 try {
-                    status.Text = "Application verified. Starting installation...";
+                    status.Text = existing ? "Package verified. Opening protected update..." : "Application verified. Starting installation...";
                     using (var locked = (FileStream)args.Result) {
                         if (cancelRequested) {
                             status.Text = "Download paused. Click Resume to continue.";
                             start.Text = "Resume";
                             return;
                         }
-                        RefuseExistingInstallation(root);
+                        RequireSameRoute();
                         string file = locked.Name;
 #if INTERNAL_ONLINE_SETUP
                         // Explicit Install consent was already given in this window.
                         Process.Start(new ProcessStartInfo(file, "--online-install") { UseShellExecute = true });
 #else
+                        // The signed offline installer independently verifies its
+                        // embedded servicing bundle, publisher, Owner and backup.
+                        // Preserve its existing confirmation and refusal paths.
                         Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
 #endif
                     }
@@ -460,13 +466,27 @@ public sealed class OnlineSetup : Form {
             if (worker.IsBusy) { cancelRequested = true; worker.CancelAsync(); args.Cancel = true; }
         };
     }
-    private static void RefuseExistingInstallation(string root) {
-        // The signed offline setup installs to Customer under the same root.
-        if (Directory.Exists(Path.Combine(root, "Customer")))
-            throw new InvalidDataException("Existing TOEFL House installation detected. Use the existing launcher. No download or reinstall was attempted.");
+    private void RequireSameRoute() {
+        if (DetermineRoute(root, plan) != existing)
+            throw new InvalidDataException("Installation state changed. Close Setup and reopen it. No installer was launched.");
+    }
+
+    private static void RefuseLinkedRoutePath(string path) {
+        if ((File.Exists(path) || Directory.Exists(path)) &&
+            (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("An unsafe linked installation path was found. No installer was launched.");
+    }
+
+    private static bool DetectInstallation(string root, string desktop, bool allowManagedUpdate) {
+        string target = Path.Combine(root, "Customer");
+        RefuseLinkedRoutePath(root);
+        RefuseLinkedRoutePath(target);
+        if (File.Exists(target))
+            throw new InvalidDataException("The customer installation path is not a directory.");
+        bool managed = Directory.Exists(target);
         // Older portable/customer-kit installations may reside on the Desktop.
+        // Always refuse these, including when a managed installation also exists.
         // Detect only actual ERP data, not a source checkout with the same name.
-        string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         foreach (string name in new string[] { "TOEFL-House-ERP", "TOFEL-House-ERP", "TOEFL House ERP" }) {
             string data = Path.Combine(desktop, name, "product", "data");
             if (File.Exists(Path.Combine(data, "secrets", "db.env")) ||
@@ -474,6 +494,30 @@ public sealed class OnlineSetup : Form {
                 Directory.Exists(Path.Combine(data, ".installation-claim")))
                 throw new InvalidDataException("Existing portable ERP data was detected on the Desktop. Use the installed launcher or contact support.");
         }
+        if (managed && !allowManagedUpdate)
+            throw new InvalidDataException("Existing TOEFL House installation detected. Use the existing launcher. No download or reinstall was attempted.");
+        return managed;
+    }
+
+    private static void RefuseExistingInstallation(string root) {
+        DetectInstallation(root, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), false);
+    }
+
+    private static bool DetermineRoute(string root, OnlinePlan plan) {
+#if INTERNAL_ONLINE_SETUP || TEST_BUILD
+        // Unsigned factory distribution is never update authority.
+        RefuseExistingInstallation(root);
+        return false;
+#else
+        bool managed = DetectInstallation(root,
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), true);
+        if (managed) {
+            // The online bootstrap itself must authenticate to the exact
+            // publisher before routing an existing installation.
+            InstallerTrust.VerifySignedInstaller(Application.ExecutablePath, plan.Signer);
+        }
+        return managed;
+#endif
     }
     [STAThread]
     public static int Main(string[] args) {
@@ -493,6 +537,11 @@ public sealed class OnlineSetup : Form {
                 Console.WriteLine("TEST_ONLY_NO_LAUNCH: download integrity verified");
                 return 0;
             }
+            if (args.Length == 3 && args[0] == "--probe-managed-route") {
+                bool managed = DetectInstallation(args[1], args[2], true);
+                Console.WriteLine(managed ? "TEST_ONLY_UPDATE_ROUTE" : "TEST_ONLY_FRESH_ROUTE");
+                return 0;
+            }
             if (args.Length == 2 && args[0] == "--probe-installation") {
                 RefuseExistingInstallation(args[1]);
                 Console.WriteLine("TEST_ONLY_NO_LAUNCH: no installation found");
@@ -501,14 +550,15 @@ public sealed class OnlineSetup : Form {
 #endif
             if (args.Length != 0) throw new InvalidDataException("Unsupported setup arguments.");
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TOEFL House ERP");
-            RefuseExistingInstallation(root);
+            bool existing = DetermineRoute(root, plan);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new OnlineSetup(plan, root));
+            Application.Run(new OnlineSetup(plan, root, existing));
             return 0;
         } catch (Exception error) {
 #if TEST_BUILD
-            if (args.Length == 2 && (args[0] == "--probe-download" || args[0] == "--probe-installation")) {
+            if ((args.Length == 2 && (args[0] == "--probe-download" || args[0] == "--probe-installation")) ||
+                (args.Length == 3 && args[0] == "--probe-managed-route")) {
                 Console.Error.WriteLine("Synthetic operation refused: " + error.Message);
                 return 1;
             }

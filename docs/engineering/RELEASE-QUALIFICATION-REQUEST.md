@@ -133,3 +133,17 @@ integrity-checked lockfile overlays. Glob remains a visible build-tool-only
 finding limited to the exact reviewed installed versions; a new version,
 missing inventory or runtime/browser inclusion fails the corresponding
 security check. Re-run all gates before considering the candidate qualified.
+
+## Signed online installer servicing handoff (2026-12-07)
+
+Qualify the exact candidate containing the managed-installation routing and
+its updated regression contracts. Require the existing Owned suite, Native
+lifecycle, Foundation runtime, Linux deployment contract, Windows customer
+package smoke and Product image workflows on the same source revision before
+integration. Revalidate the exact main revision before release. The signed
+online bootstrap must authenticate its publisher and hand off only to the
+verified signed offline package; unsigned internal setup remains fresh-only.
+No update-channel activation, signed servicing bundle, existing-site update,
+physical Windows acceptance or real-data authorization is granted by this
+qualification request. Preserve all backup, recovery, trust and enrollment
+requirements. Do not present a fresh-only installer as a unified updater.

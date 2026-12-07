@@ -134,6 +134,28 @@ try {
     $freshRoot = Join-Path $work 'no-customer'
     & $exe --probe-installation $freshRoot | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Bootstrap refused an empty customer location.' }
+    # The signed route may hand off a managed installation, never portable
+    # data. This probe classifies only; it cannot launch any executable.
+    $syntheticDesktop = Join-Path $work 'synthetic-desktop'
+    [IO.Directory]::CreateDirectory($syntheticDesktop) | Out-Null
+    $route = @(& $exe --probe-managed-route $existingRoot $syntheticDesktop)
+    if ($LASTEXITCODE -ne 0 -or $route -notcontains 'TEST_ONLY_UPDATE_ROUTE') {
+        throw 'Managed existing installation was not classified for protected handoff.'
+    }
+    $route = @(& $exe --probe-managed-route $freshRoot $syntheticDesktop)
+    if ($LASTEXITCODE -ne 0 -or $route -notcontains 'TEST_ONLY_FRESH_ROUTE') {
+        throw 'Fresh installation route was not classified.'
+    }
+    [IO.Directory]::CreateDirectory((Join-Path $syntheticDesktop 'TOEFL-House-ERP/product/data/sites')) | Out-Null
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $route = @(& $exe --probe-managed-route $existingRoot $syntheticDesktop 2>&1)
+        $routeExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousPreference }
+    if ($routeExit -eq 0 -or ($route -join ' ') -notmatch 'Existing portable ERP data') {
+        throw 'Managed route failed to refuse conflicting portable data.'
+    }
     $builder = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../../tools/release/Build Online Installer.ps1'))
     if ($builder.Contains('/define:TEST_BUILD') -or -not $builder.Contains('Set-AuthenticodeSignature') -or
         -not $builder.Contains("(Test-Path -LiteralPath (" + '$output' + " + '.sha256'))")) {
