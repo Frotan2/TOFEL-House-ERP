@@ -16,6 +16,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 internal sealed class OnlinePlan {
@@ -520,18 +521,82 @@ public sealed class OnlineSetup : Form {
     }
 
 #if INTERNAL_ONLINE_SETUP
-    private static void OpenInstalledERP(string root, string desktop) {
+    private static string ClassifyInternalState(string target, OnlinePlan plan, out bool resumeUnclaimed) {
+        resumeUnclaimed = false;
+        string product = Path.Combine(target, "product");
+        string data = Path.Combine(product, "data");
+        string siteConfig = Path.Combine(data, "sites", "toeflhouse.localhost", "site_config.json");
+        string dbEnv = Path.Combine(data, "secrets", "db.env");
+        string claim = Path.Combine(data, ".installation-claim");
+        bool hasData = File.Exists(siteConfig) || File.Exists(dbEnv) || File.Exists(claim);
+        if (!hasData) {
+            bool emptyData = true;
+            if (Directory.Exists(data)) {
+                try {
+                    if ((File.GetAttributes(data) & FileAttributes.ReparsePoint) != 0) emptyData = false;
+                    else emptyData = Directory.GetFileSystemEntries(data).Length == 0;
+                } catch (Exception) { emptyData = false; }
+            }
+            if (emptyData) {
+                resumeUnclaimed = true;
+                return "An unfinished TOEFL House ERP setup was detected with no institute data yet.\r\n\r\n" +
+                    "Select OK to resume installation using the existing launcher. No files will be deleted.";
+            }
+            return "Partial TOEFL House ERP data was detected and preserved.\r\n\r\n" +
+                "Select OK to open the existing launcher so you can check health or contact support. No records will be overwritten.";
+        }
+        string installedVersion = "";
+        string installedRev = "";
+        string manifestPath = Path.Combine(product, "release", "manifest.json");
+        try {
+            if (File.Exists(manifestPath) && (File.GetAttributes(manifestPath) & FileAttributes.ReparsePoint) == 0) {
+                string text = File.ReadAllText(manifestPath);
+                var vm = Regex.Match(text, "\"release_version\"\\s*:\\s*\"([A-Za-z0-9._+-]{1,40})\"");
+                if (vm.Success) installedVersion = vm.Groups[1].Value;
+                var rm = Regex.Match(text, "\"source_revision\"\\s*:\\s*\"([a-f0-9]{12,40})\"");
+                if (rm.Success) installedRev = rm.Groups[1].Value;
+            }
+        } catch (Exception) { }
+        string tagMatch = "";
+        string planUrl = plan.Url != null ? plan.Url.AbsoluteUri : "";
+        var tm = Regex.Match(planUrl, "internal-setup-([a-f0-9]{12})/");
+        if (tm.Success) tagMatch = tm.Groups[1].Value;
+        bool sameBuild = !String.IsNullOrEmpty(tagMatch) && !String.IsNullOrEmpty(installedRev) &&
+            installedRev.StartsWith(tagMatch, StringComparison.OrdinalIgnoreCase);
+        bool olderOrDifferent = !String.IsNullOrEmpty(tagMatch) && !String.IsNullOrEmpty(installedRev) && !sameBuild;
+        string details = !String.IsNullOrEmpty(installedVersion)
+            ? "Installed version: " + installedVersion + (!String.IsNullOrEmpty(installedRev) ? " (" + installedRev.Substring(0, Math.Min(12, installedRev.Length)) + ")" : "") + "\r\n"
+            : "";
+        if (olderOrDifferent) {
+            return "State: Existing installation (different build detected)\r\n" + details +
+                "This installer targets build: " + tagMatch + "\r\n\r\n" +
+                "To protect institute records, unsigned internal Setup never overwrites an existing installation automatically. " +
+                "Select OK to open your installed ERP (where you can run Back Up Now, Verify Backup, System health, Connect Online Access, or signed updates).";
+        }
+        if (sameBuild) {
+            return "State: TOEFL House ERP is already installed and up to date.\r\n" + details + "\r\n" +
+                "Select OK to open the existing ERP launcher now. No files or records will be replaced.";
+        }
+        return "TOEFL House ERP is already installed. Open the existing ERP now? You can check for approved updates or use its support options. No files or records will be replaced.";
+    }
+
+    private static void OpenInstalledERP(string root, string desktop, OnlinePlan plan) {
         ExistingLauncherPath(root, desktop);
+        string target = Path.Combine(root, "Customer");
+        bool resumeUnclaimed;
+        string message = ClassifyInternalState(target, plan, out resumeUnclaimed);
         if (MessageBox.Show(
-            "TOEFL House ERP is already installed. Open the existing ERP now? You can check for approved updates or use its support options. No files or records will be replaced.",
-            "TOEFL House ERP", MessageBoxButtons.OKCancel, MessageBoxIcon.Information)
+            message,
+            resumeUnclaimed ? "TOEFL House ERP - Resume Setup" : "TOEFL House ERP",
+            MessageBoxButtons.OKCancel, MessageBoxIcon.Information)
             != DialogResult.OK) return;
         string script = ExistingLauncherPath(root, desktop);
         string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
             "WindowsPowerShell", "v1.0", "powershell.exe");
-        var start = new ProcessStartInfo(powershell,
-            "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"") {
-            WorkingDirectory = Path.Combine(root, "Customer"), UseShellExecute = false, CreateNoWindow = true
+        string args = "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"" +
+            (resumeUnclaimed ? " -AutoInstall" : "");
+        var start = new ProcessStartInfo(powershell, args) {
+            WorkingDirectory = target, UseShellExecute = false, CreateNoWindow = true
         };
         start.EnvironmentVariables.Remove("PSModulePath");
         using (Process process = Process.Start(start)) {
@@ -597,7 +662,7 @@ public sealed class OnlineSetup : Form {
 #if INTERNAL_ONLINE_SETUP
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
             if (DetectInstallation(root, desktop, true)) {
-                OpenInstalledERP(root, desktop);
+                OpenInstalledERP(root, desktop, plan);
                 return 0;
             }
 #endif

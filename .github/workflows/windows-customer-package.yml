@@ -82,6 +82,8 @@ jobs:
         run: |
           & powershell.exe -NoLogo -NoProfile -NonInteractive -File 'tests/foundation/test_windows_online_access_input.ps1'
           if ($LASTEXITCODE -ne 0) { throw "Connector input regression failed." }
+          & powershell.exe -NoLogo -NoProfile -NonInteractive -File 'tools/release/windows/Online Access Setup.ps1' -SmokeTest
+          if ($LASTEXITCODE -ne 0) { throw "Online access setup smoke test failed." }
       - name: Test power plan parser without changing Windows settings
         shell: powershell
         run: |

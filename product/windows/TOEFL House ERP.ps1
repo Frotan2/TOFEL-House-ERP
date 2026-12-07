@@ -427,9 +427,44 @@ function Start-InternalSetupForm([string]$FileName) {
         $status.Text = "A required setup form is missing. Verify this installer."
         return
     }
-    Start-Process -FilePath $powershellExe -WindowStyle Hidden -ArgumentList @(
-        '-NoLogo','-NoProfile','-STA','-File',('"' + $tool + '"')
-    )
+    try {
+        $child = Start-Process -FilePath $powershellExe -WindowStyle Hidden -PassThru -ArgumentList @(
+            '-NoLogo', '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $tool + '"')
+        )
+        if ($child -and $child.WaitForExit(1500) -and $child.ExitCode -ne 0) {
+            $status.Text = "Could not open $FileName. Check Windows permissions or run View Details."
+            [System.Windows.Forms.MessageBox]::Show(
+                "Windows did not allow the setup window ($FileName) to stay open. No ERP data was changed.",
+                "TOEFL House ERP", [System.Windows.Forms.MessageBoxButtons]::OK,
+                [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        }
+    } catch {
+        $status.Text = "Could not open $FileName. No ERP data was changed."
+    }
+}
+
+function Invoke-InternalSetupDialog([string]$FileName, [string]$FriendlyName) {
+    if (-not $internalTools -or $customerDelivery -or $script:process) { return }
+    $tool = Join-Path $PSScriptRoot $FileName
+    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) {
+        $status.Text = "$FriendlyName tool is missing. Use the verified installer."
+        [System.Windows.Forms.MessageBox]::Show(
+            "$FriendlyName could not be found in this installation folder. No ERP data was changed.",
+            "TOEFL House ERP", [System.Windows.Forms.MessageBoxButtons]::OK,
+            [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        return
+    }
+    try {
+        $status.Text = "Opened $FriendlyName..."
+        & $tool
+        $status.Text = "$FriendlyName closed. ERP data remains protected."
+    } catch {
+        $status.Text = "$FriendlyName stopped safely. ERP data was not changed."
+        [System.Windows.Forms.MessageBox]::Show(
+            "$FriendlyName could not complete safely. No ERP data was changed.",
+            "TOEFL House ERP", [System.Windows.Forms.MessageBoxButtons]::OK,
+            [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+    }
 }
 
 function Show-OwnerActivationDialog([string]$PrefillUser = "") {
@@ -1070,25 +1105,15 @@ $advancedButton.Add_Click({
     Set-OwnerView
 })
 $healthButton.Add_Click({
-    if ($internalTools -and -not $customerDelivery) { Start-InternalSetupForm 'Central PC Health.ps1' }
+    Invoke-InternalSetupDialog 'Central PC Health.ps1' 'System health'
 })
 $powerButton.Add_Click({
-    if (-not $internalTools -or $customerDelivery -or $script:process) { return }
-    $tool = Join-Path $PSScriptRoot 'Central PC Power Setup.ps1'
-    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { $status.Text = 'Power setup is unavailable in this package.'; return }
-    try {
-        Start-Process -FilePath $powershellExe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoLogo','-NoProfile','-STA','-File',('"' + $tool + '"'))
-    } catch { $status.Text = 'Power setup was cancelled.' }
+    Invoke-InternalSetupDialog 'Central PC Power Setup.ps1' 'Server power settings'
 })
 $ownerActivation.Add_Click({ Start-FirstRunWizard })
 $privateHttps.Add_Click({ Start-InternalSetupForm 'Private HTTPS Setup.ps1' })
 $onlineAccess.Add_Click({
-    if (-not $internalTools -or $customerDelivery -or $script:process) { return }
-    $tool = Join-Path $PSScriptRoot 'Online Access Setup.ps1'
-    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { $status.Text = 'Online access tool is missing. Use the verified installer.'; return }
-    try {
-        Start-Process -FilePath $powershellExe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoLogo','-NoProfile','-STA','-File',('"' + $tool + '"'))
-    } catch { $status.Text = 'Online access setup was cancelled. ERP data was not changed.' }
+    Invoke-InternalSetupDialog 'Online Access Setup.ps1' 'Online access setup'
 })
 $dariGuide.Add_Click({
     $guide = Join-Path $PSScriptRoot 'Owner Guide - Dari.md'

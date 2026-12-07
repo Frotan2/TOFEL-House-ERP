@@ -873,6 +873,84 @@ def create_discount_rule(request_key, code, title, discount_percentage,
 
 
 @frappe.whitelist(methods=["POST"])
+def edit_discount_rule(request_key, code, title, discount_percentage,
+                       precedence=1, fee_category="", program="",
+                       description="", student="", reason=""):
+    """Edit an inactive (draft/retired) discount rule without touching billed Fees.
+
+    Active discount rules cannot be silently mutated in place: deactivate first
+    or duplicate into a new rule to preserve historical audit clarity.
+    """
+    def work(actor):
+        try:
+            validate_request_key(request_key)
+            clean_code = rules.validate_code(code)
+            clean_title = rules.validate_title(title, "Discount rule title")
+            clean_precedence = rules.validate_precedence(precedence)
+            clean_description = rules.validate_reason(description)
+            clean_student = rules.validate_title(student, "Student") if student else ""
+            clean_reason = configuration_rules.validate_change_reason(
+                reason or "Updated draft discount rule")
+            clean_percent = rules.validate_discount_award(
+                discount_percentage, clean_student, clean_description, active=False)
+        except ValueError as exc:
+            raise frappe.ValidationError(str(exc)) from exc
+
+        doc = _discount_rule_doc(clean_code, for_update=True)
+        if doc.status == "Active":
+            raise frappe.ValidationError(
+                f"Discount rule {clean_code} is active and cannot be overwritten in place. "
+                "Duplicate it into a new rule or deactivate it first so historical tuition records remain clear.")
+
+        if clean_student and not frappe.db.exists("Student", clean_student):
+            raise frappe.ValidationError("Discount beneficiary Student does not exist")
+
+        clean_category = ""
+        if fee_category:
+            clean_category = rules.validate_title(fee_category, "Fee category")
+            if not frappe.db.exists(FEE_CATEGORY, clean_category):
+                raise frappe.ValidationError(
+                    f"Fee type {clean_category} does not exist yet; define it first")
+
+        clean_program = ""
+        if program:
+            clean_program = rules.validate_code(program)
+            if not frappe.db.exists(PROGRAM, clean_program):
+                raise frappe.ValidationError(
+                    f"Program {clean_program} does not exist yet; define it first")
+
+        before = configuration_audit.latest_after_hash(doc.name)
+        doc.title = clean_title
+        doc.discount_percentage = clean_percent
+        doc.precedence = clean_precedence
+        doc.fee_category = clean_category or None
+        doc.program = clean_program or None
+        doc.student = clean_student or None
+        doc.description = clean_description
+        doc.save(ignore_permissions=True)
+        result = {
+            "name": doc.name, "code": doc.code, "title": doc.title,
+            "discount_percentage": float(doc.discount_percentage),
+            "precedence": int(doc.precedence), "status": doc.status,
+            "fee_category": doc.fee_category or "",
+            "program": doc.program or "", "student": doc.student or "",
+            "reason": clean_reason,
+        }
+        return result, {
+            "target": doc.name,
+            "before_hash": before,
+            "after_hash": digest(result),
+        }
+
+    return configuration_audit.execute(
+        "edit_discount_rule", request_key,
+        {"code": code, "title": title,
+         "discount_percentage": discount_percentage, "precedence": precedence,
+         "fee_category": fee_category, "program": program,
+         "description": description, "student": student, "reason": reason}, work)
+
+
+@frappe.whitelist(methods=["POST"])
 def set_discount_rule_status(request_key, code, active):
     """Deactivate (retire) or reactivate a discount rule."""
     def work(actor):

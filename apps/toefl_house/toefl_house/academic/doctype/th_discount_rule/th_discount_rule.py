@@ -22,7 +22,7 @@ def validate(doc, method=None):
     except ValueError as exc:
         raise frappe.PermissionError(str(exc)) from exc
     if configuration_rules.active_command() not in (
-            "create_discount_rule", "set_discount_rule_status"):
+            "create_discount_rule", "edit_discount_rule", "set_discount_rule_status"):
         raise frappe.PermissionError(
             "Discount changes require the audited discount configuration action")
     rules.validate_code(doc.code or "")
