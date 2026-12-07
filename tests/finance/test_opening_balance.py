@@ -118,6 +118,20 @@ class OpeningValidationTests(unittest.TestCase):
         rows[0]["historical_payment_date"] = "2026-11-01"
         self.assertTrue(validate(rows)[1])
 
+    def test_continuing_semester_facts(self):
+        line = dict(category="STUDENT_TUITION_OUTSTANDING", party_type="Student", party="S1",
+                    period_from="2026-10-01", period_to="2026-11-30", gross_amount=2000,
+                    already_paid=2000, outstanding_amount=0, reference_text="REGISTER-1")
+        facts = OB.continuing_semester_facts(line, CUTOVER, "2026-11-10")
+        self.assertEqual(facts["start"], "2026-10-01")
+        self.assertEqual(facts["opening_outstanding"], D("0"))
+        with self.assertRaises(ValueError):
+            OB.continuing_semester_facts(dict(line, outstanding_amount=1), CUTOVER, "2026-11-10")
+        with self.assertRaises(ValueError):
+            OB.continuing_semester_facts(line, CUTOVER, "2026-12-01")
+        with self.assertRaises(ValueError):
+            OB.continuing_semester_facts(dict(line, reference_text=""), CUTOVER, "2026-11-10")
+
     def test_paid_exceeding_gross_and_missing_history_date(self):
         rows = [dict(category="SALARY_PAYABLE", party_type="Employee", party="E1",
                      account="Salary Payable - TH", period_from="2026-09-23", period_to="2026-10-22",

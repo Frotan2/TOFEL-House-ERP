@@ -109,7 +109,7 @@ frappe.provide("toefl_house.opening_center");
 		field(el("div", "col-md-3", row1), text("Opening Balance Equity account"), equitySel);
 		field(el("div", "col-md-3", row1), text("Cost center"), centerSel);
 		field(el("div", "col-md-3", row1), text("Stock Adjustment account"), stockAdjSel);
-		el("p", "help-block", s1, text("All historical dates must be before the cutover date. The Opening Entry posts the day before cutover. Opening Balance Equity is normally retained earnings — never an Income account."));
+		el("p", "help-block", s1, text("Historical payments and earned salary dates must be before cutover. Existing tuition end and due dates may be later. The Opening Entry posts the day before cutover. Opening Balance Equity is normally retained earnings — never an Income account."));
 
 		function companyData() {
 			return (state.options && state.options.companies || []).find((c) => c.company === state.company) || null;
@@ -369,7 +369,7 @@ frappe.provide("toefl_house.opening_center");
 				const t = el("table", "table table-condensed", factsOut);
 				const head = el("tr", null, el("thead", null, t));
 				[text("Category"), text("Party"), text("Account"), text("Gross"), text("Already Paid"),
-				 text("Opening Outstanding"), text("Settled Since"), text("Remaining")].forEach((h) => el("th", null, head, h));
+				 text("Opening Outstanding"), text("Settled Since"), text("Remaining"), text("Continuing enrollment")].forEach((h) => el("th", null, head, h));
 				const tb = el("tbody", null, t);
 				data.lines.forEach((line) => {
 					const tr = el("tr", null, tb);
@@ -381,6 +381,30 @@ frappe.provide("toefl_house.opening_center");
 					el("td", null, tr, money(line.opening_outstanding));
 					el("td", null, tr, money(line.settled));
 					el("td", null, tr, money(line.remaining_outstanding));
+					const action = el("td", null, tr);
+					if (data.status === "Posted" && line.category === "STUDENT_TUITION_OUTSTANDING" &&
+						line.period_from && line.period_to && frappe.user_roles.includes("Course Owner")) {
+						const button = el("button", "btn btn-xs btn-default", action, text("Continue semester"));
+						button.on("click", () => {
+							frappe.prompt([
+								{fieldname: "program", fieldtype: "Link", options: "Program", label: text("Original program"), reqd: 1},
+								{fieldname: "academic_year", fieldtype: "Link", options: "Academic Year", label: text("Academic year"), reqd: 1},
+								{fieldname: "academic_term", fieldtype: "Link", options: "Academic Term", label: text("Original term"), reqd: 1},
+								{fieldname: "confirmed", fieldtype: "Check", label: text("I verified this student's original register, program and semester. No new bill."), reqd: 1}
+							], (values) => {
+								const args = Object.assign({}, values, {company: data.company, batch: data.batch,
+									opening_line: line.name, student: line.party});
+								const key = JSON.stringify(args);
+								state.keys[key] = state.keys[key] || requestKey("OPEN-ENR");
+								args.request_key = state.keys[key];
+								call("toefl_house.enrollment.migration.migrate_continuing_enrollment", args, (result) => {
+									if (!result) return;
+									button.prop("disabled", true).text(text("Imported"));
+									el("span", "text-muted", action, " " + result.program_enrollment);
+								});
+							}, text("Continue existing semester"), text("Import enrollment"));
+						});
+					}
 				});
 			});
 		}

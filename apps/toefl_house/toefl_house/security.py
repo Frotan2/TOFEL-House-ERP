@@ -47,6 +47,7 @@ KIND_ROLES = {
     "expire_admission": "Admission Officer",
     "convert_applicant": "Admission Approver",
     "enroll_in_program": "Enrollment Officer",
+    "migrate_continuing_enrollment": "Course Owner",
     "withdraw_enrollment": "Enrollment Officer",
     "request_enrollment_dismissal": "Enrollment Officer",
     "approve_enrollment_dismissal": "Enrollment Officer",
@@ -307,6 +308,7 @@ ENROLLMENT_COMMANDS = {
     # the exit commands cancel the Program Enrollment (and delete its
     # derived Course Enrollments) inside the guarded context
     "enroll_in_program",
+    "migrate_continuing_enrollment",
     "withdraw_enrollment",
     "approve_enrollment_dismissal",
 }

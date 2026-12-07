@@ -488,6 +488,27 @@ def build_opening_stock_entry(*, company, posting_date, clean_lines, stock_adjus
     return payload
 
 
+def continuing_semester_facts(line, cutover_date, today):
+    """Validate an approved tuition line for a still-running native enrollment."""
+    if line.get("category") != "STUDENT_TUITION_OUTSTANDING" or line.get("party_type") != "Student":
+        raise ValueError("Select a historical student tuition line.")
+    start = parse_day(line.get("period_from"), "Original semester start")
+    end = parse_day(line.get("period_to"), "Original semester end")
+    cutover = parse_day(cutover_date, "Cutover")
+    current = parse_day(today, "Current date")
+    if not start < cutover <= current <= end:
+        raise ValueError("Only a semester already running at cutover and still active can be imported here.")
+    gross = exact_money(line.get("gross_amount"), "Agreed semester tuition")
+    paid = exact_money(line.get("already_paid") or 0, "Historical payment")
+    outstanding = exact_money(line.get("outstanding_amount"), "Opening outstanding")
+    if gross < 0 or paid < 0 or paid > gross or outstanding != gross - paid:
+        raise ValueError("Historical tuition facts do not reconcile.")
+    if not line.get("reference_text"):
+        raise ValueError("Record the original contract or register reference before migration.")
+    return {"start": start.isoformat(), "end": end.isoformat(),
+            "gross": gross, "paid": paid, "opening_outstanding": outstanding}
+
+
 def opening_sort_key(line):
     """Oldest obligation first: period end / due date, then period start."""
     return (line.get("period_to") or line.get("due_date") or "",

@@ -615,6 +615,9 @@ def void_opening_batch(request_key, batch, reason):
         if len(explanation) < 5:
             raise frappe.ValidationError("Enter a longer void reason")
         line_names = [line.name for line in doc.get("lines") or []]
+        if frappe.db.has_column("Program Enrollment", "th_opening_line") and line_names:
+            if frappe.db.exists("Program Enrollment", {"th_opening_line": ("in", line_names)}):
+                raise frappe.ValidationError("An imported enrollment references this batch; reconcile it before any reversal.")
         settlements = frappe.db.sql(
             """select name from `tabGL Entry` where against_voucher_type = %s
                and against_voucher in %s and is_cancelled = 0

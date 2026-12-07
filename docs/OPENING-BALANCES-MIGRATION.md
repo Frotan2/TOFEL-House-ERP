@@ -177,10 +177,20 @@ now refuse enrollments whose original date predates a posted company
 cutover; use opening tuition settlements instead. A missing migrated
 balance is a reconciliation issue, not permission to bill again.
 
-This is a financial cutover safeguard, not an operational import workflow.
-The existing enrollment command still requires admission and creates
-enrollments dated today. A dedicated authorized operational import must
-establish native students, original enrollment dates, class memberships,
-contract identity, verified attendance/assessment history and applicable
-deferred-revenue recognition before importing live cohorts. Do not enter
-continuing students as fresh admissions to work around the safeguard.
+A Course Owner can now select **Continue semester** on a finalized tuition
+line in the Migration Center. The guarded command links one already
+verified native Student and the original Program/Academic Year/Academic
+Term to the approved historical tuition line. It submits the native
+enrollment with the original start date, unique immutable opening-line
+reference, and no new Fee or Sales Invoice. The normal Teaching Scheduler
+can then form a class from submitted enrollments using original class
+dates and permitted branches. The original end date remains on the
+historical line; it is not a fabricated new semester.
+
+This narrow route requires existing verified student identities and branch
+facts, the original register reference, a finalized batch and an explicit
+Owner confirmation. It is not yet a bulk student-master or cohort import,
+does not import past attendance/assessments, and does not implement
+deferred-revenue recognition. Never fabricate records or enter continuing
+students as fresh admissions to work around these prerequisites. Native
+posting, permissions and browser acceptance are still required.

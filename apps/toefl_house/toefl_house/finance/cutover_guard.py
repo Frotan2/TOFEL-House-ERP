@@ -18,6 +18,9 @@ def guard_live_tuition(company, enrollment):
     opening-balance route; lack of a matching opening record is not authority
     to create a second live bill. Never infer paid status from enrollment age.
     """
+    if frappe.db.has_column("Program Enrollment", "th_opening_line"):
+        if frappe.db.get_value("Program Enrollment", enrollment, "th_opening_line"):
+            raise frappe.ValidationError("This enrollment already has historical tuition evidence. Use opening settlements, not a new fee.")
     if not frappe.db.exists("DocType", "TH Opening Batch"):
         return
     frappe.db.sql("select name from `tabCompany` where name=%s for update", (company,))
