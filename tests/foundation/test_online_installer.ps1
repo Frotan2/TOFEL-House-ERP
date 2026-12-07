@@ -138,6 +138,24 @@ try {
     # data. This probe classifies only; it cannot launch any executable.
     $syntheticDesktop = Join-Path $work 'synthetic-desktop'
     [IO.Directory]::CreateDirectory($syntheticDesktop) | Out-Null
+    $launcherFolder = Join-Path $existingRoot 'Customer/product/windows'
+    [IO.Directory]::CreateDirectory($launcherFolder) | Out-Null
+    $launcher = Join-Path $launcherFolder 'TOEFL House ERP.ps1'
+    [IO.File]::WriteAllText($launcher, 'throw "Probe must not execute this fixture"')
+    $probe = @(& $exe --probe-existing-launcher $existingRoot $syntheticDesktop)
+    if ($LASTEXITCODE -ne 0 -or ($probe -join ' ').Trim() -ne $launcher) {
+        throw 'Internal existing-site launcher handoff did not resolve the installed launcher.'
+    }
+    [IO.File]::Delete($launcher)
+    $prior = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $probe = @(& $exe --probe-existing-launcher $existingRoot $syntheticDesktop 2>&1)
+        $probeExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $prior }
+    if ($probeExit -eq 0 -or ($probe -join ' ') -notmatch 'launcher is missing') {
+        throw 'Missing existing launcher must be refused without installing.'
+    }
     $route = @(& $exe --probe-managed-route $existingRoot $syntheticDesktop)
     if ($LASTEXITCODE -ne 0 -or $route -notcontains 'TEST_ONLY_UPDATE_ROUTE') {
         throw 'Managed existing installation was not classified for protected handoff.'

@@ -32,7 +32,8 @@ and do not run Setup.
 For internal institute use, prefer **TOEFL-House-ERP-Online-Setup.exe**
 when published with its matching checksum. This small unsigned installer
 downloads the exact CI-attested factory package and checks its SHA-256
-and length before starting installation. It is not an authorized updater.
+and length before starting installation. It is not an authorized updater. If an existing managed installation is detected,
+Setup offers to open the installed launcher without downloading or replacing files.
 The larger Setup EXE is retained for support and recovery; staff do not need either installer.
 - If Windows shows "Windows protected your PC", use **More info → Run anyway**
   only after confirming the file's origin and integrity. This internal build

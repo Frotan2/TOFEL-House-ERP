@@ -11,6 +11,8 @@ its migrating mode requires a new explicit decision, verified key custody,
 source-matched restore evidence and a fresh authenticated backup. Ordinary
 updates continue to use the existing recovery authorization requirements.
 
+The internal online Setup offers to open the existing managed launcher without downloading a factory package. It does not grant update authority.
+
 When a different internal factory Setup detects an existing installation, it
 offers to open the existing launcher without extracting or replacing the
 installed payload. The unsigned factory executable cannot perform embedded

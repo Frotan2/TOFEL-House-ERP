@@ -503,6 +503,44 @@ public sealed class OnlineSetup : Form {
         DetectInstallation(root, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), false);
     }
 
+    // Launch only the already installed local ERP, never an unsigned update.
+    // No extraction, download, elevation, repair or database mutation by Setup.
+    private static string ExistingLauncherPath(string root, string desktop) {
+        if (!DetectInstallation(root, desktop, true))
+            throw new InvalidDataException("The existing installation is no longer present.");
+        string target = Path.Combine(root, "Customer");
+        string product = Path.Combine(target, "product");
+        string windows = Path.Combine(product, "windows");
+        string script = Path.Combine(windows, "TOEFL House ERP.ps1");
+        foreach (string path in new string[] { root, target, product, windows, script })
+            RefuseLinkedRoutePath(path);
+        if (!File.Exists(script))
+            throw new InvalidDataException("Existing ERP data was preserved, but its launcher is missing. Use authorized recovery support. Do not reinstall or remove data.");
+        return script;
+    }
+
+#if INTERNAL_ONLINE_SETUP
+    private static void OpenInstalledERP(string root, string desktop) {
+        ExistingLauncherPath(root, desktop);
+        if (MessageBox.Show(
+            "TOEFL House ERP is already installed. Open the existing ERP now? You can check for approved updates or use its support options. No files or records will be replaced.",
+            "TOEFL House ERP", MessageBoxButtons.OKCancel, MessageBoxIcon.Information)
+            != DialogResult.OK) return;
+        string script = ExistingLauncherPath(root, desktop);
+        string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
+            "WindowsPowerShell", "v1.0", "powershell.exe");
+        var start = new ProcessStartInfo(powershell,
+            "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"") {
+            WorkingDirectory = Path.Combine(root, "Customer"), UseShellExecute = false, CreateNoWindow = true
+        };
+        start.EnvironmentVariables.Remove("PSModulePath");
+        using (Process process = Process.Start(start)) {
+            if (process == null || (process.WaitForExit(3000) && process.ExitCode != 0))
+                throw new InvalidDataException("Windows could not open the existing ERP. No installation was changed.");
+        }
+    }
+#endif
+
     private static bool DetermineRoute(string root, OnlinePlan plan) {
 #if INTERNAL_ONLINE_SETUP || TEST_BUILD
         // Unsigned factory distribution is never update authority.
@@ -537,6 +575,10 @@ public sealed class OnlineSetup : Form {
                 Console.WriteLine("TEST_ONLY_NO_LAUNCH: download integrity verified");
                 return 0;
             }
+            if (args.Length == 3 && args[0] == "--probe-existing-launcher") {
+                Console.WriteLine(ExistingLauncherPath(args[1], args[2]));
+                return 0;
+            }
             if (args.Length == 3 && args[0] == "--probe-managed-route") {
                 bool managed = DetectInstallation(args[1], args[2], true);
                 Console.WriteLine(managed ? "TEST_ONLY_UPDATE_ROUTE" : "TEST_ONLY_FRESH_ROUTE");
@@ -550,15 +592,22 @@ public sealed class OnlineSetup : Form {
 #endif
             if (args.Length != 0) throw new InvalidDataException("Unsupported setup arguments.");
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TOEFL House ERP");
-            bool existing = DetermineRoute(root, plan);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+#if INTERNAL_ONLINE_SETUP
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            if (DetectInstallation(root, desktop, true)) {
+                OpenInstalledERP(root, desktop);
+                return 0;
+            }
+#endif
+            bool existing = DetermineRoute(root, plan);
             Application.Run(new OnlineSetup(plan, root, existing));
             return 0;
         } catch (Exception error) {
 #if TEST_BUILD
             if ((args.Length == 2 && (args[0] == "--probe-download" || args[0] == "--probe-installation")) ||
-                (args.Length == 3 && args[0] == "--probe-managed-route")) {
+                (args.Length == 3 && (args[0] == "--probe-managed-route" || args[0] == "--probe-existing-launcher"))) {
                 Console.Error.WriteLine("Synthetic operation refused: " + error.Message);
                 return 1;
             }
