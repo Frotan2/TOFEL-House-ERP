@@ -25,7 +25,29 @@ class CentralLaptopContracts(unittest.TestCase):
         guide = (ROOT / "docs/INSTALL-NEW-INSTITUTE-PC.md").read_text(encoding="utf-8")
         assert "Staff use a browser" in guide
         online = (ROOT / "tools/release/windows/OnlineSetup.cs").read_text(encoding="utf-8")
-        assert online.index("RefuseExistingInstallation(root);") < online.index("OnlineDownloader.Download(plan, root, worker)")
+        # Both download and process launch must revalidate the initially
+        # selected route; unsigned builds still refuse existing installations.
+        download = online.index("OnlineDownloader.Download(plan, root, worker)")
+        worker = online[online.index("worker.DoWork +="):download]
+        assert "RequireSameRoute();" in worker
+        launch = online[online.index("worker.RunWorkerCompleted +="):online.index("start.Click +=")]
+        assert launch.index("RequireSameRoute();") < launch.index("Process.Start(")
+        recheck = online.split("private void RequireSameRoute()", 1)[1].split("private static void RefuseLinkedRoutePath", 1)[0]
+        assert "DetermineRoute(root, plan) != existing" in recheck
+        assert "throw new InvalidDataException" in recheck
+        route = online.split("private static bool DetermineRoute(", 1)[1].split("[STAThread]", 1)[0]
+        unsigned, signed = route.split("#else", 1)
+        assert "#if INTERNAL_ONLINE_SETUP || TEST_BUILD" in unsigned
+        assert "RefuseExistingInstallation(root);" in unsigned
+        assert "return false;" in unsigned
+        assert "InstallerTrust.VerifySignedInstaller(Application.ExecutablePath, plan.Signer);" in signed
+        assert signed.index("VerifySignedInstaller") < signed.index("return managed;")
+        refusal = online.split("private static void RefuseExistingInstallation(", 1)[1].split("private static bool DetermineRoute", 1)[0]
+        assert "DetectInstallation(root, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), false);" in refusal
+        detection = online.split("private static bool DetectInstallation(", 1)[1].split("private static void RefuseExistingInstallation(", 1)[0]
+        assert "if (managed && !allowManagedUpdate)" in detection
+        assert "Existing portable ERP data was detected" in detection
+        assert "RefuseLinkedRoutePath(target);" in detection
         assert online.index("CheckHostCapacity(plan, root);") < online.index("OnlineDownloader.Download(plan, root, worker)")
         connector = (ROOT / "tools/release/windows/Online Access Setup.ps1").read_text(encoding="utf-8-sig")
         assert "Get-FileHash" in connector
