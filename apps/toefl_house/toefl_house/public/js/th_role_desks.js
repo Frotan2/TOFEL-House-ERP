@@ -1399,6 +1399,17 @@ frappe.provide("toefl_house.role_desks");
 			{ fieldname: "description", label: "Description / Owner justification (required for 100% waiver)", fieldtype: "Small Text" },
 			{ fieldname: "student", label: "Eligible Student (required for 100% waiver)", fieldtype: "Link", options: "Student" },
 		],
+		"toefl_house.academic.edit_discount_rule": [
+			{ fieldname: "code", label: "Rule code", fieldtype: "Data", reqd: 1, read_only: 1 },
+			{ fieldname: "title", label: "Title", fieldtype: "Data", reqd: 1 },
+			{ fieldname: "discount_percentage", label: "Discount percent", fieldtype: "Float", reqd: 1 },
+			{ fieldname: "precedence", label: "Precedence (higher wins)", fieldtype: "Int", reqd: 1 },
+			{ fieldname: "fee_category", label: "Fee type (optional)", fieldtype: "Data" },
+			{ fieldname: "program", label: "Program family (optional)", fieldtype: "Data" },
+			{ fieldname: "student", label: "Eligible Student (required before activation)", fieldtype: "Link", options: "Student" },
+			{ fieldname: "description", label: "Description / Owner justification", fieldtype: "Small Text", reqd: 1 },
+			{ fieldname: "reason", label: "Reason for update", fieldtype: "Small Text", reqd: 1 },
+		],
 		"toefl_house.academic.set_discount_rule_status": [
 			{ fieldname: "code", label: "Rule code", fieldtype: "Data", reqd: 1 },
 			{ fieldname: "active", label: "Active", fieldtype: "Select", options: "1\n0", reqd: 1, description: "0 retires the rule for new charges." },
@@ -2717,6 +2728,738 @@ frappe.provide("toefl_house.role_desks");
 		});
 	}
 
+	/* =====================================================================
+	 * Universal Policy Management Studio (th-configuration)
+	 * Unified graphical lifecycle over every configurable policy family:
+	 * Create, View, Edit / New effective-dated version (with impact preview),
+	 * Edit Info, Duplicate, Publish / Validate, Activate / Deactivate,
+	 * Archive, Version History, and Side-by-Side Compare Versions.
+	 * ===================================================================== */
+	function openPolicyCompareDialog(policyType, policyCode, versions, defaultFrom, defaultTo) {
+		const opts = (versions || []).map((v) => `${v.version_number} — ${v.label}`).join("\n");
+		const d = new frappe.ui.Dialog({
+			title: `Compare Versions: ${policyCode}`,
+			size: "large",
+			fields: [
+				{
+					fieldname: "from_version",
+					label: "Earlier version",
+					fieldtype: "Select",
+					options: opts,
+					default: `${defaultFrom} — ${(versions.find((v) => v.version_number === defaultFrom) || versions[0]).label}`,
+				},
+				{
+					fieldname: "to_version",
+					label: "Later version",
+					fieldtype: "Select",
+					options: opts,
+					default: `${defaultTo} — ${(versions.find((v) => v.version_number === defaultTo) || versions[versions.length - 1]).label}`,
+				},
+				{ fieldname: "diff_html", fieldtype: "HTML" },
+			],
+			primary_action_label: "Compare",
+			primary_action(values) {
+				const left = parseInt(String(values.from_version || defaultFrom), 10);
+				const right = parseInt(String(values.to_version || defaultTo), 10);
+				runCompare(left, right);
+			},
+		});
+		function runCompare(left, right) {
+			const box = d.fields_dict.diff_html.$wrapper;
+			box.html('<p class="th-policy-desc">Comparing selected versions…</p>');
+			frappe.call({
+				method: "toefl_house.configuration.policy_hub.compare_policy_versions",
+				type: "GET",
+				args: { policy_type: policyType, policy_code: policyCode, from_version: left, to_version: right },
+				callback(res) {
+					const data = res.message || {};
+					const sum = data.summary || {};
+					const rows = (data.diff || []).map((row) => {
+						const cls = row.change !== "unchanged" ? `th-diff-row--${escapeText(row.change)}` : "";
+						const badge = row.change === "unchanged" ? "Unchanged" : row.change.toUpperCase();
+						return `<tr class="${cls}">
+							<td><strong>${escapeText(row.label)}</strong></td>
+							<td>${escapeText(row.before)}</td>
+							<td>${escapeText(row.after)}</td>
+							<td>${escapeText(badge)}</td>
+						</tr>`;
+					}).join("");
+					box.html(`
+						<div class="th-policy-impact">
+							<strong>Diff summary:</strong>
+							${escapeText(String(sum.changed || 0))} changed ·
+							${escapeText(String(sum.added || 0))} added ·
+							${escapeText(String(sum.removed || 0))} removed ·
+							${escapeText(String(sum.unchanged || 0))} unchanged
+						</div>
+						<div class="th-policy-table-wrap">
+							<table class="th-policy-table">
+								<thead><tr><th>Setting</th><th>${escapeText((data.from_version || {}).label || "Earlier")}</th><th>${escapeText((data.to_version || {}).label || "Later")}</th><th>Change</th></tr></thead>
+								<tbody>${rows || '<tr><td colspan="4">No comparable terms.</td></tr>'}</tbody>
+							</table>
+						</div>
+					`);
+				},
+				error() {
+					box.html('<p class="th-policy-desc">Could not compare those policy versions.</p>');
+				},
+			});
+		}
+		d.show();
+		runCompare(defaultFrom, defaultTo);
+	}
+
+	function openPolicyHistoryDialog(item) {
+		const d = new frappe.ui.Dialog({
+			title: `${item.title} (${item.code || item.module})`,
+			size: "large",
+			fields: [{ fieldname: "body", fieldtype: "HTML" }],
+			primary_action_label: "Close",
+			primary_action() { d.hide(); },
+		});
+		const box = d.fields_dict.body.$wrapper;
+		box.html('<p class="th-policy-desc">Loading version history and audit timeline…</p>');
+		d.show();
+		frappe.call({
+			method: "toefl_house.configuration.policy_hub.policy_history",
+			type: "GET",
+			args: { policy_type: item.policy_type, policy_code: item.code },
+			callback(res) {
+				const data = res.message || {};
+				const impact = data.impact_preview || {};
+				const versions = data.versions || [];
+				const fieldLabels = data.field_labels || [];
+				const latest = versions.length ? versions[versions.length - 1] : null;
+				const latestTerms = latest ? fieldLabels.map((f) =>
+					`<tr><td><strong>${escapeText(f.label)}</strong></td><td>${escapeText((latest.terms || {})[f.field] || "—")}</td></tr>`
+				).join("") : "";
+				const vRows = versions.slice().reverse().map((v) => `
+					<tr>
+						<td><strong>${escapeText(v.label)}</strong></td>
+						<td>${statusMarkup(v.state)}</td>
+						<td>${escapeText(v.effective_from || "—")}</td>
+						<td>${escapeText(v.superseded_on || "Active")}</td>
+						<td>${escapeText(v.set_by || "—")}</td>
+						<td>${escapeText(v.reason || "—")}</td>
+					</tr>
+				`).join("");
+				const aRows = (data.audit_log || []).map((ev) => `
+					<tr>
+						<td>${escapeText(ev.recorded_on)}</td>
+						<td>${escapeText(ev.action)}</td>
+						<td>${escapeText(ev.actor)}</td>
+					</tr>
+				`).join("");
+				const consumers = (data.consumed_by || []).map((c) => `<span class="th-policy-chip">${escapeText(c)}</span>`).join("");
+				const cmpBtn = versions.length >= 2
+					? '<button type="button" class="th-policy-btn th-policy-btn--primary" data-th-compare="1">Compare versions</button>'
+					: "";
+				box.html(`
+					<div class="th-policy-impact">
+						<div><strong>${escapeText(impact.headline || "Policy governance")}</strong></div>
+						<div>${escapeText(impact.historical_note || "")}</div>
+						<div>${escapeText(impact.timing || "")} ${escapeText(impact.validation_note || "")}</div>
+						<div class="th-policy-consumers" style="margin-top:8px;">${consumers}</div>
+					</div>
+					<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 4px;">
+						<strong>Current / Latest Terms</strong>
+						${cmpBtn}
+					</div>
+					<div class="th-policy-table-wrap">
+						<table class="th-policy-table">
+							<thead><tr><th>Setting</th><th>Value</th></tr></thead>
+							<tbody>${latestTerms || '<tr><td colspan="2">No version configured yet.</td></tr>'}</tbody>
+						</table>
+					</div>
+					<strong>Version History (${escapeText(String(versions.length))})</strong>
+					<div class="th-policy-table-wrap">
+						<table class="th-policy-table">
+							<thead><tr><th>Version</th><th>State</th><th>Effective</th><th>Superseded</th><th>Changed by</th><th>Reason</th></tr></thead>
+							<tbody>${vRows || '<tr><td colspan="6">No versions saved yet.</td></tr>'}</tbody>
+						</table>
+					</div>
+					<strong>Audit Activity</strong>
+					<div class="th-policy-table-wrap">
+						<table class="th-policy-table">
+							<thead><tr><th>Recorded on</th><th>Action</th><th>Actor</th></tr></thead>
+							<tbody>${aRows || '<tr><td colspan="3">No audit events recorded yet.</td></tr>'}</tbody>
+						</table>
+					</div>
+				`);
+				box.find("[data-th-compare]").on("click", () => {
+					openPolicyCompareDialog(
+						item.policy_type, item.code, versions,
+						versions[versions.length - 2].version_number,
+						versions[versions.length - 1].version_number
+					);
+				});
+			},
+			error() {
+				box.html('<p class="th-policy-desc">Could not load history for this policy.</p>');
+			},
+		});
+	}
+
+	function openPolicyMetadataDialog(item, onDone) {
+		const d = new frappe.ui.Dialog({
+			title: `Edit Title & Description: ${item.code}`,
+			fields: [
+				{ fieldname: "title", label: "Policy title", fieldtype: "Data", reqd: 1, default: item.title },
+				{ fieldname: "description", label: "Description", fieldtype: "Small Text", default: item.description },
+				{ fieldname: "reason", label: "Reason for update", fieldtype: "Small Text", reqd: 1, default: "Clarified policy title or description" },
+			],
+			primary_action_label: "Save changes",
+			primary_action(values) {
+				frappe.call({
+					method: "toefl_house.configuration.policy_hub.update_policy_metadata",
+					type: "POST",
+					args: {
+						request_key: newRequestKey(),
+						policy_type: item.policy_type,
+						policy_code: item.code,
+						title: values.title,
+						description: values.description || "",
+						reason: values.reason,
+					},
+					callback() {
+						d.hide();
+						frappe.show_alert({ message: "Policy details updated.", indicator: "green" });
+						if (onDone) onDone();
+					},
+				});
+			},
+		});
+		d.show();
+	}
+
+	function openPolicyDuplicateDialog(item, onDone) {
+		const d = new frappe.ui.Dialog({
+			title: `Duplicate Policy: ${item.code}`,
+			fields: [
+				{ fieldname: "new_code", label: "New unique code", fieldtype: "Data", reqd: 1, default: `${item.code}-COPY` },
+				{ fieldname: "new_title", label: "New title", fieldtype: "Data", reqd: 1, default: `${item.title} (Copy)` },
+				{ fieldname: "description", label: "Notes / description", fieldtype: "Small Text", default: `Duplicated from ${item.code}` },
+			],
+			primary_action_label: "Create draft copy",
+			primary_action(values) {
+				frappe.call({
+					method: "toefl_house.configuration.policy_hub.duplicate_policy",
+					type: "POST",
+					args: {
+						request_key: newRequestKey(),
+						policy_type: item.policy_type,
+						source_code: item.code,
+						new_code: values.new_code,
+						new_title: values.new_title,
+						description: values.description || "",
+					},
+					callback(res) {
+						d.hide();
+						const note = (res.message || {}).note || "Draft policy copy created.";
+						frappe.show_alert({ message: note, indicator: "green" });
+						if (onDone) onDone();
+					},
+				});
+			},
+		});
+		d.show();
+	}
+
+	function openPolicyArchiveDialog(item, onDone) {
+		const d = new frappe.ui.Dialog({
+			title: `Archive Policy: ${item.code}`,
+			fields: [
+				{
+					fieldname: "note",
+					fieldtype: "HTML",
+					options: '<div class="th-policy-impact"><strong>Historical records are preserved.</strong> Archiving retires this policy for future transactions while keeping all past grades, bills, attendance, receipts, and audit history intact. You can reactivate it later with an audited action.</div>',
+				},
+				{ fieldname: "reason", label: "Reason for archiving", fieldtype: "Small Text", reqd: 1 },
+			],
+			primary_action_label: "Archive policy",
+			primary_action(values) {
+				frappe.call({
+					method: "toefl_house.configuration.policy_hub.archive_policy",
+					type: "POST",
+					args: {
+						request_key: newRequestKey(),
+						policy_type: item.policy_type,
+						policy_code: item.code,
+						reason: values.reason,
+					},
+					callback() {
+						d.hide();
+						frappe.show_alert({ message: `${item.code} archived. Historical data preserved.`, indicator: "orange" });
+						if (onDone) onDone();
+					},
+				});
+			},
+		});
+		d.show();
+	}
+
+	function launchPolicyEdit(item, weightMode) {
+		const ep = weightMode ? (item.endpoints || {}).weight_edit : (item.endpoints || {}).edit;
+		if (!ep || !ACTION_FIELDS[ep]) {
+			if (item.setup_route) frappe.set_route(item.setup_route);
+			return;
+		}
+		const args = Object.assign({}, item.prefill || {});
+		if (item.policy_type === "discount_rule") {
+			args.code = item.code;
+		} else if (item.policy_type === "academic_calendar") {
+			args.calendar = item.code;
+		} else if (item.policy_type === "timetable_template") {
+			args.template = item.code;
+		} else if (item.policy_type !== "portal_configuration") {
+			args.policy = item.code;
+		}
+		const isVersioning = item.is_active && (item.capabilities || {}).supports_effective_date;
+		const label = weightMode
+			? `Revise grading weights — ${item.code} (new effective-dated version)`
+			: (isVersioning
+				? `New policy version — ${item.title} (preserves history)`
+				: `Edit draft — ${item.title}`);
+		openGuidedAction({ label, endpoint: ep, args });
+	}
+
+	function mountPolicyStudio(page) {
+		const root = $("<section class='th-studio-shell' aria-label='Universal Policy Management Studio'></section>").appendTo(page.body);
+		const state = { module: "All", status: "all", search: "", payload: null };
+
+		function render() {
+			const data = state.payload;
+			if (!data || typeof root.html !== "function") return;
+			const sc = data.status_counts || {};
+			const mc = data.module_counts || {};
+			const modules = ["All", ...(data.modules || [])];
+			const items = (data.items || []).filter((item) => {
+				if (state.module !== "All" && item.module !== state.module) return false;
+				if (state.status !== "all" && item.status_bucket !== state.status) return false;
+				if (state.search) {
+					const hay = `${item.title} ${item.code} ${item.category_label} ${item.module} ${item.status} ${item.description} ${(item.consumed_by || []).join(" ")}`.toLowerCase();
+					if (!hay.includes(state.search)) return false;
+				}
+				return true;
+			});
+			const createOpts = (data.create_options || []).map((opt) =>
+				`<option value="${escapeText(opt.endpoint)}">${escapeText(opt.module)} — ${escapeText(opt.label)}</option>`
+			).join("");
+			const tabHtml = modules.map((m) => {
+				const count = m === "All" ? (data.total_count || 0) : (mc[m] || 0);
+				const active = state.module === m ? " th-studio-tab--active" : "";
+				return `<button type="button" class="th-studio-tab${active}" data-th-mod="${escapeText(m)}">${escapeText(m)} <span>(${escapeText(String(count))})</span></button>`;
+			}).join("");
+			const cardsHtml = items.length ? items.map((item, idx) => {
+				const cap = item.capabilities || {};
+				const terms = (item.terms_preview || []).map((t) =>
+					`<div><div class="th-policy-term-label">${escapeText(t.label)}</div><div class="th-policy-term-value">${escapeText(t.value)}</div></div>`
+				).join("");
+				const chips = (item.consumed_by || []).slice(0, 4).map((c) =>
+					`<span class="th-policy-chip">${escapeText(c)}</span>`
+				).join("");
+				const metaBits = [];
+				if (item.version_count > 0 && cap.supports_effective_date) {
+					metaBits.push(`Versions: ${item.version_count}`);
+				}
+				if (item.effective_from) metaBits.push(`Effective: ${item.effective_from}`);
+				if (item.scheduled_from) metaBits.push(`Scheduled: ${item.scheduled_from}`);
+				if (item.archived_note) metaBits.push(item.archived_note);
+				const btns = [];
+				if (cap.can_create && ACTION_FIELDS[(item.endpoints || {}).create]) {
+					btns.push(`<button type="button" class="th-policy-btn th-policy-btn--primary" data-th-act="create" data-th-i="${idx}">Create policy</button>`);
+				}
+				if (cap.can_edit) {
+					const isVer = item.is_active && cap.supports_effective_date;
+					const editLbl = item.policy_type === "academic_calendar"
+						? "Add holiday / closure"
+						: (isVer ? "Edit (new version)" : "Edit draft");
+					btns.push(`<button type="button" class="th-policy-btn th-policy-btn--primary" data-th-act="edit" data-th-i="${idx}">${escapeText(editLbl)}</button>`);
+				}
+				if (item.policy_type === "assessment" && item.version_count > 0 && item.is_active && (item.endpoints || {}).weight_edit) {
+					btns.push(`<button type="button" class="th-policy-btn" data-th-act="weights" data-th-i="${idx}">Edit weights</button>`);
+				}
+				if (cap.can_validate) {
+					btns.push(`<button type="button" class="th-policy-btn th-policy-btn--primary" data-th-act="validate" data-th-i="${idx}">Publish / Validate</button>`);
+				}
+				if (cap.can_history) {
+					btns.push(`<button type="button" class="th-policy-btn" data-th-act="history" data-th-i="${idx}">View &amp; history</button>`);
+				}
+				if (cap.can_compare) {
+					btns.push(`<button type="button" class="th-policy-btn" data-th-act="compare" data-th-i="${idx}">Compare</button>`);
+				}
+				if (cap.can_edit_metadata) {
+					btns.push(`<button type="button" class="th-policy-btn" data-th-act="meta" data-th-i="${idx}">Rename / notes</button>`);
+				}
+				if (cap.can_duplicate) {
+					btns.push(`<button type="button" class="th-policy-btn" data-th-act="dup" data-th-i="${idx}">Duplicate</button>`);
+				}
+				if (cap.can_activate && (item.endpoints || {}).status) {
+					btns.push(`<button type="button" class="th-policy-btn" data-th-act="activate" data-th-i="${idx}">Activate</button>`);
+				}
+				if (cap.can_deactivate && (item.endpoints || {}).status) {
+					btns.push(`<button type="button" class="th-policy-btn" data-th-act="deactivate" data-th-i="${idx}">Deactivate</button>`);
+				}
+				if (cap.can_archive) {
+					btns.push(`<button type="button" class="th-policy-btn th-policy-btn--danger" data-th-act="archive" data-th-i="${idx}">Archive</button>`);
+				}
+				if (!btns.length && item.setup_route) {
+					btns.push(`<button type="button" class="th-policy-btn" data-th-act="open" data-th-i="${idx}">Open workspace</button>`);
+				}
+				return `
+					<article class="th-policy-card th-policy-card--${escapeText(item.status_bucket || "draft")}">
+						<div class="th-policy-card-head">
+							<div style="min-width:0;">
+								<div class="th-policy-eyebrow">${escapeText(item.module)}</div>
+								<h3 class="th-policy-name">${escapeText(item.title)}</h3>
+								${item.code ? `<div class="th-policy-code">${escapeText(item.code)}</div>` : ""}
+							</div>
+							${statusMarkup(item.status)}
+						</div>
+						<p class="th-policy-desc">${escapeText(item.description)}</p>
+						${metaBits.length ? `<div class="th-policy-meta-row">${metaBits.map((b) => `<span>${escapeText(b)}</span>`).join("")}</div>` : ""}
+						${terms ? `<div class="th-policy-terms">${terms}</div>` : ""}
+						${chips ? `<div class="th-policy-consumers">${chips}</div>` : ""}
+						<div class="th-policy-actions">${btns.join("")}</div>
+					</article>
+				`;
+			}).join("") : '<p class="th-policy-desc">No policies match the current filter. Clear search or switch module tabs to see all configurable policies.</p>';
+
+			root.html(`
+				<div class="th-studio-header">
+					<div>
+						<div class="th-policy-eyebrow">Universal Policy Management</div>
+						<h2 class="th-studio-title">Policy Studio — All Modules</h2>
+						<p class="th-studio-subtitle">Create, edit, duplicate, schedule, publish, deactivate, archive, and compare versions of every institutional rule. Drafts are editable directly; editing an active rule creates a new effective-dated version so historical transactions and audit trails stay intact.</p>
+					</div>
+					<div class="th-studio-header-actions">
+						<select class="th-studio-select" data-th-new-select aria-label="Create new policy">
+							<option value="">+ New policy…</option>
+							${createOpts}
+						</select>
+						<button type="button" class="th-policy-btn" data-th-studio-refresh>Refresh</button>
+					</div>
+				</div>
+				<div class="th-studio-kpi-row">
+					<div class="th-studio-kpi th-studio-kpi--ok"><span class="th-studio-kpi-value">${escapeText(String(sc.active || 0))}</span><span class="th-studio-kpi-label">Active / Effective</span></div>
+					<div class="th-studio-kpi th-studio-kpi--warn"><span class="th-studio-kpi-value">${escapeText(String(sc.draft || 0))}</span><span class="th-studio-kpi-label">Draft / Needs Publish</span></div>
+					<div class="th-studio-kpi"><span class="th-studio-kpi-value">${escapeText(String(sc.inactive || 0))}</span><span class="th-studio-kpi-label">Inactive / Archived</span></div>
+					<div class="th-studio-kpi th-studio-kpi--accent"><span class="th-studio-kpi-value">${escapeText(String(sc.missing || 0))}</span><span class="th-studio-kpi-label">Not Yet Configured</span></div>
+				</div>
+				<div class="th-studio-tabs" role="tablist">${tabHtml}</div>
+				<div class="th-studio-toolbar">
+					<input type="search" class="th-studio-search" placeholder="Search policies, modules, workflows, or codes…" value="${escapeText(state.search)}" data-th-search />
+					<select class="th-studio-select" data-th-status-filter aria-label="Filter by status">
+						<option value="all"${state.status === "all" ? " selected" : ""}>All statuses</option>
+						<option value="active"${state.status === "active" ? " selected" : ""}>Active / Effective</option>
+						<option value="draft"${state.status === "draft" ? " selected" : ""}>Draft / Unvalidated</option>
+						<option value="inactive"${state.status === "inactive" ? " selected" : ""}>Inactive / Archived</option>
+						<option value="missing"${state.status === "missing" ? " selected" : ""}>Not configured</option>
+					</select>
+				</div>
+				<div class="th-studio-grid">${cardsHtml}</div>
+			`);
+
+			root.find("[data-th-mod]").on("click", function () {
+				state.module = $(this).attr("data-th-mod") || "All";
+				render();
+			});
+			root.find("[data-th-status-filter]").on("change", function () {
+				state.status = $(this).val() || "all";
+				render();
+			});
+			root.find("[data-th-search]").on("input", function () {
+				state.search = String($(this).val() || "").trim().toLowerCase();
+				render();
+			});
+			root.find("[data-th-studio-refresh]").on("click", load);
+			root.find("[data-th-new-select]").on("change", function () {
+				const ep = String($(this).val() || "");
+				$(this).val("");
+				if (ep && ACTION_FIELDS[ep]) {
+					openGuidedAction({ label: "Create new policy", endpoint: ep, args: {} });
+				}
+			});
+			root.find("[data-th-act]").on("click", function () {
+				const act = $(this).attr("data-th-act");
+				const item = items[parseInt($(this).attr("data-th-i"), 10)];
+				if (!item) return;
+				if (act === "create") {
+					openGuidedAction({ label: `Create ${item.category_label}`, endpoint: item.endpoints.create, args: {} });
+				} else if (act === "edit") {
+					launchPolicyEdit(item, false);
+				} else if (act === "weights") {
+					launchPolicyEdit(item, true);
+				} else if (act === "validate") {
+					openGuidedAction({ label: `Publish / Validate ${item.code}`, endpoint: item.endpoints.validate, args: { policy: item.code } });
+				} else if (act === "history") {
+					openPolicyHistoryDialog(item);
+				} else if (act === "compare") {
+					frappe.call({
+						method: "toefl_house.configuration.policy_hub.policy_history",
+						type: "GET",
+						args: { policy_type: item.policy_type, policy_code: item.code },
+						callback(r) {
+							const vs = (r.message || {}).versions || [];
+							if (vs.length >= 2) {
+								openPolicyCompareDialog(item.policy_type, item.code, vs, vs[vs.length - 2].version_number, vs[vs.length - 1].version_number);
+							}
+						},
+					});
+				} else if (act === "meta") {
+					openPolicyMetadataDialog(item, load);
+				} else if (act === "dup") {
+					openPolicyDuplicateDialog(item, load);
+				} else if (act === "activate" || act === "deactivate") {
+					const val = act === "activate" ? "1" : "0";
+					const argKey = item.policy_type === "discount_rule" ? "code"
+						: (item.policy_type === "academic_calendar" ? "calendar"
+							: (item.policy_type === "timetable_template" ? "template" : "policy"));
+					openGuidedAction({
+						label: `${act === "activate" ? "Activate" : "Deactivate"} ${item.code}`,
+						endpoint: item.endpoints.status,
+						args: { [argKey]: item.code, active: val },
+					});
+				} else if (act === "archive") {
+					openPolicyArchiveDialog(item, load);
+				} else if (act === "open" && item.setup_route) {
+					frappe.set_route(item.setup_route);
+				}
+			});
+		}
+
+		function load() {
+			if (typeof root.html === "function") { root.html('<div class="th-studio-header"><div><div class="th-policy-eyebrow">Universal Policy Management</div><h2 class="th-studio-title">Policy Studio — All Modules</h2><p class="th-studio-subtitle">Loading institutional policies…</p></div></div>'); } else { root.empty(); $("<p></p>").text(text("Loading institutional policies…")).appendTo(root); }
+			frappe.call({
+				method: "toefl_house.configuration.policy_hub.list_policies",
+				type: "GET",
+				callback(res) {
+					state.payload = res.message || null;
+					render();
+				},
+				error() {
+					if (typeof root.html === "function") { root.html('<div class="th-studio-header"><div><h2 class="th-studio-title">Policy Studio</h2><p class="th-studio-subtitle">Course Owner role is required to view and manage the unified policy catalog.</p></div></div>'); }
+				},
+			});
+		}
+		const intro = $("<div class='th-studio-header'></div>").appendTo(root);
+		$("<h2 class='th-studio-title'></h2>").text(text("Policy Studio — All Modules")).appendTo(intro);
+		$("<button type='button' class='th-policy-btn th-policy-btn--primary th-studio-open'></button>")
+			.text(text("Load Policy Studio")).on("click", load).appendTo(intro);
+		if (typeof root.html === "function") load();
+	}
+
+	/* =====================================================================
+	 * Automatic Institutional Initialization ("Initialize TOEFL House")
+	 * Mounted on th-academic-setup alongside existing catalog preview.
+	 * ===================================================================== */
+	function mountInstitutionalInitWizard(page) {
+		const root = $("<section class='th-init-shell' aria-label='Initialize TOEFL House'></section>").appendTo(page.body);
+		const selection = {
+			regional: true,
+			catalog: true,
+			grading_scale: true,
+			assessment: true,
+			calendar: true,
+			policies: true,
+			discounts: false,
+		};
+		let latestPlan = null;
+		let lastResult = null;
+
+		function render() {
+			if (!latestPlan || typeof root.html !== "function") return;
+			const c = latestPlan.counts || {};
+			const conf = latestPlan.confirmed_settings || {};
+			const domainsHtml = (latestPlan.domains || []).map((dom) => {
+				const dc = dom.counts || {};
+				const checked = selection[dom.key] ? " checked" : "";
+				const badges = [];
+				if (dc.create) badges.push(statusMarkup(`${dc.create} to create`));
+				if (dc.match) badges.push(statusMarkup(`${dc.match} matched`));
+				if (dc.review) badges.push(statusMarkup(`${dc.review} review`));
+				if (dc.manual) badges.push(statusMarkup(`${dc.manual} manual`));
+				const rows = (dom.items || []).map((it) => `
+					<tr>
+						<td><strong>${escapeText(it.title)}</strong></td>
+						<td><code>${escapeText(it.code)}</code></td>
+						<td>${statusMarkup(it.status)}</td>
+						<td>${escapeText(it.detail)}</td>
+					</tr>
+				`).join("");
+				return `
+					<details class="th-init-domain"${dc.review ? " open" : ""}>
+						<summary class="th-init-domain-summary">
+							<label class="th-init-domain-toggle">
+								<input type="checkbox" data-th-dom="${escapeText(dom.key)}"${checked} />
+								<span>${escapeText(dom.title)}</span>
+							</label>
+							<span class="th-init-domain-badges">${badges.join(" ")}</span>
+						</summary>
+						<div class="th-init-domain-body">
+							<div class="th-policy-table-wrap">
+								<table class="th-policy-table">
+									<thead><tr><th>Item</th><th>Code</th><th>Status</th><th>Action</th></tr></thead>
+									<tbody>${rows}</tbody>
+								</table>
+							</div>
+						</div>
+					</details>
+				`;
+			}).join("");
+
+			const manualHtml = (latestPlan.owner_manual_inputs || []).map((m) => `
+				<div class="th-init-manual-card">
+					<strong>${escapeText(m.title)}</strong>
+					<p class="th-policy-desc">${escapeText(m.description)}</p>
+					${m.route ? `<div><button type="button" class="th-policy-btn" data-th-route="${escapeText(m.route)}">Open</button></div>` : ""}
+				</div>
+			`).join("");
+
+			const tt = latestPlan.daily_timetable || {};
+			const fmtSlot = (slot) => (slot && typeof slot === "object" && slot.start && slot.end)
+				? `${slot.start} – ${slot.end}`
+				: String(slot || "—");
+			const shiftRows = (tt.sessions || []).map((s) => `
+				<tr>
+					<td><strong>${escapeText(s.code || s.id || "")}</strong></td>
+					<td>${escapeText(fmtSlot(s.male))}</td>
+					<td>${escapeText(fmtSlot(s.female))}</td>
+				</tr>
+			`).join("");
+
+			const selectedConflicts = (latestPlan.domains || [])
+				.filter((d) => selection[d.key])
+				.reduce((acc, d) => acc + ((d.counts || {}).review || 0), 0);
+			const selectedCreates = (latestPlan.domains || [])
+				.filter((d) => selection[d.key])
+				.reduce((acc, d) => acc + ((d.counts || {}).create || 0), 0);
+			const disabledAttr = (selectedConflicts > 0 || selectedCreates === 0) ? " disabled" : "";
+
+			const resultBanner = lastResult ? `
+				<div class="th-policy-impact">
+					<strong>${escapeText(lastResult.status === "INITIALIZED" ? "Initialization completed and verified" : "All selected baseline items already match")}</strong>
+					<div>Created: ${escapeText(String(lastResult.created_count || 0))} · Already matched: ${escapeText(String(lastResult.matched_count || 0))} · Skipped (prerequisite): ${escapeText(String(lastResult.skipped_count || 0))}</div>
+					${(lastResult.created || []).length ? `<div><small>${escapeText(lastResult.created.join(" · "))}</small></div>` : ""}
+					${(lastResult.skipped || []).length ? `<div><small>Skipped notes: ${escapeText(lastResult.skipped.join(" | "))}</small></div>` : ""}
+				</div>
+			` : "";
+
+			const todayStr = (frappe.datetime && frappe.datetime.get_today) ? frappe.datetime.get_today() : "";
+			root.html(`
+				<div class="th-init-header">
+					<div>
+						<div class="th-policy-eyebrow">One-Click Setup · ${escapeText(latestPlan.preset_id || "TOEFL-HOUSE-AFG-1405")}</div>
+						<h2 class="th-init-title">Initialize TOEFL House</h2>
+						<p class="th-init-subtitle">Inspects your site and creates only missing Owner-confirmed institutional records (${escapeText(conf.currency || "AFN")}, ${escapeText(conf.time_zone || "Asia/Kabul")}, ${escapeText(conf.academic_calendar || "Solar Hijri")}, Friday off, 4 programs / 11 levels, grading scale, policies). Safe on both fresh and existing installations — never duplicates, overwrites, or adds demo students or fake transactions.</p>
+					</div>
+					<div class="th-init-header-actions">
+						<button type="button" class="th-policy-btn" data-th-init-refresh>Re-inspect site</button>
+						<button type="button" class="th-policy-btn" data-th-route="th-configuration">Open Policy Studio</button>
+					</div>
+				</div>
+				${resultBanner}
+				<div class="th-init-kpi-row">
+					<div class="th-init-kpi th-init-kpi--accent"><span class="th-init-kpi-value">${escapeText(String(c.create || 0))}</span><span class="th-init-kpi-label">Missing baseline items</span></div>
+					<div class="th-init-kpi th-init-kpi--ok"><span class="th-init-kpi-value">${escapeText(String(c.match || 0))}</span><span class="th-init-kpi-label">Already configured</span></div>
+					<div class="th-init-kpi th-init-kpi--warn"><span class="th-init-kpi-value">${escapeText(String(c.review || 0))}</span><span class="th-init-kpi-label">Conflicts preserved</span></div>
+					<div class="th-init-kpi"><span class="th-init-kpi-value">${escapeText(String(c.manual_owner_input || 6))}</span><span class="th-init-kpi-label">Owner variable inputs</span></div>
+					<div class="th-init-kpi th-init-kpi--ok"><span class="th-init-kpi-value">0</span><span class="th-init-kpi-label">Demo business records</span></div>
+				</div>
+				<div class="th-init-domains">${domainsHtml}</div>
+				<div class="th-init-run-bar">
+					<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+						<label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:0.85rem;">
+							<span>Policy effective date:</span>
+							<input type="date" class="th-studio-select" data-th-eff-date value="${escapeText(todayStr)}" />
+						</label>
+						<span class="th-policy-desc" style="margin:0;">${selectedConflicts > 0 ? "Resolve highlighted conflicts before applying selected domains." : (selectedCreates > 0 ? `${escapeText(String(selectedCreates))} missing item(s) selected to initialize.` : "All selected baseline items are already in place.")}</span>
+					</div>
+					<button type="button" class="th-init-cta" data-th-run-init${disabledAttr}>Initialize TOEFL House</button>
+				</div>
+				${shiftRows ? `
+				<details class="th-init-domain">
+					<summary class="th-init-domain-summary"><span>Confirmed Daily Teaching Shifts (S001–S007 · 70-min sessions · Friday off)</span></summary>
+					<div class="th-init-domain-body">
+						<div class="th-policy-table-wrap">
+							<table class="th-policy-table">
+								<thead><tr><th>Shift</th><th>Male Shift</th><th>Female Shift</th></tr></thead>
+								<tbody>${shiftRows}</tbody>
+							</table>
+						</div>
+					</div>
+				</details>` : ""}
+				<details class="th-init-domain">
+					<summary class="th-init-domain-summary"><span>Variable Institute Data Requiring Owner Entry (6 items)</span></summary>
+					<div class="th-init-domain-body">
+						<div class="th-init-manual-grid">${manualHtml}</div>
+					</div>
+				</details>
+			`);
+
+			root.find(".th-init-domain-toggle").on("click", function (ev) { ev.stopPropagation(); });
+			root.find("[data-th-dom]").on("change", function () {
+				const k = $(this).attr("data-th-dom");
+				selection[k] = $(this).is(":checked");
+				render();
+			});
+			root.find("[data-th-init-refresh]").on("click", () => { lastResult = null; load(); });
+			root.find("[data-th-route]").on("click", function () {
+				const rt = String($(this).attr("data-th-route") || "");
+				if (rt) frappe.set_route(rt.split("/"));
+			});
+			root.find("[data-th-run-init]").on("click", function () {
+				const eff = String(root.find("[data-th-eff-date]").val() || todayStr);
+				const btn = $(this);
+				btn.prop("disabled", true).text("Initializing…");
+				frappe.call({
+					method: "toefl_house.setup_presets.institutional_init.initialize_toefl_house",
+					type: "POST",
+					args: {
+						request_key: newRequestKey(),
+						expected_plan_hash: latestPlan.plan_hash,
+						effective_from: eff,
+						include_timezone: selection.regional ? 1 : 0,
+						include_catalog: selection.catalog ? 1 : 0,
+						include_grading_scale: selection.grading_scale ? 1 : 0,
+						include_assessment: selection.assessment ? 1 : 0,
+						include_calendar: selection.calendar ? 1 : 0,
+						include_policies: selection.policies ? 1 : 0,
+						include_discount_templates: selection.discounts ? 1 : 0,
+					},
+					callback(res) {
+						lastResult = res.message || null;
+						frappe.show_alert({ message: "TOEFL House initialization verified.", indicator: "green" });
+						load();
+					},
+					error() {
+						btn.prop("disabled", false).text("Initialize TOEFL House");
+					},
+				});
+			});
+		}
+
+		function load() {
+			if (typeof root.html === "function") { root.html('<div class="th-init-header"><div><div class="th-policy-eyebrow">One-Click Setup</div><h2 class="th-init-title">Initialize TOEFL House</h2><p class="th-init-subtitle">Inspecting live institute configuration…</p></div></div>'); } else { root.empty(); $("<p></p>").text(text("Inspecting live institute configuration…")).appendTo(root); }
+			frappe.call({
+				method: "toefl_house.setup_presets.institutional_init.preview_institutional_initialization",
+				type: "GET",
+				callback(res) {
+					latestPlan = res.message || null;
+					render();
+				},
+				error() {
+					if (typeof root.html === "function") { root.html('<div class="th-init-header"><div><h2 class="th-init-title">Initialize TOEFL House</h2><p class="th-init-subtitle">Sign in as Course Owner to inspect or initialize the approved baseline configuration.</p></div></div>'); }
+				},
+			});
+		}
+		const intro = $("<div class='th-init-header'></div>").appendTo(root);
+		$("<h2 class='th-init-title'></h2>").text(text("Initialize TOEFL House")).appendTo(intro);
+		$("<button type='button' class='th-init-cta th-init-open'></button>")
+			.text(text("Inspect & Initialize TOEFL House")).on("click", load).appendTo(intro);
+		if (typeof root.html === "function") load();
+	}
+
 	Object.entries(SURFACES).forEach(([slug, surface]) => {
 		// Native Page creates its DOM wrapper BEFORE evaluating page_js.
 		// Never create placeholders for unopened pages: pageview.show treats
@@ -2752,7 +3495,11 @@ frappe.provide("toefl_house.role_desks");
 			});
 			mountSearch(page, surface);
 			activateDesk();
-			if (slug === "th-academic-setup") mountOwnerSetupPreview(page);
+			if (slug === "th-academic-setup") {
+				mountInstitutionalInitWizard(page);
+				mountOwnerSetupPreview(page);
+			}
+			if (slug === "th-configuration") mountPolicyStudio(page);
 			loadDesk(page, surface, slug);
 		};
 	});
