@@ -65,7 +65,7 @@ class Harness:
         frappe.utils = SimpleNamespace(today=lambda: self.today)
         frappe.conf = {"encryption_key": "synthetic-unit-test-key"}
         frappe.db = SimpleNamespace(exists=self.exists, get_value=self.get_value,
-                                    sql=lambda *args: None)
+                                    has_column=lambda *args: False, sql=lambda *args: None)
         frappe.get_cached_value = lambda *args: "AFN"
         frappe.get_doc = self.get_doc
         sys.modules["frappe"] = frappe
@@ -96,6 +96,7 @@ class Harness:
         sys.modules[api.__name__] = api
 
         self.finance = load("toefl_house.finance", APP / "finance/__init__.py")
+        load("toefl_house.finance.cutover_guard", APP / "finance/cutover_guard.py")
         self.finance.resolved_billable_components = lambda *args: (
             [{"fees_category": "Tuition", "amount": 1000.0}], [], 1000.0)
         policies = ModuleType("toefl_house.finance.policies")
@@ -126,6 +127,9 @@ class Harness:
     def exists(self, doctype, name):
         if doctype == OP:
             return (doctype, name) in self.records
+        if doctype == "DocType" and name == "TH Opening Batch":
+            # This harness covers a site without an opening balance migration.
+            return False
         if doctype in ("Program Enrollment", "TH Placement Case", "Customer"):
             return True
         if doctype in ("Fees", "Sales Invoice"):
