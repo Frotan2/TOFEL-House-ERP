@@ -80,9 +80,17 @@ jobs:
       - name: Record the exact provider inputs
         shell: pwsh
         run: |
+          $log = Join-Path $env:RUNNER_TEMP 'kit.log'
           python tools/acceptance/provider_kit.py --output "$env:RUNNER_TEMP\kit" `
-            --revision $env:GITHUB_SHA --version $env:ACCEPTANCE_VERSION
-          if ($LASTEXITCODE -ne 0) { throw 'The acceptance kit could not be built.' }
+            --revision $env:GITHUB_SHA --version $env:ACCEPTANCE_VERSION *>&1 |
+            Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) {
+            $tail = (Get-Content -LiteralPath $log -Raw) -replace '[^\x09\x0A\x0D\x20-\x7E]',''
+            $tail = ($tail -replace "`r",'' -replace "`n",' | ')
+            if ($tail.Length -gt 3500) { $tail = $tail.Substring($tail.Length - 3500) }
+            Write-Output "::error title=KIT-BUILD::$tail"
+            throw 'The acceptance kit could not be built.'
+          }
       - name: Build the one universal Setup EXE
         shell: pwsh
         run: |
