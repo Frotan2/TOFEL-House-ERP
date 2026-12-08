@@ -87,8 +87,10 @@ needed. The current internal release is still not authorized for live updates.
 For a future approved HTTPS channel, the updater can fetch signed update
 assets from the official GitHub repository at a fixed release tag, or from
 `https://github.com/Frotan2/TOFEL-House-ERP/releases/latest/download/index.json`
-for an explicitly approved stable release. Use `github.com` in the channel's
-allowed hosts. Only that repository's release redirect and GitHub's official
+for an explicitly approved stable release. The latest alias must resolve to a
+concrete release tag; every asset in that update attempt is then fetched from
+the same tag. If the alias does not expose a tag, use an explicit tagged index
+URL instead. Use `github.com` in the channel's allowed hosts. Only that repository's release redirect and GitHub's official
 asset storage are accepted. Other redirects remain refused. A GitHub tag or
 HTTPS connection alone never authorizes an update: the locally enrolled
 institute release key, signature, compatible image, backup and recovery gates

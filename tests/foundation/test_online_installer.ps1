@@ -108,7 +108,7 @@ try {
     $updateErrors = $null
     $updateAst = [System.Management.Automation.Language.Parser]::ParseFile($updateSource, [ref]$null, [ref]$updateErrors)
     if ($updateErrors.Count) { throw 'Update script has syntax errors.' }
-    foreach ($functionName in @('Assert-SafeAssetName','Get-InstituteReleaseRedirect')) {
+    foreach ($functionName in @('Assert-SafeAssetName','Get-InstituteReleaseRedirect','Get-PinnedInstituteIndexUrl','Test-AllowedUrl','Resolve-ChannelUrl')) {
         $found = @($updateAst.FindAll({
             param($node)
             $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
@@ -141,7 +141,23 @@ try {
     try { $null = Get-InstituteReleaseRedirect $tag $tag '/Frotan2/TOFEL-House-ERP/releases/download/v2.0.0/index.json' }
     catch { $refused = $true }
     if (-not $refused) { throw 'Pinned release redirected to a different tag.' }
-    Write-Host 'Institute GitHub release redirect policy PASS.'
+    $pinned = Get-PinnedInstituteIndexUrl $origin $tag
+    $channel = [pscustomobject]@{metadata_url=$pinned;allowed_hosts=@('github.com')}
+    $archiveUrl = Resolve-ChannelUrl $channel 'toefl-house-erp-app.tar'
+    if ($archiveUrl -cne 'https://github.com/Frotan2/TOFEL-House-ERP/releases/download/v1.0.0/toefl-house-erp-app.tar') {
+        throw 'Update assets did not use the same immutable tag as the index.'
+    }
+    foreach ($unresolved in @($origin, $storage)) {
+        $refused = $false
+        try { $null = Get-PinnedInstituteIndexUrl $origin $unresolved }
+        catch { $refused = $true }
+        if (-not $refused) { throw 'Unpinned index accepted.' }
+    }
+    $refused = $false
+    try { $null = Get-InstituteReleaseRedirect $origin $origin $storage.AbsoluteUri }
+    catch { $refused = $true }
+    if (-not $refused) { throw 'Latest redirected to asset storage without an immutable tag.' }
+    Write-Host 'Institute GitHub release redirect and immutable asset selection PASS.'
     function Build([string]$name, [string]$sha) {
         $plan = Join-Path $work ($name + '.txt')
         [IO.File]::WriteAllText($plan, ((@('TH_ONLINE_PLAN_V1', $url, $sha,

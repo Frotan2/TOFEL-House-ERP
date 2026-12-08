@@ -664,8 +664,25 @@ function Get-InstituteReleaseRedirect([Uri]$Origin, [Uri]$Current, [string]$Loca
         }
     } elseif ($next.Host -cnotin @('release-assets.githubusercontent.com','objects.githubusercontent.com')) {
         throw 'Unexpected release asset storage host.'
+    } elseif ($Current.AbsolutePath -clike '/Frotan2/TOFEL-House-ERP/releases/latest/download/*') {
+        # Without a tagged hop the following assets cannot be pinned to this
+        # same release. Refuse rather than combine bytes from changing latest.
+        throw 'The latest release did not resolve to an immutable tag.'
     }
     return $next
+}
+
+function Get-PinnedInstituteIndexUrl([Uri]$Origin, [Uri]$Resolved) {
+    if ($Origin.Host -cne 'github.com' -or
+        $Origin.AbsolutePath -cnotlike '/Frotan2/TOFEL-House-ERP/releases/latest/download/*') {
+        return $Origin.AbsoluteUri
+    }
+    if ($Resolved.Host -cne 'github.com' -or $Resolved.Scheme -cne 'https' -or
+        -not $Resolved.IsDefaultPort -or $Resolved.UserInfo -or $Resolved.Query -or $Resolved.Fragment -or
+        $Resolved.AbsolutePath -cnotmatch '^/Frotan2/TOFEL-House-ERP/releases/download/[A-Za-z0-9._-]{1,128}/index\.json$') {
+        throw 'The release index was not pinned to an exact institute tag.'
+    }
+    return $Resolved.AbsoluteUri
 }
 
 function Save-RemoteFile([string]$Url, [string]$Path, [int64]$MaximumBytes) {
@@ -676,6 +693,7 @@ function Save-RemoteFile([string]$Url, [string]$Path, [int64]$MaximumBytes) {
         [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
         $origin = [Uri]$Url
         $current = $origin
+        $tagged = $origin
         for ($hop = 0; ; $hop++) {
             $request = [System.Net.HttpWebRequest]::Create($current)
             $request.Method = "GET"
@@ -688,11 +706,14 @@ function Save-RemoteFile([string]$Url, [string]$Path, [int64]$MaximumBytes) {
             try {
                 if ($hop -ge 2) { throw 'Too many release redirects.' }
                 $current = Get-InstituteReleaseRedirect $origin $current $response.Headers['Location']
+                if ($current.Host -ceq 'github.com') { $tagged = $current }
             } finally { $response.Dispose() }
         }
         try {
             if ([int]$response.StatusCode -ne 200) { throw "The update server did not answer with a file." }
-            if ($response.ContentLength -gt $MaximumBytes) { throw "The update file is larger than allowed." }
+            $pinned = Get-PinnedInstituteIndexUrl $origin $tagged
+            $length = [int64]$response.ContentLength
+            if ($length -gt $MaximumBytes -or $length -eq 0) { throw "The update file size is invalid." }
             # $input is a read-only automatic variable in PowerShell; the
             # response stream needs its own name or the download always fails.
             $responseStream = $response.GetResponseStream()
@@ -705,6 +726,9 @@ function Save-RemoteFile([string]$Url, [string]$Path, [int64]$MaximumBytes) {
                     if ($total -gt $MaximumBytes) { throw "The update file is larger than allowed." }
                     $output.Write($buffer, 0, $read)
                 }
+                if ($total -eq 0 -or ($length -ge 0 -and $total -ne $length)) {
+                    throw 'The update transfer was incomplete.'
+                }
             } finally {
                 $output.Dispose()
                 $responseStream.Dispose()
@@ -713,6 +737,7 @@ function Save-RemoteFile([string]$Url, [string]$Path, [int64]$MaximumBytes) {
             $response.Dispose()
         }
         Move-Item -LiteralPath $partial -Destination $Path -Force
+        return $pinned
     } catch {
         if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue }
         throw
@@ -782,7 +807,12 @@ function Save-ChannelFile($Channel, [string]$Name, [string]$Path, [int64]$Maximu
         Save-OfflineFile $Name $Path $MaximumBytes
     } else {
         $url = if ($Name -ceq "") { $Channel.metadata_url } else { Resolve-ChannelUrl $Channel $Name }
-        Save-RemoteFile $url $Path $MaximumBytes
+        $pinned = Save-RemoteFile $url $Path $MaximumBytes
+        if ($Name -ceq "") {
+            # This is the in-memory run configuration only. The signed
+            # manifest and immutable local trust configuration are unchanged.
+            $Channel.metadata_url = $pinned
+        }
     }
 }
 
