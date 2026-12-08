@@ -630,19 +630,60 @@ function Get-TrustStorePresence {
     }
 }
 
+# GitHub's official release URLs redirect to its asset storage. Do not allow
+# general cross-host redirects, user-selected repositories, or insecure URLs.
+# This is transport only; the engine still verifies signed release metadata
+# and the archive against the separately enrolled institute trust key.
+function Get-InstituteReleaseRedirect([Uri]$Origin, [Uri]$Current, [string]$Location) {
+    if ($Origin.Scheme -cne 'https' -or $Origin.Host -cne 'github.com' -or
+        -not $Origin.IsDefaultPort -or $Origin.UserInfo -or $Origin.Fragment -or $Origin.Query) {
+        throw 'Unexpected institute release origin.'
+    }
+    if ($Origin.AbsolutePath -cnotmatch '^/Frotan2/TOFEL-House-ERP/releases/(?:latest/download|download/[A-Za-z0-9._-]{1,128})/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$') {
+        throw 'Redirects are restricted to the official institute release path.'
+    }
+    $asset = $Matches[1]
+    if (-not (Assert-SafeAssetName $asset) -or $Current.Host -cne 'github.com') {
+        throw 'Unexpected release redirect chain.'
+    }
+    $next = $null
+    if (-not $Location -or -not [Uri]::TryCreate($Current, $Location, [ref]$next) -or
+        $next.Scheme -cne 'https' -or -not $next.IsDefaultPort -or $next.UserInfo -or $next.Fragment) {
+        throw 'Unsafe release redirect.'
+    }
+    if ($next.Host -ceq 'github.com') {
+        if ($next.Query -or $next.AbsolutePath -cnotmatch '^/Frotan2/TOFEL-House-ERP/releases/download/[A-Za-z0-9._-]{1,128}/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$' -or
+            $Matches[1] -cne $asset -or $next.AbsoluteUri -ceq $Current.AbsoluteUri) {
+            throw 'Unexpected institute release target.'
+        }
+    } elseif ($next.Host -cnotin @('release-assets.githubusercontent.com','objects.githubusercontent.com')) {
+        throw 'Unexpected release asset storage host.'
+    }
+    return $next
+}
+
 function Save-RemoteFile([string]$Url, [string]$Path, [int64]$MaximumBytes) {
     $partial = $Path + ".part"
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue }
     $previousProtocol = [System.Net.ServicePointManager]::SecurityProtocol
     try {
         [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
-        $request = [System.Net.HttpWebRequest]::Create($Url)
-        $request.Method = "GET"
-        $request.AllowAutoRedirect = $false
-        $request.Timeout = 60000
-        $request.ReadWriteTimeout = 120000
-        $request.UserAgent = "TOEFL-House-ERP-Updater/1"
-        $response = $request.GetResponse()
+        $origin = [Uri]$Url
+        $current = $origin
+        for ($hop = 0; ; $hop++) {
+            $request = [System.Net.HttpWebRequest]::Create($current)
+            $request.Method = "GET"
+            $request.AllowAutoRedirect = $false
+            $request.Timeout = 60000
+            $request.ReadWriteTimeout = 120000
+            $request.UserAgent = "TOEFL-House-ERP-Updater/1"
+            $response = $request.GetResponse()
+            if ([int]$response.StatusCode -notin @(301, 302, 303, 307, 308)) { break }
+            try {
+                if ($hop -ge 2) { throw 'Too many release redirects.' }
+                $current = Get-InstituteReleaseRedirect $origin $current $response.Headers['Location']
+            } finally { $response.Dispose() }
+        }
         try {
             if ([int]$response.StatusCode -ne 200) { throw "The update server did not answer with a file." }
             if ($response.ContentLength -gt $MaximumBytes) { throw "The update file is larger than allowed." }

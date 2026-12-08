@@ -80,6 +80,21 @@ or recovery authorization requirements.
 rebuild the image on the customer machine or proceed without signed release,
 backup and recovery evidence.
 
+## Institute-owned release channel
+
+The institute itself is the release authority; no outside software publisher is
+needed. The current internal release is still not authorized for live updates.
+For a future approved HTTPS channel, the updater can fetch signed update
+assets from the official GitHub repository at a fixed release tag, or from
+`https://github.com/Frotan2/TOFEL-House-ERP/releases/latest/download/index.json`
+for an explicitly approved stable release. Use `github.com` in the channel's
+allowed hosts. Only that repository's release redirect and GitHub's official
+asset storage are accepted. Other redirects remain refused. A GitHub tag or
+HTTPS connection alone never authorizes an update: the locally enrolled
+institute release key, signature, compatible image, backup and recovery gates
+remain mandatory. Do not change the factory channel to enabled until those
+requirements are verified. Internal prerelease EXEs are not update bundles.
+
 ## Provider-only release channel procedure
 
 These steps belong on the release provider's controlled workstation, **not**

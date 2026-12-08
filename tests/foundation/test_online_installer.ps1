@@ -75,6 +75,41 @@ try {
     Receive-PrerequisiteFile ([Uri]$url) $vendorPath
     if ((Get-FileHash $vendorPath).Hash -ine $hash) { throw 'Prerequisite retry failed.' }
     Write-Host 'Prerequisite download: full, range resume and stale partial recovery PASS.'
+    # GitHub update transport policy: no actual network, trusted keys or updates.
+    $updateSource = Join-Path $PSScriptRoot '../../product/windows/Update TOEFL House ERP.ps1'
+    $updateErrors = $null
+    $updateAst = [System.Management.Automation.Language.Parser]::ParseFile($updateSource, [ref]$null, [ref]$updateErrors)
+    if ($updateErrors.Count) { throw 'Update script has syntax errors.' }
+    foreach ($functionName in @('Assert-SafeAssetName','Get-InstituteReleaseRedirect')) {
+        $found = @($updateAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+        }, $true) | Where-Object { $_.Name -ceq $functionName })
+        if ($found.Count -ne 1) { throw 'Expected one update transport function.' }
+        . ([scriptblock]::Create($found[0].Extent.Text))
+    }
+    $origin = [Uri]'https://github.com/Frotan2/TOFEL-House-ERP/releases/latest/download/index.json'
+    $tag = Get-InstituteReleaseRedirect $origin $origin '/Frotan2/TOFEL-House-ERP/releases/download/v1.0.0/index.json'
+    $storage = Get-InstituteReleaseRedirect $origin $tag 'https://release-assets.githubusercontent.com/fixture?token=synthetic'
+    if ($storage.Host -cne 'release-assets.githubusercontent.com') { throw 'Official asset storage was refused.' }
+    foreach ($bad in @(
+        'http://release-assets.githubusercontent.com/fixture',
+        'https://example.org/fixture',
+        'https://github.com/other/project/releases/download/v1/index.json',
+        'https://github.com/Frotan2/TOFEL-House-ERP/releases/download/v1/other.json',
+        'https://release-assets.githubusercontent.com:8443/fixture',
+        'https://user@release-assets.githubusercontent.com/fixture'
+    )) {
+        $refused = $false
+        try { $null = Get-InstituteReleaseRedirect $origin $origin $bad }
+        catch { $refused = $true }
+        if (-not $refused) { throw ('Unsafe release redirect accepted: ' + $bad) }
+    }
+    $refused = $false
+    try { $null = Get-InstituteReleaseRedirect $origin $storage 'https://objects.githubusercontent.com/other' }
+    catch { $refused = $true }
+    if (-not $refused) { throw 'Asset storage was permitted to redirect again.' }
+    Write-Host 'Institute GitHub release redirect policy PASS.'
     function Build([string]$name, [string]$sha) {
         $plan = Join-Path $work ($name + '.txt')
         [IO.File]::WriteAllText($plan, ((@('TH_ONLINE_PLAN_V1', $url, $sha,
