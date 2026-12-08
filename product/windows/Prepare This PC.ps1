@@ -47,6 +47,91 @@ if ($Preflight) {
     }
 }
 
+# Resume partial transfers inside this invocation. Production callers admit only
+# pinned HTTPS vendor URLs and verify the full hash and Authenticode publisher.
+function Receive-PrerequisiteFile([Uri]$Uri, [string]$Path) {
+    $limit = [long]2GB
+    $offset = [long]0
+    if (Test-Path -LiteralPath $Path) {
+        $item = Get-Item -LiteralPath $Path -Force
+        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Linked or non-file prerequisite download rejected.'
+        }
+        $offset = $item.Length
+        if ($offset -ge $limit) { throw 'Prerequisite download exceeds the supported size.' }
+    }
+    $request = [Net.HttpWebRequest]::Create($Uri)
+    $request.Timeout = 60000
+    $request.ReadWriteTimeout = 60000
+    $request.AllowAutoRedirect = $true
+    $request.MaximumAutomaticRedirections = 8
+    if ($offset -gt 0) { $request.AddRange($offset) }
+    $response = $null
+    $inputStream = $null
+    $outputStream = $null
+    try {
+        try {
+            $response = $request.GetResponse()
+        } catch [Net.WebException] {
+            $failed = $_.Exception.Response
+            if ($null -ne $failed) {
+                try {
+                    if ([int]$failed.StatusCode -eq 416 -and $offset -gt 0) {
+                        [IO.File]::Delete($Path)
+                    }
+                } finally { $failed.Dispose() }
+            }
+            throw
+        }
+        if ($response.ResponseUri.Scheme -cne $Uri.Scheme) {
+            throw 'Prerequisite download redirect changed the transport scheme.'
+        }
+        $status = [int]$response.StatusCode
+        $length = [long]$response.ContentLength
+        $total = [long]-1
+        $mode = [IO.FileMode]::Create
+        if ($status -eq 206 -and $offset -gt 0) {
+            $range = $response.Headers['Content-Range']
+            if ($range -notmatch '^bytes (\d+)-(\d+)/(\d+)$') {
+                throw 'Invalid prerequisite resume range.'
+            }
+            $first = [long]$Matches[1]
+            $last = [long]$Matches[2]
+            $total = [long]$Matches[3]
+            if ($first -ne $offset -or $last -ne ($total - 1) -or
+                $total -gt $limit -or $total -le $offset -or $length -ne ($total - $offset)) {
+                throw 'Unexpected prerequisite resume range.'
+            }
+            $mode = [IO.FileMode]::Append
+        } elseif ($status -eq 200) {
+            # If the server ignores Range, restart rather than append.
+            $offset = 0
+            $total = $length
+            if ($total -gt $limit) { throw 'Prerequisite download exceeds the supported size.' }
+        } else {
+            throw 'Unexpected prerequisite download response.'
+        }
+        $inputStream = $response.GetResponseStream()
+        $outputStream = [IO.File]::Open($Path, $mode, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $buffer = New-Object byte[] 65536
+        $written = $offset
+        while (($count = $inputStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $written += $count
+            if ($written -gt $limit -or ($total -ge 0 -and $written -gt $total)) {
+                throw 'Prerequisite download exceeds its expected size.'
+            }
+            $outputStream.Write($buffer, 0, $count)
+        }
+        if ($written -eq 0 -or ($total -ge 0 -and $written -ne $total)) {
+            throw 'Prerequisite download interrupted.'
+        }
+    } finally {
+        if ($null -ne $outputStream) { $outputStream.Dispose() }
+        if ($null -ne $inputStream) { $inputStream.Dispose() }
+        if ($null -ne $response) { $response.Dispose() }
+    }
+}
+
 function Get-VerifiedPrerequisite($Entry, [string]$Path, [string]$ExpectedHash) {
     $item = Get-Item -LiteralPath $Path -Force
     if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -141,12 +226,11 @@ try {
                 [void][IO.Directory]::CreateDirectory($downloadFolder)
             }
             $path = Join-Path $downloadFolder $entry.file
-            # An interrupted office connection is retried from the start; the
-            # pinned SHA-256 check below still decides whether the file is used.
+            # Keep partial bytes for retries. The complete file must still
+            # pass the pinned SHA-256 and publisher checks before execution.
             for ($attempt = 1; ; $attempt++) {
                 try {
-                    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-                    $download = Invoke-WebRequest -Uri $uri -UseBasicParsing -OutFile $path -PassThru -TimeoutSec 1800
+                    Receive-PrerequisiteFile $uri $path
                     break
                 } catch {
                     if ($attempt -ge 3) {
@@ -155,7 +239,6 @@ try {
                     Start-Sleep -Seconds (15 * $attempt)
                 }
             }
-            if ($download.BaseResponse.ResponseUri.Scheme -cne 'https') { throw 'Vendor download requires HTTPS.' }
         }
         $verified = Get-VerifiedPrerequisite $entry $path ([string]$package.sha256)
         # Complete WSL and any reboot before downloading Docker Desktop.

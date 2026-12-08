@@ -42,6 +42,39 @@ try {
     }
     $url = 'http://127.0.0.1:' + $port + '/setup'
     $hash = (Get-FileHash $payload -Algorithm SHA256).Hash.ToLowerInvariant()
+    # Exercise only the actual transfer function, never the elevated installer.
+    $prepareSource = Join-Path $PSScriptRoot '../../product/windows/Prepare This PC.ps1'
+    $tokens = $null
+    $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($prepareSource, [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors.Count) { throw 'Prerequisite script has syntax errors.' }
+    $transfer = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+            $node.Name -ceq 'Receive-PrerequisiteFile'
+    }, $false)
+    if ($null -eq $transfer) { throw 'Prerequisite transfer function missing.' }
+    . ([scriptblock]::Create($transfer.Extent.Text))
+    $vendorPath = Join-Path $work 'vendor-fixture.bin'
+    Receive-PrerequisiteFile ([Uri]$url) $vendorPath
+    if ((Get-FileHash $vendorPath).Hash -ine $hash) { throw 'Prerequisite full transfer failed.' }
+    [IO.File]::WriteAllBytes($vendorPath, [byte[]]($data[0..65535]))
+    $beforeRange = @([IO.File]::ReadAllLines($logFile)).Count
+    Receive-PrerequisiteFile ([Uri]$url) $vendorPath
+    $afterRange = @([IO.File]::ReadAllLines($logFile))
+    if ((Get-FileHash $vendorPath).Hash -ine $hash -or
+        $afterRange.Count -ne ($beforeRange + 1) -or $afterRange[-1] -cne 'bytes=65536-') {
+        throw 'Prerequisite partial transfer did not resume correctly.'
+    }
+    $refused = $false
+    try { Receive-PrerequisiteFile ([Uri]$url) $vendorPath }
+    catch { $refused = $true }
+    if (-not $refused -or (Test-Path -LiteralPath $vendorPath)) {
+        throw 'Stale prerequisite partial was not discarded.'
+    }
+    Receive-PrerequisiteFile ([Uri]$url) $vendorPath
+    if ((Get-FileHash $vendorPath).Hash -ine $hash) { throw 'Prerequisite retry failed.' }
+    Write-Host 'Prerequisite download: full, range resume and stale partial recovery PASS.'
     function Build([string]$name, [string]$sha) {
         $plan = Join-Path $work ($name + '.txt')
         [IO.File]::WriteAllText($plan, ((@('TH_ONLINE_PLAN_V1', $url, $sha,
