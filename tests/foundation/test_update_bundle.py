@@ -227,6 +227,21 @@ class BundleTests(UpdateBundleCase):
         self.assertTrue(channel["enabled"])
         self.assertEqual(channel["allowed_hosts"], ("github.com",))
         self.assertEqual((prepared / "trust-store.json").read_bytes(), (key_dir / "trust-store.json").read_bytes())
+        for name in ("index.json", "update.json", "update.json.sig"):
+            shutil.copyfile(self.out / name, prepared / name)
+        engine.verify_institute_channel(prepared, now=datetime.now(timezone.utc))
+        index = json.loads((prepared / "index.json").read_text())
+        index["latest"]["version"] = NEXT_VERSION
+        (prepared / "index.json").write_text(json.dumps(index))
+        with self.assertRaises(engine.UpdateError):
+            engine.verify_institute_channel(prepared, now=datetime.now(timezone.utc))
+        shutil.copyfile(self.out / "index.json", prepared / "index.json")
+        channel_path = prepared / "channel.json"
+        config = json.loads(channel_path.read_text())
+        config["channels"][0]["metadata_url"] = "https://github.com/another/project/releases/latest/download/index.json"
+        channel_path.write_text(json.dumps(config))
+        with self.assertRaises(engine.UpdateError):
+            engine.verify_institute_channel(prepared, now=datetime.now(timezone.utc))
 
     def test_institute_channel_refuses_test_package_and_changed_index(self):
         self.write_manifest(release_status="TEST PACKAGE - NO REAL DATA", production_authorization="REJECT")

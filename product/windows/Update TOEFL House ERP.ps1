@@ -1848,37 +1848,9 @@ function Invoke-InstituteUpdateEnrollment([string]$Path,[string]$Fingerprint) {
         Save-ChannelFile $channel 'update.json.sig' (Join-Path $work 'update.json.sig') $maxJsonBytes
         # Verify using the installed engine, not a script or key from GitHub.
         # No site, Docker socket, credentials, writable mount or network.
-        $verifyCode = @'
-import sys
-from datetime import datetime, timezone
-from pathlib import Path
-sys.path.insert(0, "/product")
-import update_engine as engine
-p = Path("/enrollment")
-now = datetime.now(timezone.utc)
-store = engine.load_trust_store(p / "trust-store.json", now=now)
-engine.load_channel_config(p / "channel.json", channel_id="stable")
-manifest = engine.verify_manifest_signature(p / "update.json", p / "update.json.sig", store, now=now)
-if not (manifest["channel"] == "stable" and manifest["release_status"] == "PRODUCTION RELEASE"
-        and manifest["production_authorization"] == "AUTHORIZED"):
-    raise ValueError("Release not authorized")
-index = engine.load_json_file(p / "index.json", "release index")
-if not (index["schema_version"] == 1 and index["document_type"] == "toefl-house-erp-update-index"
-        and index["product"] == engine.PRODUCT and index["channel"] == "stable"):
-    raise ValueError("Unexpected release index")
-latest = index["latest"]
-expected = {"version": manifest["version"], "release_sequence": manifest["release_sequence"],
-            "source_revision": manifest["source_revision"], "manifest": "update.json",
-            "signature": "update.json.sig", "archive": "toefl-house-erp-app.tar",
-            "archive_sha256": manifest["image"]["sha256"], "archive_size_bytes": manifest["image"]["size_bytes"]}
-if not isinstance(latest, dict) or not all(latest.get(k) == v for k, v in expected.items()):
-    raise ValueError("Index differs from signed manifest")
-print("TH_INSTITUTE_CHANNEL_VERIFIED")
-'@
-        [IO.File]::WriteAllText((Join-Path $work 'verify.py'),$verifyCode,$encoding)
         $result = Invoke-Docker @('run','--rm','--pull','never','--network','none','--read-only',
             '--cap-drop','ALL','--security-opt','no-new-privileges','--user','frappe',
-            '--volume',($work + ':/enrollment:ro'),'--entrypoint','python3',[string]$image.Id,'-I','-B','/enrollment/verify.py')
+            '--volume',($work + ':/enrollment:ro'),'--entrypoint','/product/update_entrypoint.sh',[string]$image.Id,'--verify-institute-channel')
         if ($result.Code -ne 0 -or @($result.Output) -cnotcontains 'TH_INSTITUTE_CHANNEL_VERIFIED') {
             throw 'No authorized stable release could be verified with this public key. The channel remains disabled.'
         }
@@ -1890,7 +1862,7 @@ print("TH_INSTITUTE_CHANNEL_VERIFIED")
     } finally {
         try {
             if ($work -and [IO.Directory]::Exists($work)) {
-                foreach ($name in @('trust-store.json','channel.json','index.json','update.json','update.json.sig','verify.py')) {
+                foreach ($name in @('trust-store.json','channel.json','index.json','update.json','update.json.sig')) {
                     try { [IO.File]::Delete((Join-Path $work $name)) } catch { }
                 }
                 try { [IO.Directory]::Delete($work) } catch { }

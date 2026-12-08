@@ -52,7 +52,10 @@ class UpdateWorkflowTests(unittest.TestCase):
         self.assertIn("Get-InstitutePublicTrustBytes $Path $Fingerprint", section)
         self.assertIn("Assert-LocalDockerEngine", section)
         self.assertIn("'--network','none','--read-only'", section)
-        self.assertIn("manifest[\"production_authorization\"] == \"AUTHORIZED\"", section)
+        self.assertIn("'--entrypoint','/product/update_entrypoint.sh'", section)
+        self.assertIn("'--verify-institute-channel'", section)
+        self.assertIn("exec python3 -E -B /product/update_engine.py --verify-institute-channel", ENTRYPOINT)
+        self.assertNotIn("verify.py", section)
         self.assertLess(section.index("TH_INSTITUTE_CHANNEL_VERIFIED"),
                         section.index("Publish-InstituteConfigurationFile $trustStorePath"))
         self.assertLess(section.index("Publish-InstituteConfigurationFile $trustStorePath"),
