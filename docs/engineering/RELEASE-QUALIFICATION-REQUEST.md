@@ -161,3 +161,11 @@ The owner requested a main-only repository. The existing guarded retirement
 workflow will archive and retire the five verified merged heads and its own
 maintenance branch. Requalify the exact resulting main before claiming that
 any new installer matches it; preserve existing release tags and assets.
+
+### 2026-12-08: recover bounded native runner acquisition
+
+Two native runs timed out obtaining Ubuntu libraries before executing ERP
+checks. Separate download-only acquisition from dpkg installation; handle
+both command errors and timeouts using the existing signed Ubuntu mirror
+fallback. Require every original library and all existing release gates.
+No product or authorization gate is weakened. Requalify the exact revision.

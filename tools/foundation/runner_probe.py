@@ -19,6 +19,61 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 
 
+NATIVE_LIBRARIES = [
+    "pkg-config", "libmariadb-dev", "libffi-dev", "libssl-dev",
+    "libjpeg-dev", "zlib1g-dev", "liblcms2-dev", "libpango-1.0-0",
+    "libharfbuzz0b", "libpangoft2-1.0-0", "libcups2-dev",
+]
+
+
+def install_native_libraries(run, temp: Path, evidence: Path) -> str:
+    """Retry only acquisition failures, not partially executed dpkg installs.
+
+    Bound APT's network operations and terminate its privileged process group
+    before the outer Python timeout. A download-only pass never runs dpkg.
+    Both mirrors use normal Ubuntu archive signature verification.
+    """
+    apt = ["sudo", "timeout", "--signal=TERM", "--kill-after=10s", "420s",
+           "apt-get", "-o", "Acquire::Retries=2",
+           "-o", "Acquire::http::Timeout=20", "-o", "Acquire::https::Timeout=20",
+           "-o", "Acquire::AllowInsecureRepositories=false",
+           "-o", "Acquire::AllowDowngradeToInsecureRepositories=false"]
+    install = ["install", "-y", "--no-install-recommends"]
+
+    def acquire(prefix, command):
+        run(prefix + "-update", command + ["update", "-o", "APT::Update::Error-Mode=any"],
+            timeout=480)
+        run(prefix + "-download", command + install + ["--download-only"] + NATIVE_LIBRARIES,
+            timeout=480)
+
+    selected = apt
+    source = "default Ubuntu archive (authenticated)"
+    try:
+        acquire("apt", apt)
+    except (RuntimeError, subprocess.TimeoutExpired):
+        if "VERSION_CODENAME=noble" not in (evidence / "os.txt").read_text():
+            raise
+        keyring = Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+        if not keyring.is_file():
+            raise
+        sources = temp / "ubuntu-fallback.list"
+        sources.write_text("".join(
+            f"deb [signed-by={keyring}] https://mirrors.kernel.org/ubuntu/ {suite} main universe restricted multiverse\n"
+            for suite in ("noble", "noble-updates", "noble-security", "noble-backports")
+        ))
+        lists = "/var/lib/apt/lists/toefl-ci-fallback"
+        run("apt-fallback-directory", ["sudo", "install", "-d", "-m", "0755", lists])
+        selected = apt + ["-o", f"Dir::Etc::sourcelist={sources}",
+                          "-o", "Dir::Etc::sourceparts=-", "-o", f"Dir::State::lists={lists}"]
+        acquire("apt-fallback", selected)
+        source = "alternate Ubuntu archive (authenticated)"
+    # No network acquisition and no alternate-mirror retry after dpkg starts.
+    # A failed installation remains a failed gate, not a waived dependency.
+    run("native-libraries", selected + install + ["--no-download"] + NATIVE_LIBRARIES,
+        timeout=480)
+    return source
+
+
 def main() -> int:
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Run only in an ephemeral GitHub Actions runner")
@@ -60,6 +115,14 @@ def main() -> int:
             print(f"{name}: command succeeded ({record['seconds']} s)", flush=True)
             return result.stdout.strip()
         except (OSError, subprocess.TimeoutExpired) as exc:
+            if isinstance(exc, subprocess.TimeoutExpired):
+                partial = []
+                for chunk in (exc.stdout, exc.stderr):
+                    if isinstance(chunk, bytes):
+                        chunk = chunk.decode("utf-8", errors="replace")
+                    if chunk:
+                        partial.append(chunk)
+                (evidence / f"{name}.txt").write_text("\n".join(partial).replace(password, "[REDACTED]"))
             report["checks"].append({"name": name, "status": "fail", "error_type": type(exc).__name__})
             raise
 
@@ -67,40 +130,7 @@ def main() -> int:
         run("os", ["cat", "/etc/os-release"])
         run("docker-version", ["docker", "version", "--format", "{{.Client.Version}} {{.Server.Version}}"])
         run("compose-version", ["docker", "compose", "version", "--short"])
-        # Keep the normal runner repositories first. A persistently unavailable
-        # cloud mirror may be replaced by an independently hosted Ubuntu mirror,
-        # but only with the same Ubuntu archive signing key and suites.
-        libraries = ["pkg-config", "libmariadb-dev", "libffi-dev", "libssl-dev",
-                     "libjpeg-dev", "zlib1g-dev", "liblcms2-dev", "libpango-1.0-0",
-                     "libharfbuzz0b", "libpangoft2-1.0-0", "libcups2-dev"]
-        apt = ["sudo", "apt-get", "-o", "Acquire::Retries=3"]
-        run("apt-update", apt + ["update", "-o", "APT::Update::Error-Mode=any"])
-        try:
-            run("native-libraries", apt + ["install", "-y", "--no-install-recommends"]
-                + libraries, timeout=600)
-        except RuntimeError:
-            # This runner is disposable. Use separate APT lists and do not
-            # modify the runner's configured repositories or authentication.
-            if 'VERSION_CODENAME=noble' not in (evidence / "os.txt").read_text():
-                raise
-            keyring = Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
-            if not keyring.is_file():
-                raise
-            sources = temp / "ubuntu-fallback.list"
-            sources.write_text("".join(
-                f"deb [signed-by={keyring}] https://mirrors.kernel.org/ubuntu/ {suite} main universe restricted multiverse\n"
-                for suite in ("noble", "noble-updates", "noble-security", "noble-backports")
-            ))
-            lists = "/var/lib/apt/lists/toefl-ci-fallback"
-            run("apt-fallback-directory", ["sudo", "install", "-d", "-m", "0755", lists])
-            fallback = apt + ["-o", f"Dir::Etc::sourcelist={sources}",
-                              "-o", "Dir::Etc::sourceparts=-", "-o", f"Dir::State::lists={lists}",
-                              "-o", "Acquire::AllowInsecureRepositories=false"]
-            run("apt-fallback-update", fallback + ["update", "-o", "APT::Update::Error-Mode=any"],
-                timeout=300)
-            run("native-libraries-fallback", fallback + ["install", "-y", "--no-install-recommends"]
-                + libraries, timeout=600)
-            report["native_libraries_source"] = "alternate Ubuntu archive (authenticated)"
+        report["native_libraries_source"] = install_native_libraries(run, temp, evidence)
         runtime = components["python"]["runtime_artifact"]
         archive = temp / "python.tar.gz"
         url = ("https://github.com/astral-sh/python-build-standalone/releases/download/"
