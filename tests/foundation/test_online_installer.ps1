@@ -326,6 +326,26 @@ try {
         (Get-Content -LiteralPath ($internal + '.sha256') -Raw).Split(' ')[0] -ine (Get-FileHash -LiteralPath $internal).Hash) {
         throw 'Internal online installer output or checksum invalid.'
     }
+    . (Join-Path $PSScriptRoot '../../product/windows/Test Official Manual Setup.ps1')
+    $manualTag = 'internal-setup-' + ('a' * 12)
+    $manualHash = (Get-FileHash -LiteralPath $payload).Hash.ToLowerInvariant()
+    $manualAsset = [pscustomobject]@{name='TOEFL-House-ERP-Setup.exe';state='uploaded';
+        browser_download_url=('https://github.com/Frotan2/TOFEL-House-ERP/releases/download/'+$manualTag+'/TOEFL-House-ERP-Setup.exe');
+        digest=('sha256:'+$manualHash);size=(Get-Item -LiteralPath $payload).Length}
+    $manualRelease = [pscustomobject]@{tag_name=$manualTag;draft=$false;published_at='2026-12-08T00:00:00Z';prerelease=$true;assets=@($manualAsset)}
+    $manualIdentity = Get-OfficialManualSetupIdentity $manualRelease $manualTag
+    Assert-OfficialManualSetupBytes $payload $manualIdentity
+    $manualAsset.digest = 'sha256:' + ('0'*64)
+    $badIdentity = Get-OfficialManualSetupIdentity $manualRelease $manualTag
+    $manualRefused = $false
+    try { Assert-OfficialManualSetupBytes $payload $badIdentity } catch { $manualRefused = $true }
+    if (-not $manualRefused) { throw 'Manual Setup accepted a differing official asset digest.' }
+    $manualAsset.digest = 'sha256:' + $manualHash
+    $manualAsset.browser_download_url = 'https://example.com/TOEFL-House-ERP-Setup.exe'
+    $manualRefused = $false
+    try { $null = Get-OfficialManualSetupIdentity $manualRelease $manualTag } catch { $manualRefused = $true }
+    if (-not $manualRefused) { throw 'Manual Setup accepted an unrelated release host.' }
+    Write-Host 'Manual Setup independent official metadata and SHA contract PASS (synthetic, no install).'
     Write-Host 'Smart online setup: download, cache, range resume, SHA refusal PASS.'
 } finally {
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
