@@ -43,6 +43,24 @@ class UpdateWorkflowTests(unittest.TestCase):
         # Both buttons must be disabled while any operation is running.
         self.assertIn("$copyStatusButton, $updateButton, $installUpdateButton", GUI)
 
+    def test_internal_update_enrollment_is_separate_and_guarded(self):
+        self.assertIn('New-LauncherButton "Configure Updates"', GUI)
+        self.assertIn("'-Action','Configure'", GUI)
+        self.assertIn('if ($Action -eq "Configure") { Show-InstituteUpdateCenter; exit 0 }', UPDATE)
+        section = UPDATE[UPDATE.index("function Invoke-InstituteUpdateEnrollment"):
+                         UPDATE.index("function Show-InstituteUpdateCenter")]
+        self.assertIn("Get-InstitutePublicTrustBytes $Path $Fingerprint", section)
+        self.assertIn("Assert-LocalDockerEngine", section)
+        self.assertIn("'--network','none','--read-only'", section)
+        self.assertIn("manifest[\"production_authorization\"] == \"AUTHORIZED\"", section)
+        self.assertLess(section.index("TH_INSTITUTE_CHANNEL_VERIFIED"),
+                        section.index("Publish-InstituteConfigurationFile $trustStorePath"))
+        self.assertLess(section.index("Publish-InstituteConfigurationFile $trustStorePath"),
+                        section.index("Publish-InstituteConfigurationFile $channelPath"))
+        self.assertIn("Existing trusted keys will not be overwritten", UPDATE)
+        self.assertIn("Public trust fingerprint does not match", UPDATE)
+        self.assertNotIn("Invoke-UpdateInstall", section)
+
     def test_gui_update_messages_match_the_english_only_catalogue(self):
         self.assertIn('function Get-UpdaterText', GUI)
         self.assertIn('$catalog.language -cne "en"', GUI)

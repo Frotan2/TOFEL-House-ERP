@@ -99,6 +99,17 @@ requirements are verified. Internal prerelease EXEs are not update bundles.
 
 ### One-time institute key and channel preparation
 
+On a newly qualified internal Windows installation, the launcher now offers
+**Advanced settings → Configure Updates**. Select the independently retained
+public `trust-store.json` and enter its recorded SHA-256 fingerprint. The
+installed engine verifies the published stable index and signed manifest in
+an isolated container before enabling the channel. The private key is never
+selected. Existing trusted keys and Owner servicing policies are not replaced.
+The dialog does not install a release or authorize a migration. A fully signed,
+authorized stable release must actually be published first; if missing, the
+channel stays disabled. Existing installations without this launcher require
+an independently qualified servicing transition, not reinstallation.
+
 On the institute's trusted release workstation (outside the public repository),
 run `python tools/release/create_update_bundle.py init-institute-key --out <new-private-local-folder>`.
 The tool prompts twice for a passphrase, creates an encrypted RSA-3072 private
