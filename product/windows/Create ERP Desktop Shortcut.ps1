@@ -1,8 +1,8 @@
 # Create or repair the TOEFL House ERP shortcuts for this Windows account.
 #
-# Daily access must be instant: the desktop shortcut now starts the installed
-# application through the same verified Setup that installed it (Setup -Open),
-# never a second installer run and never a separate maintenance window.
+# One product, one installation. Daily access and maintenance stay separate:
+# the daily link starts the installed ERP and opens it; the management link is
+# the only place that offers install, repair, backup and status.
 param([string]$SetupPath = "")
 $ErrorActionPreference = 'Stop'
 
@@ -28,7 +28,8 @@ function Get-SetupPath([string]$Explicit) {
 }
 
 function Set-VerifiedShortcut([string]$Path, [string]$Target, [string]$Arguments,
-                              [string]$WorkingDirectory, [string]$Description, [string]$Icon) {
+                              [string]$WorkingDirectory, [string]$Description, [string]$Icon,
+                              [string]$UnexpectedMessage) {
     $shell = New-Object -ComObject WScript.Shell
     if (Test-Path -LiteralPath $Path) {
         $item = Get-Item -LiteralPath $Path -Force
@@ -39,7 +40,7 @@ function Set-VerifiedShortcut([string]$Path, [string]$Target, [string]$Arguments
         # Only ever update a shortcut that already belongs to this product.
         if ($existing.TargetPath -ine $Target -or $existing.Arguments -cne $Arguments) {
             if ($existing.Description -notmatch 'TOEFL House ERP') {
-                throw 'An unrelated shortcut was preserved.'
+                throw $UnexpectedMessage
             }
         }
     }
@@ -66,31 +67,57 @@ try {
     }
     $icon = Join-Path $root 'product\windows\toefl-house.ico'
     $setupFolder = Split-Path -Parent $setup
+    $windows = Join-Path $root 'product\windows'
+    $managementPowerShell = Join-Path $windows 'TOEFL House ERP.ps1'
 
-    # Daily access. -Open starts the services only when they are stopped and
-    # then opens the browser; a running ERP opens immediately.
-    Set-VerifiedShortcut (Join-Path $desktop 'TOEFL House ERP.lnk') $setup '-Open' `
-        $setupFolder 'Open the installed TOEFL House ERP' $icon
-    # Maintenance keeps its own shortcut so daily use never shows setup choices.
-    Set-VerifiedShortcut (Join-Path $desktop 'TOEFL House ERP - Management.lnk') $setup '' `
-        $setupFolder 'Manage TOEFL House ERP: update, repair, backup and status' $icon
+    # Daily access goes through the installed Setup's own open action: it
+    # starts the services only when they are stopped, waits for verified
+    # readiness and then opens the ERP. A running ERP opens immediately.
+    Set-VerifiedShortcut (Join-Path $desktop 'TOEFL House ERP.lnk') $setup '"-Open"' `
+        $setupFolder 'Open the installed TOEFL House ERP' $icon `
+        'An unrelated shortcut was preserved.'
+
+    # Management is the only place that offers install, update, repair,
+    # backup and status. It runs the installed launcher, never a second Setup.
+    $manage = $null
+    if (Test-Path -LiteralPath $managementPowerShell -PathType Leaf) {
+        $shell = New-Object -ComObject WScript.Shell
+        $managePath = Join-Path $desktop 'TOEFL House ERP - Management.lnk'
+        if (Test-Path -LiteralPath $managePath) {
+            $existing = $shell.CreateShortcut($managePath)
+            if ($existing.Description -notmatch 'TOEFL House ERP') {
+                throw 'An unrelated management shortcut was preserved.'
+            }
+        }
+        $manage = $shell.CreateShortcut($managePath)
+        $manage.TargetPath = $managementPowerShell
+        $manage.Arguments = '-Management'
+        $manage.WorkingDirectory = $windows
+        $manage.Description = 'Manage TOEFL House ERP: update, repair, backup and status'
+        if (Test-Path -LiteralPath $icon -PathType Leaf) { $manage.IconLocation = $icon + ',0' }
+        $manage.Save()
+    }
 
     $programs = [Environment]::GetFolderPath('Programs')
     if ($programs -and (Test-Path -LiteralPath $programs -PathType Container)) {
-        Set-VerifiedShortcut (Join-Path $programs 'TOEFL House ERP.lnk') $setup '-Open' `
-            $setupFolder 'Open the installed TOEFL House ERP' $icon
+        Set-VerifiedShortcut (Join-Path $programs 'TOEFL House ERP.lnk') $setup '"-Open"' `
+            $setupFolder 'Open the installed TOEFL House ERP' $icon `
+            'An unrelated shortcut was preserved.'
     }
 
+    # An old sign-in shortcut is inspected before it is ever removed.
     $startup = [Environment]::GetFolderPath('Startup')
     if ($startup -and (Test-Path -LiteralPath $startup -PathType Container)) {
-        # Sign-in start used to launch a second console. Daily access now waits
-        # for the owner to open ERP, so stale startup links are removed.
-        $stale = Join-Path $startup 'TOEFL House ERP - Start at sign-in.lnk'
-        if (Test-Path -LiteralPath $stale -PathType Leaf) {
-            $item = Get-Item -LiteralPath $stale -Force
+        foreach ($name in @('TOEFL House ERP - Start at sign-in.lnk', 'TOEFL House ERP.lnk')) {
+            $stale = Join-Path $startup $name
+            if (-not (Test-Path -LiteralPath $stale -PathType Leaf)) { continue }
             $shell = New-Object -ComObject WScript.Shell
             $link = $shell.CreateShortcut($stale)
-            if ($link.Description -match 'TOEFL House ERP') { Remove-Item -LiteralPath $stale -Force }
+            # Daily use waits for the owner to open ERP; only this product's own
+            # sign-in link is removed, and only when it is recognisably ours.
+            if ($link.Description -match 'TOEFL House ERP' -or $link.TargetPath -match 'TOEFL House ERP') {
+                Remove-Item -LiteralPath $stale -Force
+            }
         }
     }
     Write-Output '[TH_SHORTCUT] The TOEFL House ERP shortcuts are ready.'
