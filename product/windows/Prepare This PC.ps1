@@ -47,6 +47,28 @@ if ($Preflight) {
     }
 }
 
+# Resolve each redirect before issuing the next request. The catalog already
+# pins the initial Microsoft/Docker URL and the final bytes and signature.
+function Get-PrerequisiteRedirect([Uri]$Origin, [Uri]$Current, [string]$Location) {
+    $next = $null
+    if (-not $Location -or -not [Uri]::TryCreate($Current, $Location, [ref]$next) -or
+        $next.Scheme -cne $Origin.Scheme -or
+        ($Origin.Scheme -ceq 'https' -and -not $next.IsDefaultPort) -or
+        $next.UserInfo -or $next.Fragment) {
+        throw 'Unsafe prerequisite redirect.'
+    }
+    # Production always starts on HTTPS. Loopback HTTP is used only by the
+    # isolated transport fixture; it may not leave its original authority.
+    if ($Origin.Scheme -ceq 'http') {
+        if (-not $Origin.IsLoopback -or $next.Authority -cne $Origin.Authority) {
+            throw 'Insecure prerequisite redirect.'
+        }
+    } elseif ($Origin.Scheme -cne 'https') {
+        throw 'Unsupported prerequisite transport.'
+    }
+    return $next
+}
+
 # Resume partial transfers inside this invocation. Production callers admit only
 # pinned HTTPS vendor URLs and verify the full hash and Authenticode publisher.
 function Receive-PrerequisiteFile([Uri]$Uri, [string]$Path) {
@@ -60,18 +82,32 @@ function Receive-PrerequisiteFile([Uri]$Uri, [string]$Path) {
         $offset = $item.Length
         if ($offset -ge $limit) { throw 'Prerequisite download exceeds the supported size.' }
     }
-    $request = [Net.HttpWebRequest]::Create($Uri)
-    $request.Timeout = 60000
-    $request.ReadWriteTimeout = 60000
-    $request.AllowAutoRedirect = $true
-    $request.MaximumAutomaticRedirections = 8
-    if ($offset -gt 0) { $request.AddRange($offset) }
     $response = $null
+    $previousProtocol = [Net.ServicePointManager]::SecurityProtocol
     $inputStream = $null
     $outputStream = $null
     try {
+        if ($Uri.Scheme -ceq 'https') {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        }
+        $current = $Uri
         try {
-            $response = $request.GetResponse()
+            for ($hop = 0; ; $hop++) {
+                $request = [Net.HttpWebRequest]::Create($current)
+                $request.Timeout = 60000
+                $request.ReadWriteTimeout = 60000
+                $request.AllowAutoRedirect = $false
+                if ($offset -gt 0) { $request.AddRange($offset) }
+                $response = $request.GetResponse()
+                if ([int]$response.StatusCode -notin @(301, 302, 303, 307, 308)) { break }
+                try {
+                    if ($hop -ge 8) { throw 'Too many prerequisite redirects.' }
+                    $current = Get-PrerequisiteRedirect $Uri $current $response.Headers['Location']
+                } finally {
+                    $response.Dispose()
+                    $response = $null
+                }
+            }
         } catch [Net.WebException] {
             $failed = $_.Exception.Response
             if ($null -ne $failed) {
@@ -129,6 +165,7 @@ function Receive-PrerequisiteFile([Uri]$Uri, [string]$Path) {
         if ($null -ne $outputStream) { $outputStream.Dispose() }
         if ($null -ne $inputStream) { $inputStream.Dispose() }
         if ($null -ne $response) { $response.Dispose() }
+        [Net.ServicePointManager]::SecurityProtocol = $previousProtocol
     }
 }
 

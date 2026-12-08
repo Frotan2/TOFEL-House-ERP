@@ -48,13 +48,14 @@ try {
     $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($prepareSource, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count) { throw 'Prerequisite script has syntax errors.' }
-    $transfer = $ast.Find({
-        param($node)
-        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-            $node.Name -ceq 'Receive-PrerequisiteFile'
-    }, $false)
-    if ($null -eq $transfer) { throw 'Prerequisite transfer function missing.' }
-    . ([scriptblock]::Create($transfer.Extent.Text))
+    foreach ($functionName in @('Get-PrerequisiteRedirect','Receive-PrerequisiteFile')) {
+        $transfer = @($ast.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+        }, $true) | Where-Object { $_.Name -ceq $functionName })
+        if ($transfer.Count -ne 1) { throw 'Prerequisite transfer function missing.' }
+        . ([scriptblock]::Create($transfer[0].Extent.Text))
+    }
     $vendorPath = Join-Path $work 'vendor-fixture.bin'
     Receive-PrerequisiteFile ([Uri]$url) $vendorPath
     if ((Get-FileHash $vendorPath).Hash -ine $hash) { throw 'Prerequisite full transfer failed.' }
@@ -74,7 +75,34 @@ try {
     }
     Receive-PrerequisiteFile ([Uri]$url) $vendorPath
     if ((Get-FileHash $vendorPath).Hash -ine $hash) { throw 'Prerequisite retry failed.' }
-    Write-Host 'Prerequisite download: full, range resume and stale partial recovery PASS.'
+    # Test a real broken response, then resume its saved bytes through a redirect.
+    [IO.File]::Delete($vendorPath)
+    $refused = $false
+    try { Receive-PrerequisiteFile ([Uri]($url -replace '/setup$','/interrupt')) $vendorPath }
+    catch { $refused = $true }
+    if (-not $refused -or -not (Test-Path -LiteralPath $vendorPath) -or
+        (Get-Item -LiteralPath $vendorPath).Length -le 0 -or
+        (Get-Item -LiteralPath $vendorPath).Length -ge $data.Length) {
+        throw 'Interrupted prerequisite download did not retain partial bytes.'
+    }
+    $saved = (Get-Item -LiteralPath $vendorPath).Length
+    Receive-PrerequisiteFile ([Uri]($url -replace '/setup$','/redirect')) $vendorPath
+    if ((Get-FileHash $vendorPath).Hash -ine $hash -or
+        @([IO.File]::ReadAllLines($logFile))[-1] -cne ('bytes=' + $saved + '-')) {
+        throw 'Redirect lost the prerequisite resume range.'
+    }
+    # If the server ignores Range, overwrite rather than append.
+    [IO.File]::WriteAllBytes($vendorPath, [byte[]]($data[0..65535]))
+    Receive-PrerequisiteFile ([Uri]($url -replace '/setup$','/ignore-range')) $vendorPath
+    if ((Get-FileHash $vendorPath).Hash -ine $hash) { throw 'Ignored range corrupted prerequisite file.' }
+    $secureOrigin = [Uri]'https://github.com/microsoft/WSL/releases/download/v1/wsl.msi'
+    foreach ($bad in @('http://github.com/unsafe','https://user@github.com/unsafe','https://github.com:8443/unsafe')) {
+        $refused = $false
+        try { $null = Get-PrerequisiteRedirect $secureOrigin $secureOrigin $bad }
+        catch { $refused = $true }
+        if (-not $refused) { throw 'Unsafe prerequisite redirect accepted.' }
+    }
+    Write-Host 'Prerequisite download: full, interruption, redirect, range resume and stale partial recovery PASS.'
     # GitHub update transport policy: no actual network, trusted keys or updates.
     $updateSource = Join-Path $PSScriptRoot '../../product/windows/Update TOEFL House ERP.ps1'
     $updateErrors = $null
@@ -109,6 +137,10 @@ try {
     try { $null = Get-InstituteReleaseRedirect $origin $storage 'https://objects.githubusercontent.com/other' }
     catch { $refused = $true }
     if (-not $refused) { throw 'Asset storage was permitted to redirect again.' }
+    $refused = $false
+    try { $null = Get-InstituteReleaseRedirect $tag $tag '/Frotan2/TOFEL-House-ERP/releases/download/v2.0.0/index.json' }
+    catch { $refused = $true }
+    if (-not $refused) { throw 'Pinned release redirected to a different tag.' }
     Write-Host 'Institute GitHub release redirect policy PASS.'
     function Build([string]$name, [string]$sha) {
         $plan = Join-Path $work ($name + '.txt')

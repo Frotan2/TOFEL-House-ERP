@@ -652,6 +652,12 @@ function Get-InstituteReleaseRedirect([Uri]$Origin, [Uri]$Current, [string]$Loca
         throw 'Unsafe release redirect.'
     }
     if ($next.Host -ceq 'github.com') {
+        # Only the unpinned latest alias may resolve to a tagged URL.
+        # A fixed tag must never be redirected to a different release.
+        if ($Origin.AbsolutePath -cnotlike '/Frotan2/TOFEL-House-ERP/releases/latest/download/*' -or
+            $Current.AbsoluteUri -cne $Origin.AbsoluteUri) {
+            throw 'A pinned release cannot change its tag.'
+        }
         if ($next.Query -or $next.AbsolutePath -cnotmatch '^/Frotan2/TOFEL-House-ERP/releases/download/[A-Za-z0-9._-]{1,128}/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$' -or
             $Matches[1] -cne $asset -or $next.AbsoluteUri -ceq $Current.AbsoluteUri) {
             throw 'Unexpected institute release target.'
