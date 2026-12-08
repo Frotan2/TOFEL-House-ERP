@@ -41,6 +41,14 @@ $null = [Management.Automation.Language.Parser]::ParseInput($command,[ref]$token
 if ($parseErrors.Count -ne 0) { throw 'Servicing command does not parse for an apostrophe-containing Windows profile.' }
 if (($command.Split(@('Get-AuthenticodeSignature'),[StringSplitOptions]::None).Count-1) -ne 3) { throw 'Existing launcher, setup and bridge publisher checks must all precede execution.' }
 if ($command.IndexOf('Get-AuthenticodeSignature') -gt $command.IndexOf('& ')) { throw 'New script execution precedes publisher verification.' }
+$unifiedDll = Join-Path $OutputRoot 'UnifiedSetupEntry.dll'
+& $csc '/nologo' '/target:library' '/define:OWNER_UNIFIED_SETUP' ('/out:'+$unifiedDll) '/r:System.Windows.Forms.dll' '/r:System.Drawing.dll' '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' $source
+if ($LASTEXITCODE -ne 0) { throw 'Unified installer entry did not compile.' }
+$unified = [Reflection.Assembly]::LoadFile($unifiedDll).GetType('CustomerSetup')
+if ($unified.GetMethod('UpgradeOnly').Invoke($null,@()) -or
+    -not $unified.GetMethod('SupportsEmbeddedServicing').Invoke($null,@())) {
+    throw 'Unified variant must support both fresh and protected existing routes.'
+}
 $fixture = Join-Path $OutputRoot 'empty-payload-fixture'
 New-Item -ItemType Directory -Path $fixture -Force | Out-Null
 if ([CustomerSetup]::HasServicingPayload($fixture)) { throw 'Empty factory payload must not service an existing site.' }
@@ -50,7 +58,19 @@ New-Item -ItemType Directory -Path $bootstrap,$release -Force | Out-Null
 foreach ($n in @('Service Existing TOEFL House ERP.ps1','Update TOEFL House ERP.ps1','Owner Host Servicing.ps1','bootstrap.json','bootstrap.sig.json','enrollment.json','enrollment.sig.json')) { [IO.File]::WriteAllText((Join-Path $bootstrap $n),'') }
 foreach ($n in @('index.json','update.json','update.json.sig','toefl-house-erp-app.tar')) { [IO.File]::WriteAllText((Join-Path $release $n),'') }
 if (-not [CustomerSetup]::HasServicingPayload($fixture)) { throw 'Complete entry inventory not recognized.' }
-[IO.File]::Delete((Join-Path $bootstrap 'enrollment.sig.json'))
+[IO.File]::WriteAllText((Join-Path $release 'customer-release.json'),'factory authority fixture')
+[IO.File]::WriteAllText((Join-Path $release 'release-manifest.json'),'factory manifest fixture')
+[CustomerSetup]::RemoveStagedServicingInputs($fixture)
+if ((Test-Path -LiteralPath $bootstrap) -or (Test-Path -LiteralPath (Join-Path $release 'update.json')) -or
+    -not (Test-Path -LiteralPath (Join-Path $release 'toefl-house-erp-app.tar')) -or
+    -not (Test-Path -LiteralPath (Join-Path $release 'customer-release.json')) -or
+    -not (Test-Path -LiteralPath (Join-Path $release 'release-manifest.json'))) {
+    throw 'Fresh branch leaked owner transition files or removed factory evidence.'
+}
+[IO.Directory]::CreateDirectory($bootstrap) | Out-Null
+foreach ($n in @('Service Existing TOEFL House ERP.ps1','Update TOEFL House ERP.ps1','Owner Host Servicing.ps1','bootstrap.json','bootstrap.sig.json','enrollment.json')) { [IO.File]::WriteAllText((Join-Path $bootstrap $n),'') }
+foreach ($n in @('index.json','update.json','update.json.sig')) { [IO.File]::WriteAllText((Join-Path $release $n),'') }
+# Enrollment signature deliberately absent: refusal must persist.
 if ([CustomerSetup]::HasServicingPayload($fixture)) { throw 'Unsigned enrollment must not qualify for the servicing entry.' }
 [ordered]@{status='PASS_NEW_NATIVE_EXISTING_SITE_ENTRY';checks=9;compiler='Windows .NET Framework 4 CSC';apostrophe_profile_command_parsed=$true;three_publisher_checks_before_execution=$true;execution_policy_override_absent=$true;missing_signed_enrollment_refused=$true;application_or_installer_executed=$false;database_or_services_or_keys_changed=$false}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $OutputRoot 'result.json') -Encoding utf8
 Get-Content -LiteralPath (Join-Path $OutputRoot 'result.json') -Raw

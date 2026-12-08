@@ -40,7 +40,7 @@ public class CustomerSetup {
             if (!existing) throw new Exception("This upgrade is for an existing ERP only. Use the fresh Setup on an empty PC.");
             if (onlineInstall) throw new Exception("An owner upgrade cannot create a new installation.");
 #endif
-#if INTERNAL_UNSIGNED_SETUP
+#if INTERNAL_UNSIGNED_SETUP || OWNER_UNIFIED_SETUP
             if (!existing && !serviceRequested && !onlineInstall && !ConfirmFreshInstallation()) return;
 #endif
             if (serviceRequested && !existing)
@@ -95,7 +95,7 @@ public class CustomerSetup {
                         MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                         return;
                 }
-#if INTERNAL_UNSIGNED_SETUP
+#if INTERNAL_UNSIGNED_SETUP || OWNER_UNIFIED_SETUP
                 if (!existing) {
                     var drive = new DriveInfo(Path.GetPathRoot(localAppData));
                     if (!drive.IsReady) throw new Exception("The Windows installation drive is unavailable.");
@@ -165,6 +165,13 @@ public class CustomerSetup {
                     Launch(target, false);
                     return;
                 }
+#if OWNER_UNIFIED_SETUP
+                // The owner-specific existing-site transition belongs to the
+                // installer only, never to a newly initialized site. Remove
+                // only the fixed staging paths; keep the factory image and
+                // its original release authorization and checksums.
+                RemoveStagedServicingInputs(extracted);
+#endif
                 File.WriteAllText(Path.Combine(extracted, ".payload-sha256"), digest);
                 input.Position = 0;
                 using (SHA256 hash = SHA256.Create()) {
@@ -184,6 +191,17 @@ public class CustomerSetup {
             try { if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* An interrupted staging directory is never published. */ }
         }
     }
+    public static void RemoveStagedServicingInputs(string extracted) {
+        string product = Path.Combine(extracted, "product");
+        string bootstrap = Path.Combine(product, "updates", "bootstrap");
+        if (Directory.Exists(bootstrap)) Directory.Delete(bootstrap, true);
+        foreach (string name in new string[] {
+            "index.json", "update.json", "update.json.sig", "toefl-house-erp-host.zip" }) {
+            string path = Path.Combine(product, "release", name);
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     public static bool UpgradeOnly() {
 #if OWNER_UPGRADE_ONLY
         return true;

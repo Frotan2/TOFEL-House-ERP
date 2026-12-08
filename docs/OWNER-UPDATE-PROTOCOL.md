@@ -179,3 +179,19 @@ It still requires physical old-to-new acceptance, and an older unsigned
 installation that has no authenticated publisher needs a separately reviewed
 owner enrollment transition. Do not label an unsigned factory EXE as this
 upgrade or claim this builder alone qualifies actual upgrades.
+
+### Unified private institute Setup
+
+The manual builder accepts an optional already authorized, independently
+SHA-256-identified factory EXE (`-FactorySetup`, `-FactorySetupSHA256`). It
+checks its enrolled publisher, exact payload hash and safe extraction, then
+requires the factory and servicing image bytes to be identical. The unified
+EXE chooses the existing-install branch or the ordinary fresh-install branch;
+no automatic update channel is needed for the embedded manual bundle. Fresh
+installation discards only the staging copy of owner transition material,
+retaining original factory authorization. This owner-bound installer is
+private, never a public GitHub asset. This is an intermediate implementation:
+legacy unsigned installations cannot use the existing certificate-bound bridge,
+and the new official-release-digest manual authority plus transactional
+migration and rollback must still be implemented and qualified before the
+requested certificate-free experience is ready.

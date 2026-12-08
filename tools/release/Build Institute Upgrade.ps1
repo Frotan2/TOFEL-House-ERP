@@ -5,7 +5,11 @@ param(
     [Parameter(Mandatory=$true)][string]$Bootstrap,
     [Parameter(Mandatory=$true)][string]$Release,
     [Parameter(Mandatory=$true)][string]$OutputExe,
-    [Parameter(Mandatory=$true)][string]$TimestampServer
+    [Parameter(Mandatory=$true)][string]$TimestampServer,
+    # Optional exact, already authorized factory Setup for the same target
+    # image. Including it yields one installer for new and existing PCs.
+    [string]$FactorySetup = '',
+    [string]$FactorySetupSHA256 = ''
 )
 $ErrorActionPreference = 'Stop'
 $publisher = 'C7A6E773E0F6FA66C8CA0F4EC2E9A0C1931D1722'
@@ -56,6 +60,10 @@ function Assert-SignedDocument([string]$Path,[string]$Signature,[string]$Type) {
         }
     } finally { $rsa.Dispose() }
 }
+if ([bool]$FactorySetup -ne [bool]$FactorySetupSHA256 -or
+    ($FactorySetupSHA256 -and $FactorySetupSHA256 -cnotmatch '^[a-f0-9]{64}$')) {
+    throw 'Supply both the exact factory Setup and its independently recorded SHA-256, or neither.'
+}
 $stage = Join-Path (Split-Path -Parent $output) ('.th-upgrade-build-' + [guid]::NewGuid().ToString('N'))
 $partial = $output + '.part-' + [guid]::NewGuid().ToString('N') + '.exe'
 [void][IO.Directory]::CreateDirectory($stage)
@@ -63,6 +71,64 @@ try {
     $kit = Join-Path $stage 'kit'
     $boot = Join-Path $kit 'product/updates/bootstrap'
     $rel = Join-Path $kit 'product/release'
+    $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    $source = Join-Path $PSScriptRoot 'windows/CustomerSetup.cs'
+    if ($FactorySetup) {
+        # Verify the original signed factory EXE and copy its bounded archive
+        # using the same path-safe extractor as the actual Windows installer.
+        $factory = Get-Item -LiteralPath $FactorySetup -Force
+        if ($factory.PSIsContainer -or ($factory.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-FileHash -LiteralPath $factory.FullName).Hash.ToLowerInvariant() -cne $FactorySetupSHA256) {
+            throw 'The independently identified factory installer differs.'
+        }
+        Assert-Publisher $factory.FullName
+        $extractor = Join-Path $stage 'factory-extractor.dll'
+        & $compiler /nologo /target:library /platform:x64 ("/out:"+$extractor) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll $source
+        if ($LASTEXITCODE -ne 0) { throw 'Factory extractor compilation failed.' }
+        Add-Type -Path $extractor
+        $factoryZip = Join-Path $stage 'factory.zip'
+        $locked = [IO.File]::Open($factory.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        try {
+            $algorithm = [Security.Cryptography.SHA256]::Create()
+            try {
+                if ([BitConverter]::ToString($algorithm.ComputeHash($locked)).Replace('-','').ToLowerInvariant() -cne $FactorySetupSHA256) {
+                    throw 'Factory installer bytes changed.'
+                }
+            } finally { $algorithm.Dispose() }
+            $footer = [CustomerSetup]::FindFooter($locked)
+            $locked.Position = $footer
+            $reader = [IO.BinaryReader]::new($locked,[Text.Encoding]::UTF8,$true)
+            try {
+                if ([Text.Encoding]::ASCII.GetString($reader.ReadBytes(8)) -cne 'THSETUP1') { throw 'Invalid factory payload.' }
+                $length = $reader.ReadInt64()
+                $expected = [BitConverter]::ToString($reader.ReadBytes(32)).Replace('-','').ToLowerInvariant()
+            } finally { $reader.Dispose() }
+            if ($length -lt 1 -or $length -gt $footer) { throw 'Invalid factory payload length.' }
+            $locked.Position = $footer - $length
+            $target = [IO.File]::Create($factoryZip)
+            try {
+                $buffer = New-Object byte[] 1048576
+                $left = $length
+                while ($left -gt 0) {
+                    $read = $locked.Read($buffer,0,[int][Math]::Min($buffer.Length,$left))
+                    if ($read -le 0) { throw 'Truncated factory payload.' }
+                    $target.Write($buffer,0,$read)
+                    $left -= $read
+                }
+            } finally { $target.Dispose() }
+            if ((Get-FileHash -LiteralPath $factoryZip).Hash.ToLowerInvariant() -cne $expected) {
+                throw 'Factory payload integrity failed.'
+            }
+        } finally { $locked.Dispose() }
+        [void][IO.Directory]::CreateDirectory($kit)
+        [CustomerSetup]::ExtractPayload($factoryZip,$kit)
+        [IO.File]::Delete($factoryZip)
+        if (Test-Path -LiteralPath (Join-Path $kit 'product/data')) { throw 'Factory package must not contain institute data.' }
+        if (Test-Path -LiteralPath $boot) { throw 'Factory package already contains owner-specific servicing material.' }
+        foreach ($name in @('product/windows/TOEFL House ERP.ps1','product/release/customer-release.json','product/release/customer-release.sig.json')) {
+            $null = Get-OrdinaryInput $kit $name 1048576
+        }
+    }
     [void][IO.Directory]::CreateDirectory($boot)
     [void][IO.Directory]::CreateDirectory($rel)
     $bootFiles = @('Service Existing TOEFL House ERP.ps1','Update TOEFL House ERP.ps1','Owner Host Servicing.ps1',
@@ -81,7 +147,15 @@ try {
     foreach ($name in @('index.json','update.json','update.json.sig','toefl-house-erp-app.tar','toefl-house-erp-host.zip')) {
         $limit = if ($name.EndsWith('.tar')) { 32GB } elseif ($name.EndsWith('.zip')) { 16MB } else { 262144 }
         $file = Get-OrdinaryInput $releaseRoot $name $limit
-        [IO.File]::Copy($file.FullName,(Join-Path $rel $name),$false)
+        $destination = Join-Path $rel $name
+        if (Test-Path -LiteralPath $destination) {
+            # One exact image, never two conflicting fresh/update copies.
+            if ($name -cne 'toefl-house-erp-app.tar' -or
+                (Get-Item -LiteralPath $destination).Length -ne $file.Length -or
+                (Get-FileHash -LiteralPath $destination).Hash -cne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+                throw 'Factory and upgrade payloads are not the same target.'
+            }
+        } else { [IO.File]::Copy($file.FullName,$destination,$false) }
     }
     Assert-SignedDocument (Join-Path $boot 'bootstrap.json') (Join-Path $boot 'bootstrap.sig.json') 'toefl-house-erp-host-servicing-bootstrap-signature'
     Assert-SignedDocument (Join-Path $boot 'enrollment.json') (Join-Path $boot 'enrollment.sig.json') 'toefl-house-erp-owner-update-enrollment-signature'
@@ -122,8 +196,8 @@ try {
         }
     } finally { $zip.Dispose() }
     $stub = Join-Path $stage 'stub.exe'
-    $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    & $compiler /nologo /target:winexe /platform:x64 /define:OWNER_UPGRADE_ONLY ("/out:"+$stub) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $PSScriptRoot 'windows/CustomerSetup.cs')
+    $variant = if ($FactorySetup) { '/define:OWNER_UNIFIED_SETUP' } else { '/define:OWNER_UPGRADE_ONLY' }
+    & $compiler /nologo /target:winexe /platform:x64 $variant ("/out:"+$stub) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $PSScriptRoot 'windows/CustomerSetup.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Upgrade installer compilation failed.' }
     $stream = [IO.File]::Create($partial)
     try {
@@ -147,7 +221,11 @@ try {
     $checksum = (Get-FileHash -LiteralPath $partial).Hash.ToLowerInvariant()
     [IO.File]::Move($partial,$output)
     [IO.File]::WriteAllText(($output+'.sha256'),($checksum+'  '+[IO.Path]::GetFileName($output)+[Environment]::NewLine))
-    Write-Output 'Manual upgrade EXE built from authenticated inputs. Existing-site acceptance is still required.'
+    if ($FactorySetup) {
+        Write-Output 'One private institute Setup built: fresh install and authenticated manual upgrade. Existing-site acceptance is still required.'
+    } else {
+        Write-Output 'Manual upgrade EXE built from authenticated inputs. Existing-site acceptance is still required.'
+    }
 } finally {
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
