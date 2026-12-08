@@ -6,43 +6,30 @@ on:
 jobs:
   probe:
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
-      - name: MariaDB and uid-1000 on a Windows-backed bind
+      - uses: actions/checkout@v4
+      - name: Composer
         shell: pwsh
         run: |
           function Note($k, $v) { Write-Output ("::warning title=PROBE-$k::" + (($v | Out-String) -replace "`r","" -replace "`n"," | ")) }
           $lines = @(
             'set -x'
             'apt-get update -qq >/dev/null 2>&1'
-            'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null 2>&1'
+            'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-compose-v2 util-linux >/dev/null 2>&1'
             'nohup dockerd -H unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &'
-            'sleep 10'
-            'docker info --format "{{.OSType}} {{.Driver}}" || true'
-            'WINROOT=/mnt/c/thaccept'
-            'rm -rf /mnt/c/thaccept; mkdir -p $WINROOT/sites $WINROOT/logs $WINROOT/mdb'
-            'echo "--- 9p write/perm test as uid 1000 ---"'
-            'docker run --rm --user 1000:1000 -v $WINROOT/sites:/sites alpine sh -c "id; echo hello > /sites/f.txt; chmod 700 /sites/f.txt; ls -l /sites; cat /sites/f.txt" 2>&1 | tail -8'
-            'ls -l $WINROOT/sites'
-            'echo "--- mariadb on windows-backed bind ---"'
-            'docker run -d --name m1 -e MARIADB_ROOT_PASSWORD=x -v $WINROOT/mdb:/var/lib/mysql mariadb:11.8.9 2>&1 | tail -2'
-            'sleep 50'
-            'docker ps -a --format "{{.Names}} {{.Status}}"'
-            'docker logs m1 2>&1 | tail -15'
-            'echo "--- mariadb on named volume ---"'
-            'docker run -d --name m2 -e MARIADB_ROOT_PASSWORD=x -v thtest_db:/var/lib/mysql mariadb:11.8.9 2>&1 | tail -2'
-            'sleep 50'
-            'docker ps -a --format "{{.Names}} {{.Status}}"'
-            'echo "--- named-volume data root ownership ---"'
-            'docker run --rm -v thtest_db:/v alpine ls -ld /v'
-            'echo "--- compose from a windows-backed project dir ---"'
-            'mkdir -p $WINROOT/proj/data'
-            'printf "services:\n  t:\n    image: alpine\n    volumes:\n      - ./data:/data\n    command: sh -c \"echo compose-ok > /data/x; cat /data/x\"\n" > $WINROOT/proj/docker-compose.yml'
-            'cd $WINROOT/proj && docker compose up 2>&1 | tail -4; docker compose down 2>&1 | tail -1'
-            'cat /mnt/c/thaccept/proj/data/x 2>&1'
+            'for i in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 2; done'
+            'docker compose version || true'
+            'docker pull -q mariadb@sha256:2d2f4095530294735a857cfe22bb101e19b0849b416911c796ec4aa81b164a62 2>&1 | tail -2'
+            'docker pull -q redis@sha256:75934ddb37bfaebe3b4082ba673cac39f66495244134f33dd0a502ce03cdcd36 2>&1 | tail -2'
+            'docker run -d --name m3 -e MARIADB_ROOT_PASSWORD=x -v thtest3_db:/var/lib/mysql mariadb@sha256:2d2f4095530294735a857cfe22bb101e19b0849b416911c796ec4aa81b164a62 2>&1 | tail -1'
+            'sleep 40; docker ps --format "{{.Names}} {{.Status}}"'
+            'docker exec m3 mariadb -uroot -px -e "select version();"'
           )
-          $script = ($lines -join "`n")
-          $enc = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))
-          wsl --install -d Ubuntu --no-launch 2>&1 | Out-Null
+          $enc = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($lines -join "`n")))
           $out = wsl -d Ubuntu -u root -- bash -c "echo $enc | base64 -d > /tmp/p.sh; bash /tmp/p.sh 2>&1"
           Note 'result' $out
+      - name: write acceptance harness
+        shell: bash
+        run: |
+          python3 -c "print('placeholder')"
