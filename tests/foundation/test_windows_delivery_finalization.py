@@ -106,6 +106,52 @@ class InstalledImageIdentityTests(unittest.TestCase):
         self.assertLess(START.index("-VerifyLoadedImage"), START.index("docker compose up -d --no-build"))
 
 
+class DailyAccessTests(unittest.TestCase):
+    def test_daily_link_is_separate_from_management(self):
+        vbs = read_utf8(ROOT / "TOEFL House ERP.vbs")
+        shortcut = read_utf8(WINDOWS / "Create ERP Desktop Shortcut.ps1")
+        self.assertIn('command = command & " -DailyOpen"', vbs)
+        self.assertIn('"--manage"', vbs)
+        self.assertIn("TOEFL House ERP - Management.lnk", shortcut)
+        self.assertIn("An unrelated management shortcut was preserved.", shortcut)
+
+    def test_daily_open_requires_verified_local_identity_not_a_generic_page(self):
+        probe = GUI[GUI.index("function Get-DailyOpenState"):
+                    GUI.index("function Start-LauncherAction")]
+        for required in ("Assert-LocalDockerEngine", "Test-ExistingInstallation",
+                         "-VerifyLoadedImage -GetVerifiedWebContainer",
+                         "127.0.0.1:8000", "Test-ProductServicesReady",
+                         "return 'web-only'"):
+            self.assertIn(required, probe)
+        self.assertNotIn("compose up", probe)
+        self.assertNotIn("Start-LauncherAction", probe)
+        self.assertIn("No automatic installation was started.", GUI)
+        self.assertIn("Check System health before operational use.", GUI)
+
+    def test_legacy_launcher_and_new_management_launch_remain_compatible(self):
+        self.assertIn("TH_MANAGEMENT_LAUNCH", GUI)
+        for relative in ("CustomerSetup.cs", "OnlineSetup.cs"):
+            code = read_utf8(ROOT / "tools/release/windows" / relative)
+            self.assertIn('EnvironmentVariables["TH_MANAGEMENT_LAUNCH"] = "1"', code)
+        shortcut = read_utf8(WINDOWS / "Create ERP Desktop Shortcut.ps1")
+        self.assertIn("-Management", shortcut)
+        self.assertIn("$manage.TargetPath = $managementPowerShell", shortcut)
+        host_engine = read_utf8(ROOT / "product/update_engine.py")
+        host_observer = read_utf8(ROOT / "product/update_host.py")
+        host_apply = read_utf8(WINDOWS / "Owner Host Servicing.ps1")
+        for relative in ("windows/TOEFL House ERP.ps1","windows/Create ERP Desktop Shortcut.ps1","windows/Start TOEFL House ERP.cmd","windows/Test Existing Installation.ps1","windows/DAILY USE GUIDE.txt"):
+            for source in (host_engine, host_observer, host_apply):
+                self.assertIn(relative, source)
+
+    def test_ready_start_skips_compose_but_preserves_preflight(self):
+        fast = START.index("-VerifyLoadedImage -GetVerifiedWebContainer")
+        ready = START.index("if not errorlevel 1 goto :ready")
+        self.assertLess(START.index("Test Existing Installation.ps1"), fast)
+        self.assertLess(fast, ready)
+        self.assertLess(ready, START.index("docker compose up -d --no-build"))
+        self.assertIn("Product services are not ready:", EXISTING_PREFLIGHT)
+
+
 class OwnerHandbookDeliveryTests(unittest.TestCase):
     def test_gui_opens_the_handbook_read_only(self):
         self.assertIn('$handbookFile = Join-Path $PSScriptRoot "OWNER HANDBOOK.txt"', GUI)

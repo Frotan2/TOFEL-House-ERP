@@ -42,6 +42,12 @@ rem This check is read-only: it does not import, retag or download images.
 echo [TH_STAGE] Verifying the installed application image identity...
 powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0Verify Package Image.ps1" -VerifyLoadedImage
 if errorlevel 1 goto :imageidentityhold
+rem The already-running verified application needs no Compose restart.
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0Verify Package Image.ps1" -VerifyLoadedImage -GetVerifiedWebContainer >nul 2>nul
+if errorlevel 1 goto :composeup
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0Test Existing Installation.ps1" -CheckServices >nul 2>nul
+if not errorlevel 1 goto :ready
+:composeup
 rem The first installer secured activation storage. Daily Start must not rewrite its ACLs.
 echo [TH_STAGE] Starting the installed TOEFL House ERP...
 docker compose up -d --no-build
@@ -57,6 +63,7 @@ goto :ready
 set /a READY_TRIES-=1
 if %READY_TRIES% GTR 0 goto :waitready
 echo  TOEFL House ERP services did not all become ready within 10 minutes.
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0Test Existing Installation.ps1" -CheckServices
 goto :failed
 :ready
 echo [TH_STAGE] TOEFL House ERP is ready.

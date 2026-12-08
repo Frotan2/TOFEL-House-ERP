@@ -599,6 +599,7 @@ public sealed class OnlineSetup : Form {
             WorkingDirectory = target, UseShellExecute = false, CreateNoWindow = true
         };
         start.EnvironmentVariables.Remove("PSModulePath");
+        start.EnvironmentVariables["TH_MANAGEMENT_LAUNCH"] = "1";
         using (Process process = Process.Start(start)) {
             if (process == null || (process.WaitForExit(3000) && process.ExitCode != 0))
                 throw new InvalidDataException("Windows could not open the existing ERP. No installation was changed.");

@@ -27,7 +27,15 @@ CANDIDATES = (
     (215, "fix/linux-r2-scheduled-custody", "9cf4e2326c4781c00acceafb07c200230fe14956"),
     (216, "fix/linux-lightweight-trial-profile", "7fc633ad2a0a5f9303447438a4101d5934262b5e"),
     (217, "fix/windows-existing-setup-routing", "101127ea8ac3e3c3d643d1f05c19dde756cb8682"),
+    (221, "arena/db026c9c-tofel-house-erp", "c29a639dd2ad0aa98d26305d8bd0790381a08662"),
+    (222, "arena/37372035-tofel-house-erp", "f6a391faeb990edde7823b9dc6b5c11f5cdf5b6a"),
+    (223, "fix/windows-installer-resilience-20261208", "65d02a3429d49fdf4db9577369ab0ccb64e8fe0f"),
+    (224, "feat/institute-update-center-20261208", "f558b84a2c421c42569e7cc95ffc72fb1e57710b"),
+    (224, "fix/institute-update-center-qualification-20261208", "f558b84a2c421c42569e7cc95ffc72fb1e57710b"),
 )
+# The single qualification alias is exactly the same merged PR head.
+QUALIFICATION_ALIAS = CANDIDATES[-1]
+QUALIFICATION_PR_HEAD = CANDIDATES[-2][1]
 
 
 def api(method, path, payload=None, *, absent_ok=False):
@@ -68,11 +76,12 @@ def is_eligible(pr, expected, branch_ref, open_pulls):
         not pr.get("merged_at") or (pr.get("base") or {}).get("ref") != "main"):
         return False
     head = pr.get("head") or {}
-    if (head.get("repo") or {}).get("full_name") != REPO or head.get("ref") != branch or head.get("sha") != sha:
+    pr_branch = QUALIFICATION_PR_HEAD if expected == QUALIFICATION_ALIAS else branch
+    if (head.get("repo") or {}).get("full_name") != REPO or head.get("ref") != pr_branch or head.get("sha") != sha:
         return False
     if not branch_ref or branch_ref.get("ref") != "refs/heads/" + branch or (branch_ref.get("object") or {}).get("sha") != sha:
         return False
-    return not any((p.get("head") or {}).get("ref") == branch for p in open_pulls)
+    return not any((p.get("head") or {}).get("ref") in {branch, pr_branch} for p in open_pulls)
 
 
 def verified_tag(path, expected_sha):
@@ -138,13 +147,13 @@ def candidate_plan(main_sha):
     plan = []
     for expected in candidates:
         number, branch, sha = expected
-        pr = api("GET", "/pulls/" + str(number))
         current = api("GET", ref_path(branch), absent_ok=True)
         if branch not in inventory:
             # The branch-list and individual-ref endpoints may propagate a
             # successful prior deletion at different speeds. Require 404.
             verified_absent_branch(ref_path(branch))
             continue
+        pr = api("GET", "/pulls/" + str(number))
         if current is None:
             raise RuntimeError("Ref disappeared mid-inventory: " + branch)
         if not is_eligible(pr, expected, current, open_pulls):

@@ -40,7 +40,9 @@ class CustomerInstallerContract(unittest.TestCase):
         self.assertIn("shell.Run command, 0, False", SHORTCUT)
         self.assertIn("product\\windows\\TOEFL House ERP.ps1", SHORTCUT)
         self.assertIn("System.Windows.Forms", GUI)
-        self.assertIn("param([switch]$SmokeTest, [switch]$AutoInstall)", GUI)
+        self.assertIn("param([switch]$SmokeTest, [switch]$AutoInstall, [switch]$DailyOpen, [switch]$Management)", GUI)
+        self.assertIn('command = command & " -DailyOpen"', SHORTCUT)
+        self.assertIn('command = command & " -Management"', SHORTCUT)
         self.assertIn("Windows GUI controls initialized", GUI)
         for button in ('"Install"', '"Open / Start"', '"Repair"', '"Stop"',
                        '"Prepare This Computer"', '"View Administrator Login"',

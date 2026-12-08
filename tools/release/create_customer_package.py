@@ -49,6 +49,7 @@ ALLOWED_FILES = (
     "product/windows/Test Local Docker.ps1",
     "product/windows/Create ERP Desktop Shortcut.ps1",
     "product/windows/Test Existing Installation.ps1",
+    "product/windows/Test Official Manual Setup.ps1",
     # The official logo for the launcher window and the desktop shortcut.
     "product/windows/toefl-house.ico",
     "product/windows/toefl-house-logo.png",

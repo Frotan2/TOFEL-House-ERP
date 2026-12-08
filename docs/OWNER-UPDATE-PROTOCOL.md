@@ -152,3 +152,46 @@ hashes, restore report digest and host-service plan digest. Apply revalidates
 them, then consumes the existing durable request/transaction markers before
 mutation. New authenticated engine bytes must run; an unchanged engine inside
 the installed/candidate image cannot interpret this new policy.
+
+## Daily-access host servicing
+
+The authenticated host plan may now include the exact graphical launcher,
+startup script, existing-installation probe, shortcut creator and daily guide
+paths. The broker independently observes their old hashes; the signed plan
+binds the new hashes; host servicing preserves rollback copies and checks
+PowerShell publisher signatures. No general file or data paths are allowed.
+The upgraded graphical launcher also understands legacy no-argument desktop
+shortcuts; new Setup selects management explicitly without passing an unknown
+switch to an older installed launcher. A real signed servicing bundle and
+source-matched backup/recovery authorization remain necessary to deliver these
+changes to an existing PC; a factory EXE does not perform this transition.
+
+## Manual existing-site installer (Video-Generator lifecycle model)
+
+The owner explicitly launches the new installer over the same installed product
+root; no fresh site is initialized. `tools/release/Build Institute Upgrade.ps1`
+packages the existing authenticated bootstrap/enrollment and release inputs
+into a single upgrade-only EXE. The builder requires the actual enrolled
+publisher, authorized release manifest, exact archive hashes and signed
+bootstrap/enrollment; it does not generate authority or include database data.
+This is separate from unattended channel checking and unsigned factory Setup.
+It still requires physical old-to-new acceptance, and an older unsigned
+installation that has no authenticated publisher needs a separately reviewed
+owner enrollment transition. Do not label an unsigned factory EXE as this
+upgrade or claim this builder alone qualifies actual upgrades.
+
+### Unified private institute Setup
+
+The manual builder accepts an optional already authorized, independently
+SHA-256-identified factory EXE (`-FactorySetup`, `-FactorySetupSHA256`). It
+checks its enrolled publisher, exact payload hash and safe extraction, then
+requires the factory and servicing image bytes to be identical. The unified
+EXE chooses the existing-install branch or the ordinary fresh-install branch;
+no automatic update channel is needed for the embedded manual bundle. Fresh
+installation discards only the staging copy of owner transition material,
+retaining original factory authorization. This owner-bound installer is
+private, never a public GitHub asset. This is an intermediate implementation:
+legacy unsigned installations cannot use the existing certificate-bound bridge,
+and the new official-release-digest manual authority plus transactional
+migration and rollback must still be implemented and qualified before the
+requested certificate-free experience is ready.
