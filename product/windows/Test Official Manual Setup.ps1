@@ -4,7 +4,7 @@ param([string]$InstallerPath,[string]$ReleaseTag)
 $ErrorActionPreference = 'Stop'
 function Get-OfficialManualSetupIdentity($Release,[string]$Tag) {
     if ($Tag -cnotmatch '^internal-setup-[a-f0-9]{12}$' -or
-        $Release.tag_name -cne $Tag -or $Release.draft -ne $false -or
+        $Release.tag_name -cne $Tag -or $Release.draft -isnot [bool] -or $Release.draft -ne $false -or
         -not $Release.published_at) { throw 'Release is not an exact published institute build.' }
     $assets = @($Release.assets | Where-Object { $_.name -ceq 'TOEFL-House-ERP-Setup.exe' })
     if ($assets.Count -ne 1) { throw 'The exact published full Setup asset is missing or ambiguous.' }
@@ -12,7 +12,7 @@ function Get-OfficialManualSetupIdentity($Release,[string]$Tag) {
     $url = 'https://github.com/Frotan2/TOFEL-House-ERP/releases/download/' + $Tag + '/TOEFL-House-ERP-Setup.exe'
     if ($asset.state -cne 'uploaded' -or $asset.browser_download_url -cne $url -or
         [string]$asset.digest -cnotmatch '^sha256:[a-f0-9]{64}$' -or
-        $asset.size -isnot [int] -and $asset.size -isnot [long]) {
+        ($asset.size -isnot [int] -and $asset.size -isnot [long])) {
         throw 'Official asset identity is incomplete.'
     }
     if ([long]$asset.size -lt 1 -or [long]$asset.size -ge 4294960000) { throw 'Setup length outside supported bounds.' }
