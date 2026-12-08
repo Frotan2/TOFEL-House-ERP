@@ -21,7 +21,7 @@ jobs:
             $install | Out-File -FilePath $out -Append -Encoding utf8
             $script = Join-Path (Get-Location).Path 'tools/acceptance/engine-probe.sh'
             $linux = ((wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) | Out-String)
-            $linux = ($linux -split "`n" | Where-Object { $_.Trim() })[0].Trim()
+            $linux = @($linux -split "`n" | Where-Object { $_.Trim() })[0].Trim()
             "script=$linux" | Out-File -FilePath $out -Append -Encoding utf8
             $result = wsl -d Ubuntu -u root -- bash $linux 2>&1 | Out-String
             "exit=$LASTEXITCODE" | Out-File -FilePath $out -Append -Encoding utf8
