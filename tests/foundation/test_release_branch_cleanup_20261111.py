@@ -19,12 +19,26 @@ class ReleaseRetirementTests(unittest.TestCase):
                     "object": {"sha": self.sha}}
 
     def test_current_known_candidates_unique_and_exact(self):
-        self.assertEqual(len(cleanup.CANDIDATES), 9)
+        self.assertEqual(len(cleanup.CANDIDATES), 14)
         names = [b for _, b, _ in cleanup.CANDIDATES]
         self.assertEqual(len(set(names)), len(names))
         self.assertNotIn("main", names)
         self.assertNotIn(cleanup.SELF_BRANCH, names)
         self.assertTrue(all(len(sha) == 40 for _, _, sha in cleanup.CANDIDATES))
+
+    def test_only_exact_qualification_alias_is_eligible(self):
+        number, branch, sha = cleanup.QUALIFICATION_ALIAS
+        pr = {**self.pr, "number": number, "head": {
+            "repo": {"full_name": cleanup.REPO},
+            "ref": cleanup.QUALIFICATION_PR_HEAD, "sha": sha}}
+        ref = {"ref": "refs/heads/" + branch, "object": {"sha": sha}}
+        self.assertTrue(cleanup.is_eligible(pr, cleanup.QUALIFICATION_ALIAS, ref, []))
+        self.assertFalse(cleanup.is_eligible(pr, cleanup.QUALIFICATION_ALIAS,
+            {**ref, "object": {"sha": "f" * 40}}, []))
+        self.assertFalse(cleanup.is_eligible(pr, cleanup.QUALIFICATION_ALIAS, ref,
+            [{"head": {"ref": cleanup.QUALIFICATION_PR_HEAD}}]))
+        self.assertFalse(cleanup.is_eligible(pr, (number, "fix/unknown", sha),
+            {**ref, "ref": "refs/heads/fix/unknown"}, []))
 
     def test_unmodified_merged_head_is_eligible(self):
         self.assertTrue(cleanup.is_eligible(self.pr, cleanup.CANDIDATES[0], self.ref, []))

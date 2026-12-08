@@ -154,3 +154,10 @@ Require exact-source qualification of the isolated Linux enrollment verifier,
 Windows update center and signed metadata validation. Run all six existing
 release gates on the candidate and again on main. This request grants no
 production authorization, signing key custody or physical upgrade acceptance.
+
+### 2026-12-08: exact merged branch retirement
+
+The owner requested a main-only repository. The existing guarded retirement
+workflow will archive and retire the five verified merged heads and its own
+maintenance branch. Requalify the exact resulting main before claiming that
+any new installer matches it; preserve existing release tags and assets.
