@@ -1,0 +1,168 @@
+"""Build a provider kit for the Windows acceptance job.
+
+The acceptance job must exercise the *real* installer, so the kit has to be
+the real product: the image is built from this exact revision with the
+repository's own Dockerfile, saved as an archive, and described by the same
+release manifest and pinned-runtime document the qualification path produces.
+
+This is provider/CI tooling only. It never runs on a customer computer.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+IMAGE = "toefl-house-erp-app:local"
+DB_SOURCE = "mariadb@sha256:2d2f4095530294735a857cfe22bb101e19b0849b416911c796ec4aa81b164a62"
+CACHE_SOURCE = "redis@sha256:75934ddb37bfaebe3b4082ba673cac39f66495244134f33dd0a502ce03cdcd36"
+DB_TAG = "toefl-house-erp-db:bundled"
+CACHE_TAG = "toefl-house-erp-cache:bundled"
+
+KIT_FILES = (
+    "TOEFL House ERP.vbs",
+    "product/docker-compose.yml",
+    "product/windows/TOEFL House ERP.ps1",
+    "product/windows/Run TOEFL House ERP.ps1",
+    "product/windows/Prepare This PC.ps1",
+    "product/windows/Import Offline Runtime.ps1",
+    "product/windows/Check This PC.ps1",
+    "product/windows/OWNER ACCEPTANCE GUIDE.txt",
+    "product/windows/OWNER HANDBOOK.txt",
+    "product/windows/DAILY USE GUIDE.txt",
+    "product/windows/Verify Package Image.ps1",
+    "product/windows/Test Local Docker.ps1",
+    "product/windows/Test Fresh Installation.ps1",
+    "product/windows/Test Existing Installation.ps1",
+    "product/windows/Test Official Manual Setup.ps1",
+    "product/windows/Create ERP Desktop Shortcut.ps1",
+    "product/windows/Backup TOEFL House ERP.ps1",
+    "product/windows/Backup TOEFL House ERP.cmd",
+    "product/windows/Install TOEFL House ERP.cmd",
+    "product/windows/Start TOEFL House ERP.cmd",
+    "product/windows/Stop TOEFL House ERP.cmd",
+    "product/windows/Repair TOEFL House ERP.cmd",
+    "product/windows/Update TOEFL House ERP.ps1",
+    "product/windows/updater-strings.json",
+    "product/windows/toefl-house.ico",
+    "product/windows/toefl-house-logo.png",
+    "product/updates/channel.json",
+)
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def docker(*arguments: str, timeout: int = 7200) -> str:
+    completed = subprocess.run(["docker", *arguments], capture_output=True, text=True,
+                               timeout=timeout, check=False)
+    if completed.returncode != 0:
+        sys.stderr.write((completed.stdout or "")[-4000:] + (completed.stderr or "")[-4000:])
+        raise SystemExit(f"docker failed: {' '.join(arguments[:3])}")
+    return completed.stdout
+
+
+def build_image(revision: str, version: str, image: Path) -> dict:
+    print("building the application image from this revision")
+    docker("build", "--build-arg", f"SOURCE_REVISION={revision}",
+           "--build-arg", f"TOEFL_HOUSE_SOURCE_REVISION={revision}",
+           "--build-arg", f"TOEFL_HOUSE_RELEASE_VERSION={version}",
+           "-f", "product/app.Dockerfile", "-t", IMAGE, ".", timeout=14400)
+    identity = json.loads(docker("image", "inspect", IMAGE, "--format", "{{json .}}"))
+    labels = identity["Config"].get("Labels") or {}
+    docker("save", "--output", str(image), IMAGE, timeout=7200)
+    return {
+        "tag": IMAGE,
+        "archive": f"product/release/{image.name}",
+        "sha256": sha256(image),
+        "size_bytes": image.stat().st_size,
+        "config_digest": identity["Id"],
+        "labels": labels,
+    }
+
+
+def save_runtime(source: str, tag: str, destination: Path) -> dict:
+    docker("pull", "--platform", "linux/amd64", source, timeout=7200)
+    docker("tag", source, tag)
+    identity = json.loads(docker("image", "inspect", tag, "--format", "{{json .}}"))
+    docker("save", "--output", str(destination), tag, timeout=3600)
+    return {
+        "key": "db" if tag == DB_TAG else "cache",
+        "source": source,
+        "tag": tag,
+        "file": destination.name,
+        "sha256": sha256(destination),
+        "config": identity["Config"],
+        "layers": identity["RootFS"]["Layers"],
+    }
+
+
+def copy_kit(kit: Path) -> None:
+    for relative in KIT_FILES:
+        source = ROOT / relative
+        target = kit / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--version", default="")
+    arguments = parser.parse_args()
+    revision = arguments.revision.strip().lower()
+    if len(revision) != 40 or any(character not in "0123456789abcdef" for character in revision):
+        raise SystemExit("a full source revision is required")
+    version = arguments.version or "2026.12.1"
+    kit = arguments.output.resolve()
+    if kit.exists():
+        shutil.rmtree(kit)
+    release = kit / "product" / "release"
+    release.mkdir(parents=True)
+    copy_kit(kit)
+
+    archive = release / "toefl-house-erp-app.tar"
+    image = build_image(revision, version, archive)
+    runtime = [save_runtime(DB_SOURCE, DB_TAG, release / "db-image.tar"),
+               save_runtime(CACHE_SOURCE, CACHE_TAG, release / "cache-image.tar")]
+    (release / "offline-runtime.json").write_text(
+        json.dumps({"schema_version": 1, "images": runtime}, indent=2) + "\n", encoding="utf-8")
+
+    manifest = {
+        "schema_version": 1,
+        "product": "TOEFL House ERP",
+        "version": version,
+        "release_status": "TEST PACKAGE - NO REAL DATA",
+        "production_authorization": "REJECT",
+        "release_sequence": 2026120100,
+        "source_revision": revision,
+        "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "image": image,
+        "provider_attestation": {"type": "GitHub Actions artifact attestation",
+                                 "required_for_delivery": True},
+    }
+    (release / "release-manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (release / "release-manifest.json.sha256").write_text(
+        sha256(release / "release-manifest.json") + "  release-manifest.json\n", encoding="utf-8")
+    (release / "toefl-house-erp-app.tar.sha256").write_text(
+        sha256(archive) + "  toefl-house-erp-app.tar\n", encoding="utf-8")
+    print(json.dumps({"kit": str(kit), "version": version, "revision": revision,
+                      "image_sha256": image["sha256"], "bytes": image["size_bytes"]}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

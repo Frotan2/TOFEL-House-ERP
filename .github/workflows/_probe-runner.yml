@@ -19,12 +19,8 @@ jobs:
             $linux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($s -replace '\\','/')) -split "`n" | Where-Object { $_.Trim() })[0].Trim()
             wsl -d Ubuntu -u root -- bash $linux | Out-Null
             $out += "engine-ready"
-            $tcp = Join-Path (Get-Location).Path 'tools/acceptance/engine-tcp.sh'
-            $tcpLinux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($tcp -replace '\\','/')) -split "`n" | Where-Object { $_.Trim() })[0].Trim()
-            wsl -d Ubuntu -u root -- bash $tcpLinux | Out-Null
-            Start-Sleep -Seconds 5
-            $inside = (wsl -d Ubuntu -u root -- bash -c 'cat /var/log/engine-tcp.txt; echo; curl -s http://127.0.0.1:2375/_ping' | Out-String).Trim()
-            $out += "tcp=$inside"
+            $inside = (wsl -d Ubuntu -u root -- bash -c 'cat /var/log/engine-ready.txt' | Out-String).Trim()
+            $out += "ready=$inside"
             $installer = Join-Path $env:RUNNER_TEMP 'docker-cli'
             Invoke-WebRequest -Uri 'https://download.docker.com/win/static/stable/x86_64/docker-27.5.1.zip' -OutFile "$installer.zip"
             Expand-Archive -LiteralPath "$installer.zip" -DestinationPath $installer -Force
