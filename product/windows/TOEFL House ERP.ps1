@@ -120,6 +120,8 @@ $handbookButton = New-LauncherButton "Owner Handbook" 315 395 220
 # check for a signed release without any lifecycle action being reachable.
 $updateButton = New-LauncherButton "Check for Updates" 30 451 269
 $installUpdateButton = New-LauncherButton "Install Update" 309 451 220
+$configureUpdatesButton = New-LauncherButton "Configure Updates" 539 451 143
+$configureUpdatesButton.Visible = $false
 $backupButton = New-LauncherButton "Back Up Now" 30 507 269
 $verifyBackupButton = New-LauncherButton "Verify Backup" 309 507 220
 $internalTools = Test-Path -LiteralPath (Join-Path $productRoot 'prerequisites\vendor-downloads.json') -PathType Leaf
@@ -168,7 +170,7 @@ $form.Controls.Add($disclaimer)
 # are not duplicated or reimplemented. Provider/signed delivery is unchanged.
 $advancedOnly = @($repair, $stop, $dockerButton, $credentials, $logButton,
     $guideButton, $dailyGuideButton, $copyStatusButton, $handbookButton,
-    $updateButton, $installUpdateButton, $verifyBackupButton, $privateHttps, $dariGuide)
+    $updateButton, $installUpdateButton, $verifyBackupButton, $privateHttps, $dariGuide, $configureUpdatesButton)
 $allOwnerButtons = @($install, $open, $backupButton, $checkButton, $ownerActivation,
     $onlineAccess, $powerButton, $healthButton) + $advancedOnly
 $originalBounds = @{}
@@ -201,6 +203,7 @@ function Set-OwnerView([switch]$LayoutSmokeTest, [switch]$InstallationSmokeTest)
     if ($script:advancedView) {
         foreach ($b in $allOwnerButtons) { $b.Bounds = $originalBounds[$b]; $b.Visible = $true }
         $healthButton.Visible = $false
+        $configureUpdatesButton.Visible = $site -and $internalTools -and (-not $customerDelivery)
         $advancedButton.Text = 'Back to simple view'
         $advancedButton.Location = New-Object System.Drawing.Point(30, 717)
         $disclaimer.Location = New-Object System.Drawing.Point(30, 660)
@@ -335,6 +338,7 @@ function Set-Busy([bool]$busy) {
     $onlineAccess.Enabled = (-not $busy) -and $siteConfigured -and $internalTools -and (-not $customerDelivery)
     $powerButton.Enabled = (-not $busy) -and $internalTools -and (-not $customerDelivery)
     $healthButton.Enabled = (-not $busy) -and $internalTools -and (-not $customerDelivery)
+    $configureUpdatesButton.Enabled = (-not $busy) -and $siteConfigured -and $internalTools -and (-not $customerDelivery)
     $advancedButton.Enabled = -not $busy
     $dariGuide.Enabled = -not $busy
     $credentials.Enabled = (-not $busy) -and (Test-Path -LiteralPath $credentialFile -PathType Leaf)
@@ -1249,6 +1253,18 @@ $copyStatusButton.Add_Click({
     } catch {
         $status.Text = "Cannot verify a safe summary. Run Check This PC again."
     }
+})
+$configureUpdatesButton.Add_Click({
+    if ($script:process -or -not $internalTools -or $customerDelivery) { return }
+    try {
+        Set-Busy $true
+        $tool = Join-Path $PSScriptRoot 'Update TOEFL House ERP.ps1'
+        $child = Start-Process -FilePath $powershellExe -WindowStyle Hidden -PassThru -Wait -ArgumentList @(
+            '-NoLogo','-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',('"' + $tool + '"'),'-Action','Configure')
+        if ($child.ExitCode -ne 0) { throw 'The configuration window did not complete.' }
+        $status.Text = 'Update configuration window closed. Use Check for Updates to verify readiness.'
+    } catch { $status.Text = 'Update configuration stopped. No update was installed.' }
+    finally { Set-Busy $false }
 })
 $updateButton.Add_Click({ Start-LauncherAction "UpdateCheck" })
 $installUpdateButton.Add_Click({

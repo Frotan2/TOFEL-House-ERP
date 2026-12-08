@@ -15,6 +15,14 @@
 # No credential value is read or printed here.
 set -eu
 
+# Isolated first-time enrollment never starts the observer or touches state.
+if [ "$#" -eq 1 ] && [ "$1" = "--verify-institute-channel" ]; then
+    exec python3 -E -B /product/update_engine.py --verify-institute-channel
+fi
+if [ "$#" -ne 0 ]; then
+    exit 4
+fi
+
 if [ ! -f /update/request.json ]; then
     echo "engine.request_invalid: the update request document is absent" >&2
     exit 4

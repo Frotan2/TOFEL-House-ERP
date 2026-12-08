@@ -1,8 +1,8 @@
 # TOEFL House ERP - signed, fail-closed update workflow for Windows.
 #
-# Check   reads the configured provider channel, stages a signed
-#         release index, manifest, signature and prebuilt image archive, and
-#         asks the update engine for an allow/refuse decision.  It changes no
+# Check   verifies signed release metadata and current safety prerequisites.
+#         It does not download the image archive. Configure enrolls only
+#         independently confirmed public trust and a verified channel. It changes no
 #         site file, no Docker volume and no service state.
 # Install repeats Check and only when the engine allows it: stops the
 #         application services, imports the verified prebuilt image, runs the
@@ -17,7 +17,7 @@
 # store can authorize an update.  When any precondition cannot be verified the
 # script stops before changing anything and explains why in English.
 param(
-    [ValidateSet("Check", "Install")]
+    [ValidateSet("Check", "Install", "Configure")]
     [string]$Action = "Check",
     [switch]$ConfirmationAccepted,
     [switch]$SmokeTest,
@@ -1735,11 +1735,223 @@ function Invoke-SmokeTest {
     exit 0
 }
 
+# One-time internal channel enrollment. This is a configuration operation,
+# not permission to migrate a site. Never replace enrolled recovery authority.
+function Get-InstitutePublicTrustBytes([string]$Path,[string]$Fingerprint) {
+    if ($Fingerprint -cnotmatch '^[0-9a-fA-F]{64}$') { throw 'Enter the independently recorded 64-character public trust fingerprint.' }
+    $file = Get-Item -LiteralPath $Path -Force
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $file.Length -lt 2 -or $file.Length -gt $maxJsonBytes) { throw 'Choose a regular public trust JSON file.' }
+    $bytes = [IO.File]::ReadAllBytes($file.FullName)
+    if ($bytes.Length -lt 2 -or $bytes.Length -gt $maxJsonBytes) { throw 'Public trust file size changed.' }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $actual = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','') }
+    finally { $sha.Dispose() }
+    if ($actual -ine $Fingerprint) { throw 'Public trust fingerprint does not match. No configuration was changed.' }
+    return ,$bytes
+}
+
+function Assert-InstituteEnrollmentDestination([byte[]]$TrustBytes) {
+    foreach ($directory in @($productRoot,$dataRoot,$updatesRoot,(Split-Path -Parent $channelPath))) {
+        $item = Get-Item -LiteralPath $directory -Force
+        if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Linked or unexpected installation directory.'
+        }
+    }
+    if ((Get-JournalState) -cnotin @('idle','completed','rolled-back') -or
+        $script:ServicingRuntime -or (Test-Path -LiteralPath $ownerPolicyPath) -or
+        (Test-Path -LiteralPath $ownerChannelPath)) {
+        throw 'Existing recovery or Owner servicing enrollment must be preserved.'
+    }
+    $channelItem = Get-Item -LiteralPath $channelPath -Force
+    if ($channelItem.PSIsContainer -or ($channelItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Unexpected installed channel file.'
+    }
+    $config = Read-JsonFile $channelPath 'Installed channel' $maxJsonBytes
+    if ($config.schema_version -ne 1 -or $config.document_type -cne 'toefl-house-erp-update-channels' -or
+        $config.product -cne 'TOEFL House ERP' -or $config.default_channel -cne 'stable' -or
+        @($config.channels).Count -ne 1 -or $config.channels[0].id -cne 'stable' -or
+        $config.channels[0].enabled -ne $false) {
+        throw 'An existing channel configuration will not be replaced by first-time enrollment.'
+    }
+    if (Test-Path -LiteralPath $trustStorePath) {
+        $old = Get-Item -LiteralPath $trustStorePath -Force
+        if ($old.PSIsContainer -or ($old.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $old.Length -gt $maxJsonBytes) {
+            throw 'Unexpected installed trust file.'
+        }
+        $existing = [IO.File]::ReadAllBytes($trustStorePath)
+        if ([Convert]::ToBase64String($existing) -cne [Convert]::ToBase64String($TrustBytes)) {
+            $stub = Read-JsonFile $trustStorePath 'Installed trust' $maxJsonBytes
+            if ($stub.schema_version -ne 1 -or $stub.document_type -cne 'toefl-house-erp-update-trust-store' -or
+                $stub.product -cne 'TOEFL House ERP' -or $stub.provisioned -ne $false -or
+                $null -eq $stub.keys -or @($stub.keys).Count -ne 0) {
+                throw 'Existing trusted keys will not be overwritten. Preserve the recovery authorities.'
+            }
+        }
+    }
+}
+
+function Publish-InstituteConfigurationFile([string]$Destination,[byte[]]$Bytes) {
+    $pending = $Destination + '.' + [guid]::NewGuid().ToString('N') + '.enrollment'
+    try {
+        $stream = [IO.File]::Open($pending,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try { $stream.Write($Bytes,0,$Bytes.Length); $stream.Flush($true) }
+        finally { $stream.Dispose() }
+        if ([IO.File]::Exists($Destination)) { [IO.File]::Replace($pending,$Destination,[NullString]::Value) }
+        else { [IO.File]::Move($pending,$Destination) }
+    } finally { if ([IO.File]::Exists($pending)) { [IO.File]::Delete($pending) } }
+}
+
+function Invoke-InstituteUpdateEnrollment([string]$Path,[string]$Fingerprint) {
+    # Only the installed internal central-PC package may use this path.
+    $expected = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'TOEFL House ERP/Customer/product'))
+    if (-not $productRoot.Equals($expected,[StringComparison]::OrdinalIgnoreCase) -or
+        -not (Test-Path -LiteralPath (Join-Path $productRoot 'prerequisites/vendor-downloads.json') -PathType Leaf) -or
+        (Test-Path -LiteralPath (Join-Path $productRoot 'release/customer-release.sig.json')) -or
+        -not (Test-Path -LiteralPath (Join-Path $sitesRoot ($siteName + '\site_config.json')) -PathType Leaf)) {
+        throw 'Open the installed internal ERP on the central computer.'
+    }
+    $trustBytes = Get-InstitutePublicTrustBytes $Path $Fingerprint
+    if (-not (Get-DockerCommand)) { throw 'Open Docker Desktop first.' }
+    . (Join-Path $windowsRoot 'Test Local Docker.ps1')
+    Assert-LocalDockerEngine
+    foreach ($directory in @($productRoot,$dataRoot,$updatesRoot,(Split-Path -Parent $channelPath))) {
+        if (Test-Path -LiteralPath $directory) {
+            $item = Get-Item -LiteralPath $directory -Force
+            if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Linked or unexpected installation directory.'
+            }
+        }
+    }
+    Protect-UpdateFolder
+    if (Test-Path -LiteralPath $lockPath) { throw 'An existing update lock must be resolved first.' }
+    if (-not (Enter-UpdateLock)) { throw 'Another update action is running.' }
+    $work = $null
+    try {
+        Assert-InstituteEnrollmentDestination $trustBytes
+        $image = Get-InstalledImage
+        if (-not $image -or [string]$image.Id -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Installed ERP image could not be verified.' }
+        $work = Join-Path $updatesRoot ('enrollment-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($work)
+        [IO.File]::WriteAllBytes((Join-Path $work 'trust-store.json'),$trustBytes)
+        $channel = [pscustomobject]@{id='stable';provider='The TOEFL House';transport='https';
+            metadata_url='https://github.com/Frotan2/TOFEL-House-ERP/releases/latest/download/index.json';
+            allowed_hosts=@('github.com');required_assets=@('update.json','update.json.sig','toefl-house-erp-app.tar');enabled=$true}
+        # Keep the configured latest alias; this run pins its resolved tag.
+        $config = @{schema_version=1;document_type='toefl-house-erp-update-channels';product='TOEFL House ERP';
+            default_channel='stable';channels=@($channel)}
+        $encoding = New-Object Text.UTF8Encoding($false)
+        $channelBytes = $encoding.GetBytes(($config | ConvertTo-Json -Depth 6))
+        [IO.File]::WriteAllBytes((Join-Path $work 'channel.json'),$channelBytes)
+        Save-ChannelFile $channel '' (Join-Path $work 'index.json') $maxIndexBytes
+        Save-ChannelFile $channel 'update.json' (Join-Path $work 'update.json') $maxJsonBytes
+        Save-ChannelFile $channel 'update.json.sig' (Join-Path $work 'update.json.sig') $maxJsonBytes
+        # Verify using the installed engine, not a script or key from GitHub.
+        # No site, Docker socket, credentials, writable mount or network.
+        $result = Invoke-Docker @('run','--rm','--pull','never','--network','none','--read-only',
+            '--cap-drop','ALL','--security-opt','no-new-privileges','--user','frappe',
+            '--volume',($work + ':/enrollment:ro'),'--entrypoint','/product/update_entrypoint.sh',[string]$image.Id,'--verify-institute-channel')
+        if ($result.Code -ne 0 -or @($result.Output) -cnotcontains 'TH_INSTITUTE_CHANNEL_VERIFIED') {
+            throw 'No authorized stable release could be verified with this public key. The channel remains disabled.'
+        }
+        # Recheck mutable local state before the first write. Trust first,
+        # channel last: interruption leaves a disabled channel and retry is safe.
+        Assert-InstituteEnrollmentDestination $trustBytes
+        Publish-InstituteConfigurationFile $trustStorePath $trustBytes
+        Publish-InstituteConfigurationFile $channelPath $channelBytes
+    } finally {
+        try {
+            if ($work -and [IO.Directory]::Exists($work)) {
+                foreach ($name in @('trust-store.json','channel.json','index.json','update.json','update.json.sig')) {
+                    try { [IO.File]::Delete((Join-Path $work $name)) } catch { }
+                }
+                try { [IO.Directory]::Delete($work) } catch { }
+            }
+        } finally { Exit-UpdateLock }
+    }
+}
+
+function Show-InstituteUpdateCenter {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $form = New-Object Windows.Forms.Form
+    $form.Text = 'TOEFL House ERP | Secure Updates'
+    $form.StartPosition = 'CenterScreen'
+    $form.ClientSize = New-Object Drawing.Size(580,335)
+    $form.FormBorderStyle = 'FixedDialog'
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.Font = New-Object Drawing.Font('Segoe UI',10)
+    $intro = New-Object Windows.Forms.Label
+    $intro.SetBounds(20,18,540,80)
+    $intro.Text = 'One-time setup. Choose the public trust-store.json from your institute release workstation and enter its independently recorded fingerprint. An authorized release must already be published on GitHub. Your private key stays offline.'
+    $form.Controls.Add($intro)
+    $label = New-Object Windows.Forms.Label
+    $label.SetBounds(20,105,540,22)
+    $label.Text = 'Public trust file'
+    $form.Controls.Add($label)
+    $fileBox = New-Object Windows.Forms.TextBox
+    $fileBox.SetBounds(20,132,430,27)
+    $fileBox.ReadOnly = $true
+    $form.Controls.Add($fileBox)
+    $browse = New-Object Windows.Forms.Button
+    $browse.SetBounds(460,129,100,32)
+    $browse.Text = 'Browse...'
+    $form.Controls.Add($browse)
+    $browse.Add_Click({
+        $picker = New-Object Windows.Forms.OpenFileDialog
+        try {
+            $picker.Filter = 'Public trust JSON|trust-store.json'
+            if ($picker.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK) { $fileBox.Text = $picker.FileName }
+        } finally { $picker.Dispose() }
+    })
+    $fingerLabel = New-Object Windows.Forms.Label
+    $fingerLabel.SetBounds(20,175,540,22)
+    $fingerLabel.Text = 'Public trust SHA-256 fingerprint (64 characters)'
+    $form.Controls.Add($fingerLabel)
+    $finger = New-Object Windows.Forms.TextBox
+    $finger.SetBounds(20,201,540,27)
+    $finger.MaxLength = 64
+    $form.Controls.Add($finger)
+    $enable = New-Object Windows.Forms.Button
+    $enable.SetBounds(20,250,255,42)
+    $enable.Text = 'Enable Secure Updates'
+    $form.Controls.Add($enable)
+    $close = New-Object Windows.Forms.Button
+    $close.SetBounds(410,250,150,42)
+    $close.Text = 'Close'
+    $close.DialogResult = [Windows.Forms.DialogResult]::Cancel
+    $form.CancelButton = $close
+    $form.Controls.Add($close)
+    $enable.Add_Click({
+        $answer = [Windows.Forms.MessageBox]::Show($form,'Trust this independently confirmed institute release key and enable the verified channel? No update or database migration will run.','Confirm institute trust',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning,[Windows.Forms.MessageBoxDefaultButton]::Button2)
+        if ($answer -ne [Windows.Forms.DialogResult]::Yes) { return }
+        $enable.Enabled = $false
+        $browse.Enabled = $false
+        $close.Enabled = $false
+        $form.UseWaitCursor = $true
+        try {
+            Invoke-InstituteUpdateEnrollment $fileBox.Text $finger.Text.Trim()
+            [void][Windows.Forms.MessageBox]::Show($form,'Secure update channel configured. Use Check for Updates. Backup and recovery checks still apply.','Configuration completed')
+            $form.Close()
+        } catch {
+            [void][Windows.Forms.MessageBox]::Show($form,$_.Exception.Message,'Configuration stopped safely',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Warning)
+        } finally {
+            $form.UseWaitCursor = $false
+            $enable.Enabled = $true
+            $browse.Enabled = $true
+            $close.Enabled = $true
+        }
+    })
+    try { [void]$form.ShowDialog() } finally { $form.Dispose() }
+}
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
 if ($SmokeTest) { Invoke-SmokeTest }
+if ($Action -eq "Configure") { Show-InstituteUpdateCenter; exit 0 }
 
 if ($Action -eq "Install") {
     try {

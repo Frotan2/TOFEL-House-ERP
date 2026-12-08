@@ -147,3 +147,10 @@ No update-channel activation, signed servicing bundle, existing-site update,
 physical Windows acceptance or real-data authorization is granted by this
 qualification request. Preserve all backup, recovery, trust and enrollment
 requirements. Do not present a fresh-only installer as a unified updater.
+
+## Institute update center qualification (2026-12-08)
+
+Require exact-source qualification of the isolated Linux enrollment verifier,
+Windows update center and signed metadata validation. Run all six existing
+release gates on the candidate and again on main. This request grants no
+production authorization, signing key custody or physical upgrade acceptance.

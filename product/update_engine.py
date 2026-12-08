@@ -3685,6 +3685,37 @@ def _write_response(arguments: argparse.Namespace, response: dict) -> None:
     os.replace(temporary, target)
 
 
+def verify_institute_channel(directory: Path, *, now: datetime) -> None:
+    """Verify enrollment metadata only. No state, socket, credentials or site access."""
+    def source(name: str) -> Path:
+        return resolve_inside(directory, name, "enrollment input")
+
+    store = load_trust_store(source("trust-store.json"), now=now)
+    channel = load_channel_config(source("channel.json"), channel_id="stable")
+    if (channel["transport"] != "https"
+            or channel["metadata_url"] != "https://github.com/Frotan2/TOFEL-House-ERP/releases/latest/download/index.json"
+            or channel["allowed_hosts"] != ("github.com",)
+            or set(channel["required_assets"]) != {"update.json", "update.json.sig", "toefl-house-erp-app.tar"}):
+        raise refuse("channel.invalid", "unexpected institute channel")
+    manifest = verify_manifest_signature(source("update.json"), source("update.json.sig"), store, now=now)
+    if (manifest["channel"] != "stable" or manifest["release_status"] != "PRODUCTION RELEASE"
+            or manifest["production_authorization"] != "AUTHORIZED"):
+        raise refuse("release.manifest.invalid", "institute release is not authorized")
+    index = load_json_file(source("index.json"), "release index")
+    latest = index.get("latest")
+    expected = {
+        "version": manifest["version"], "release_sequence": manifest["release_sequence"],
+        "source_revision": manifest["source_revision"], "manifest": "update.json",
+        "signature": "update.json.sig", "archive": "toefl-house-erp-app.tar",
+        "archive_sha256": manifest["image"]["sha256"], "archive_size_bytes": manifest["image"]["size_bytes"],
+    }
+    if (index.get("schema_version") != 1
+            or index.get("document_type") != "toefl-house-erp-update-index"
+            or index.get("product") != PRODUCT or index.get("channel") != "stable"
+            or not isinstance(latest, dict) or any(latest.get(k) != v for k, v in expected.items())):
+        raise refuse("release.manifest.invalid", "index differs from signed manifest")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="TOEFL House ERP safe update engine")
     parser.add_argument("--request", default="")
@@ -3693,7 +3724,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="durable engine state folder (defaults to the request folder)")
     parser.add_argument("--self-check", action="store_true",
                         help="validate the engine and its message catalog, then exit")
+    parser.add_argument("--verify-institute-channel", action="store_true",
+                        help="verify the read-only enrollment mount and exit")
     arguments = parser.parse_args(argv)
+    if arguments.verify_institute_channel:
+        if arguments.request or arguments.response or arguments.state_dir or arguments.self_check:
+            return 4
+        try:
+            verify_institute_channel(Path("/enrollment"), now=datetime.now(timezone.utc))
+        except Exception:
+            # No attacker-controlled contents or secret material in the host log.
+            sys.stderr.write("Institute channel verification refused\n")
+            return 3
+        sys.stdout.write("TH_INSTITUTE_CHANNEL_VERIFIED\n")
+        return 0
     if arguments.self_check:
         invalid = [code for code in MESSAGE_CODES if not SAFE_TOKEN.fullmatch(code)]
         if invalid:

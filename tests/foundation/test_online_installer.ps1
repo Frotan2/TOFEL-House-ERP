@@ -158,6 +158,30 @@ try {
     catch { $refused = $true }
     if (-not $refused) { throw 'Latest redirected to asset storage without an immutable tag.' }
     Write-Host 'Institute GitHub release redirect and immutable asset selection PASS.'
+    # Enrollment byte validation and atomic publishing against synthetic files.
+    foreach ($functionName in @('Get-InstitutePublicTrustBytes','Publish-InstituteConfigurationFile')) {
+        $found = @($updateAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+        }, $true) | Where-Object { $_.Name -ceq $functionName })
+        if ($found.Count -ne 1) { throw 'Expected one enrollment function.' }
+        . ([scriptblock]::Create($found[0].Extent.Text))
+    }
+    $maxJsonBytes = 262144
+    $publicFixture = Join-Path $work 'public-trust-fixture.json'
+    [IO.File]::WriteAllText($publicFixture,'{"fixture":true}')
+    $publicHash = (Get-FileHash $publicFixture).Hash
+    $publicBytes = Get-InstitutePublicTrustBytes $publicFixture $publicHash
+    $refused = $false
+    try { $null = Get-InstitutePublicTrustBytes $publicFixture ('0'*64) }
+    catch { $refused = $true }
+    if (-not $refused) { throw 'An incorrect public trust fingerprint was accepted.' }
+    $configFixture = Join-Path $work 'configuration-fixture.json'
+    Publish-InstituteConfigurationFile $configFixture $publicBytes
+    if ((Get-FileHash $configFixture).Hash -cne $publicHash) { throw 'Enrollment bytes changed.' }
+    Publish-InstituteConfigurationFile $configFixture $publicBytes
+    if ((Get-FileHash $configFixture).Hash -cne $publicHash) { throw 'Enrollment retry changed bytes.' }
+    Write-Host 'Institute enrollment fingerprint and atomic file publication PASS.'
     function Build([string]$name, [string]$sha) {
         $plan = Join-Path $work ($name + '.txt')
         [IO.File]::WriteAllText($plan, ((@('TH_ONLINE_PLAN_V1', $url, $sha,
