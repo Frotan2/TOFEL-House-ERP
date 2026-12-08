@@ -121,7 +121,6 @@ try {
     # Finish Windows feature servicing before starting either vendor installer.
     # RunOnce resumes the same verified Setup after Windows sign-in.
     if ($restart) { exit 3010 }
-    $paths = @{}
     foreach ($entry in $entries) {
         if (-not $needs[$entry.key]) { continue }
         $package = $manifest.($entry.key)
@@ -158,23 +157,24 @@ try {
             }
             if ($download.BaseResponse.ResponseUri.Scheme -cne 'https') { throw 'Vendor download requires HTTPS.' }
         }
-        $paths[$entry.key] = Get-VerifiedPrerequisite $entry $path ([string]$package.sha256)
+        $verified = Get-VerifiedPrerequisite $entry $path ([string]$package.sha256)
+        # Complete WSL and any reboot before downloading Docker Desktop.
+        if ($entry.key -eq 'wsl') {
+            $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @(
+                '/i', ('"' + $verified + '"'), '/qn', '/norestart'
+            ) -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) {
+                throw ('Microsoft WSL installation failed (exit code ' + $process.ExitCode + '). Check Windows Installer and Windows Update, then retry Setup.')
+            }
+        } else {
+            # Keep Docker's own license/setup UI; never silently accept its agreement.
+            $process = Start-Process -FilePath $verified -ArgumentList @('install', '--backend=wsl-2') -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) {
+                throw ('Docker Desktop installation failed (exit code ' + $process.ExitCode + '). Review Docker Setup, then retry ERP Setup.')
+            }
+        }
+        if ($process.ExitCode -eq 3010) { exit 3010 }
     }
-    if ($needs.wsl) {
-        $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @(
-            '/i', ('"' + $paths.wsl + '"'), '/qn', '/norestart'
-        ) -Wait -PassThru
-        if ($process.ExitCode -notin @(0, 3010)) { throw 'Microsoft WSL installation failed.' }
-        $restart = $restart -or $process.ExitCode -eq 3010
-        if ($restart) { exit 3010 }
-    }
-    if ($needs.docker) {
-        # Keep Docker's own license/setup UI; never silently accept its agreement.
-        $process = Start-Process -FilePath $paths.docker -ArgumentList @('install', '--backend=wsl-2') -Wait -PassThru
-        if ($process.ExitCode -notin @(0, 3010)) { throw 'Docker Desktop installation failed.' }
-        $restart = $restart -or $process.ExitCode -eq 3010
-    }
-    if ($restart) { exit 3010 }
     exit 0
 } catch {
     Add-Type -AssemblyName System.Windows.Forms
