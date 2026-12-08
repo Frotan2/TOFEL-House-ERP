@@ -238,7 +238,7 @@
       "en": "Installing the verified update and checking your records. Do not close or restart this computer."
     },
     "updater.available": {
-      "en": "A verified update is available."
+      "en": "An update passed the initial signed-release checks. Install Update will download and verify the full package before applying it."
     },
     "updater.cancelled": {
       "en": "The update was cancelled. Your system was not changed."

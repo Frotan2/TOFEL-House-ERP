@@ -27,7 +27,10 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import getpass
 import json
+import os
+import warnings
 import shutil
 import subprocess
 import sys
@@ -406,8 +409,9 @@ def command_bundle(arguments: argparse.Namespace) -> int:
     now = datetime.now(timezone.utc).replace(microsecond=0)
     manifest = update_manifest(arguments, identity, now)
     raw = engine.canonical_manifest_bytes(manifest)
-    signature = sign_bytes(arguments.private_key, raw, arguments.openssl)
-    modulus, exponent = public_key(arguments.private_key, arguments.openssl)
+    passphrase = passphrase_from_stdin(arguments)
+    signature = sign_bytes(arguments.private_key, raw, arguments.openssl, passphrase=passphrase)
+    modulus, exponent = public_key(arguments.private_key, arguments.openssl, passphrase=passphrase)
     if not engine.rsa_pkcs1v15_sha256_verify(modulus, exponent, raw, signature):
         raise fail("the produced signature does not verify with the supplied key")
     envelope = signature_envelope(engine.DOCUMENT_UPDATE_SIGNATURE, key_id, signature)
@@ -423,7 +427,8 @@ def command_bundle(arguments: argparse.Namespace) -> int:
             raise fail(f"refusing to overwrite an existing trust store: {store_path}")
         store_path.parent.mkdir(parents=True, exist_ok=True)
         store = trust_store_document(arguments.private_key, key_id,
-                                     days=arguments.trust_days, executable=arguments.openssl)
+                                     days=arguments.trust_days, executable=arguments.openssl,
+                                     passphrase=passphrase)
         write_json(store_path, store)
         engine.load_trust_store(store_path, now=now)
     else:
@@ -459,6 +464,126 @@ def passphrase_from_stdin(arguments: argparse.Namespace) -> bytes | None:
     if len(passphrase) > 4096 or any(char in passphrase for char in (b"\r", b"\n", b"\0")):
         raise fail("the signing passphrase exceeds the limit or contains an unsupported character")
     return passphrase
+
+
+def command_init_institute_key(arguments: argparse.Namespace) -> int:
+    """Create the institute's own encrypted release key on its trusted workstation."""
+    key_id = check_key_id(arguments.key_id)
+    out = arguments.out.resolve()
+    if out == ROOT or ROOT in out.parents:
+        raise fail("choose a private local folder outside the source checkout")
+    if out.exists() or not out.parent.is_dir():
+        raise fail("choose a new private folder within an existing local directory")
+    if arguments.passphrase_stdin:
+        phrase = passphrase_from_stdin(arguments)
+    else:
+        # Fail if a terminal cannot hide the passphrase.
+        if not sys.stdin.isatty():
+            raise fail("use a secure local terminal or an explicit passphrase stdin pipe")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            try:
+                phrase = getpass.getpass("New institute release-key passphrase: ").encode("utf-8")
+                confirmation = getpass.getpass("Repeat passphrase: ").encode("utf-8")
+            except (getpass.GetPassWarning, EOFError):
+                raise fail("a secure local terminal is required") from None
+        if phrase != confirmation:
+            raise fail("passphrases do not match")
+    if phrase is None or not 16 <= len(phrase) <= 4096 or any(c in phrase for c in (b"\\r", b"\\n", b"\\0")):
+        raise fail("use a passphrase of at least 16 UTF-8 bytes without newlines")
+    # Only encrypted PEM bytes leave the OpenSSL subprocess; never print them.
+    encrypted = openssl(["genpkey", "-algorithm", "RSA", "-pkeyopt",
+                         "rsa_keygen_bits:3072", "-aes-256-cbc", "-pass", "stdin"],
+                        executable=arguments.openssl, passphrase=phrase)
+    if not encrypted.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"):
+        raise fail("encrypted private-key generation failed")
+    out.mkdir(mode=0o700, exist_ok=False)
+    key = out / "institute-release.pem"
+    public = out / TRUST_STORE
+    try:
+        fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(encrypted)
+        document = trust_store_document(key, key_id, days=arguments.days,
+                                        executable=arguments.openssl, passphrase=phrase)
+        # This is a release key, not a recovery approver or an activation key.
+        document["keys"][0]["purposes"] = ["update-manifest"]
+        write_json(public, document)
+        engine.load_trust_store(public, now=datetime.now(timezone.utc))
+    except BaseException:
+        public.unlink(missing_ok=True)
+        key.unlink(missing_ok=True)
+        out.rmdir()
+        raise
+    print(json.dumps({"status": "institute-key-created-locally",
+                      "public_trust_store": str(public),
+                      "public_trust_sha256": sha256_file(public),
+                      "key_id": key_id,
+                      "channel_enabled": False}, indent=2))
+    return 0
+
+
+def command_prepare_institute_channel(arguments: argparse.Namespace) -> int:
+    """Stage an enabled channel only for a fully verified, authorized release."""
+    bundle = arguments.bundle_dir.resolve()
+    trust = arguments.trust_store.resolve()
+    out = arguments.out.resolve()
+    if trust == bundle or bundle in trust.parents:
+        raise fail("use an independently retained public trust store, not one from the release download")
+    if out.exists() or out == bundle or bundle in out.parents or out == ROOT or ROOT in out.parents:
+        raise fail("choose a new staging directory outside the bundle and source checkout")
+    now = datetime.now(timezone.utc)
+    store = engine.load_trust_store(trust, now=now)
+    manifest = engine.verify_manifest_signature(bundle / UPDATE_MANIFEST,
+                                                bundle / UPDATE_SIGNATURE, store, now=now)
+    if (manifest["channel"] != "stable" or manifest["release_status"] != "PRODUCTION RELEASE"
+            or manifest["production_authorization"] != "AUTHORIZED"):
+        raise fail("only an authorized stable institute release may enable the channel")
+    engine.inspect_image_archive(bundle / IMAGE_ARCHIVE, expected=manifest["image"], verify_layers=True)
+    index = read_json(bundle / UPDATE_INDEX, "release index")
+    latest = index.get("latest")
+    expected = {
+        "version": manifest["version"], "release_sequence": manifest["release_sequence"],
+        "source_revision": manifest["source_revision"], "manifest": UPDATE_MANIFEST,
+        "signature": UPDATE_SIGNATURE, "archive": IMAGE_ARCHIVE,
+        "archive_sha256": manifest["image"]["sha256"], "archive_size_bytes": manifest["image"]["size_bytes"],
+    }
+    if (index.get("schema_version") != 1
+            or index.get("document_type") != "toefl-house-erp-update-index"
+            or index.get("product") != engine.PRODUCT or index.get("channel") != "stable"
+            or not isinstance(latest, dict) or any(latest.get(k) != v for k, v in expected.items())):
+        raise fail("release index differs from the verified signed package")
+    # Use the stable GitHub alias only after an authorized bundle exists.
+    # Runtime pins its first redirect to one tag and independently verifies
+    # all signatures, backup, recovery, compatibility, and image bytes.
+    config = {
+        "schema_version": engine.CHANNEL_SCHEMA_VERSION, "document_type": engine.DOCUMENT_CHANNEL,
+        "product": engine.PRODUCT, "default_channel": "stable",
+        "channels": [{"id": "stable", "provider": "The TOEFL House",
+                      "metadata_url": "https://github.com/Frotan2/TOFEL-House-ERP/releases/latest/download/index.json",
+                      "allowed_hosts": ["github.com"], "required_assets": [UPDATE_MANIFEST, UPDATE_SIGNATURE, IMAGE_ARCHIVE],
+                      "enabled": True, "transport": "https"}],
+    }
+    out.mkdir(mode=0o700, exist_ok=False)
+    channel_path = out / "channel.json"
+    public = out / TRUST_STORE
+    try:
+        # Preserve all independently enrolled recovery keys; do not silently
+        # replace them with the release key or change their privileges.
+        shutil.copyfile(trust, public)
+        write_json(channel_path, config)
+        engine.load_channel_config(channel_path, channel_id="stable")
+        engine.load_trust_store(public, now=now)
+    except BaseException:
+        channel_path.unlink(missing_ok=True)
+        public.unlink(missing_ok=True)
+        out.rmdir()
+        raise
+    print(json.dumps({"status": "verified-channel-staged", "version": manifest["version"],
+                      "source_revision": manifest["source_revision"],
+                      "public_trust_sha256": sha256_file(public),
+                      "output": str(out), "installed_or_activated": False}, indent=2))
+    return 0
 
 
 def command_trust_store(arguments: argparse.Namespace) -> int:
@@ -625,7 +750,23 @@ def build_parser() -> argparse.ArgumentParser:
     bundle.add_argument("--copy-archive", action="store_true",
                         help="also copy the image archive into the channel folder")
     bundle.add_argument("--openssl", default="openssl")
+    bundle.add_argument("--passphrase-stdin", action="store_true",
+                        help="read encrypted key passphrase through stdin, never argv")
     bundle.set_defaults(handler=command_bundle)
+
+    init_key = subparsers.add_parser("init-institute-key", help="create the institute's encrypted offline release key")
+    init_key.add_argument("--out", required=True, type=Path, help="new private local folder outside the repository")
+    init_key.add_argument("--key-id", default="th-institute-release")
+    init_key.add_argument("--days", type=int, default=1825)
+    init_key.add_argument("--openssl", default="openssl")
+    init_key.add_argument("--passphrase-stdin", action="store_true")
+    init_key.set_defaults(handler=command_init_institute_key)
+
+    prepare = subparsers.add_parser("prepare-institute-channel", help="verify an authorized bundle and stage channel configuration")
+    prepare.add_argument("--bundle-dir", required=True, type=Path)
+    prepare.add_argument("--trust-store", required=True, type=Path, help="independently retained public trust anchor")
+    prepare.add_argument("--out", required=True, type=Path, help="new staging folder outside repository and bundle")
+    prepare.set_defaults(handler=command_prepare_institute_channel)
 
     trust = subparsers.add_parser("trust-store", help="create the customer trust anchor")
     trust.add_argument("--private-key", required=True, type=Path)

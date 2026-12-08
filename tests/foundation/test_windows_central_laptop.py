@@ -8,9 +8,21 @@ ROOT = Path(__file__).resolve().parents[2]
 class CentralLaptopContracts(unittest.TestCase):
     def test_windows_features_reboot_before_vendor_installs(self):
         source = (ROOT / "product/windows/Prepare This PC.ps1").read_text(encoding="utf-8-sig")
-        assert source.index("Enable-WindowsOptionalFeature") < source.index("$paths = @{}")
-        assert source.index("if ($restart) { exit 3010 }") < source.index("Invoke-WebRequest")
-        assert "if ($restart) { exit 3010 }\n    }\n    if ($needs.docker)" in source
+        # Verify the actual staged loop rather than its obsolete two-pass map.
+        feature = source.index("Enable-WindowsOptionalFeature")
+        reboot = source.index("if ($restart) { exit 3010 }", feature)
+        loop = source.index("foreach ($entry in $entries)", reboot)
+        download = source.index("Receive-PrerequisiteFile $uri $path", loop)
+        verify = source.index("Get-VerifiedPrerequisite $entry $path", download)
+        wsl = source.index("if ($entry.key -eq 'wsl')", verify)
+        docker = source.index("'--backend=wsl-2'", wsl)
+        vendor_reboot = source.index("if ($process.ExitCode -eq 3010) { exit 3010 }", docker)
+        assert feature < reboot < loop < download < verify < wsl < docker < vendor_reboot
+        assert source.index("@{ key = 'wsl';") < source.index("@{ key = 'docker';")
+        assert "if (-not $needs[$entry.key]) { continue }" in source[loop:download]
+        assert "if ($process.ExitCode -notin @(0, 3010))" in source[wsl:docker]
+        assert "if ($process.ExitCode -notin @(0, 3010))" in source[docker:vendor_reboot]
+        assert source[vendor_reboot:].startswith("if ($process.ExitCode -eq 3010) { exit 3010 }\n    }")
 
 
     def test_single_install_route_and_connector_are_separate_from_database(self):

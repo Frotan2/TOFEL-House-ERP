@@ -194,6 +194,62 @@ class BundleTests(UpdateBundleCase):
         self.assertEqual(manifest["release_status"], "TEST PACKAGE - NO REAL DATA")
         self.assertEqual(manifest["production_authorization"], "REJECT")
 
+    def test_institute_key_is_encrypted_and_can_sign_a_bundle(self):
+        key_dir = self.tmp / "owner-key"
+        password = b"synthetic test passphrase only"
+        def run_with_password(*args):
+            return subprocess.run([sys.executable, str(TOOL), *args],
+                                  input=password, capture_output=True, cwd=str(ROOT))
+        result = run_with_password("init-institute-key", "--out", str(key_dir))
+        self.assertEqual(result.returncode, 2)
+        # The noninteractive path must be explicitly requested.
+        result = run_with_password("init-institute-key", "--out", str(key_dir),
+                                   "--passphrase-stdin")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        key = key_dir / "institute-release.pem"
+        self.assertTrue(key.read_bytes().startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"))
+        store = json.loads((key_dir / "trust-store.json").read_text())
+        self.assertEqual(store["keys"][0]["purposes"], ["update-manifest"])
+        self.assertNotIn(password, result.stdout)
+        self.assertEqual(run_with_password("init-institute-key", "--out", str(key_dir),
+                                          "--passphrase-stdin").returncode, 2)
+        result = run_with_password(
+            "bundle", "--release-dir", str(self.release), "--private-key", str(key),
+            "--key-id", "th-institute-release", "--out", str(self.out),
+            "--trust-store-out", str(self.trust_store), "--target-schema-version",
+            "frappe-v16-2026-11", "--copy-archive", "--passphrase-stdin")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        prepared = self.tmp / "enrollment"
+        result = self.run_tool("prepare-institute-channel", "--bundle-dir", str(self.out),
+                               "--trust-store", str(key_dir / "trust-store.json"), "--out", str(prepared))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        channel = engine.load_channel_config(prepared / "channel.json", channel_id="stable")
+        self.assertTrue(channel["enabled"])
+        self.assertEqual(channel["allowed_hosts"], ("github.com",))
+        self.assertEqual((prepared / "trust-store.json").read_bytes(), (key_dir / "trust-store.json").read_bytes())
+
+    def test_institute_channel_refuses_test_package_and_changed_index(self):
+        self.write_manifest(release_status="TEST PACKAGE - NO REAL DATA", production_authorization="REJECT")
+        completed = self.bundle("--copy-archive")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        staged = self.tmp / "enrollment"
+        def prepare():
+            return self.run_tool("prepare-institute-channel", "--bundle-dir", str(self.out),
+                                 "--trust-store", str(self.trust_store), "--out", str(staged))
+        self.assertEqual(prepare().returncode, 2)
+        self.assertFalse(staged.exists())
+        shutil.rmtree(self.out)
+        self.trust_store.unlink()
+        self.write_manifest()
+        completed = self.bundle("--copy-archive")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        index_path = self.out / "index.json"
+        index = json.loads(index_path.read_text())
+        index["latest"]["version"] = NEXT_VERSION
+        index_path.write_text(json.dumps(index))
+        self.assertEqual(prepare().returncode, 2)
+        self.assertFalse(staged.exists())
+
     def test_a_version_without_a_date_derived_sequence_needs_an_explicit_one(self):
         # A synthetic CI version still has to be labelled consistently, so the
         # refusal that is tested here is the sequence rule, not a label drift.

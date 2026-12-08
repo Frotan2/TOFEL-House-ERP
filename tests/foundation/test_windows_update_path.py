@@ -261,6 +261,22 @@ class TwoPhaseProtocolTests(unittest.TestCase):
         self.assertIn('$request.action = "authorize"', check)
         self.assertIn('$request.transaction = $manifestTransaction', check)
 
+    def test_check_is_metadata_only_and_install_repeats_full_authorization(self):
+        check = self.block("function Invoke-UpdateCheck", "function Invoke-UpdateStart")
+        preflight = check.index('Invoke-EngineStep "preflight"')
+        verified_target = check.index('[string]$response.target.version -cne $targetVersion')
+        metadata_only = check.index('if ($ManifestOnly)')
+        download = check.index('Save-ChannelFile $channel $archiveName')
+        authorize = check.index('Invoke-EngineStep "authorize"')
+        self.assertLess(preflight, verified_target)
+        self.assertLess(verified_target, metadata_only)
+        self.assertLess(metadata_only, download)
+        self.assertLess(download, authorize)
+        self.assertIn('return [pscustomobject]@{ Version = [string]$response.target.version }',
+                      check[metadata_only:download])
+        self.assertIn('Invoke-UpdateCheck -ManifestOnly:($Action -eq "Check")', UPDATE)
+        self.assertIn('if ($Action -eq "Install") {\n        [void](Invoke-UpdateInstall $check)', UPDATE)
+
     def test_offline_install_preserves_recovery_evidence_before_image_import(self):
         install = self.block("function Invoke-UpdateInstall", "function Invoke-SmokeTest")
         self.assertLess(install.index('Save-OfflineRecoveryCheckpoint $Check $oldAuthorization.transaction'),

@@ -47,6 +47,128 @@ if ($Preflight) {
     }
 }
 
+# Resolve each redirect before issuing the next request. The catalog already
+# pins the initial Microsoft/Docker URL and the final bytes and signature.
+function Get-PrerequisiteRedirect([Uri]$Origin, [Uri]$Current, [string]$Location) {
+    $next = $null
+    if (-not $Location -or -not [Uri]::TryCreate($Current, $Location, [ref]$next) -or
+        $next.Scheme -cne $Origin.Scheme -or
+        ($Origin.Scheme -ceq 'https' -and -not $next.IsDefaultPort) -or
+        $next.UserInfo -or $next.Fragment) {
+        throw 'Unsafe prerequisite redirect.'
+    }
+    # Production always starts on HTTPS. Loopback HTTP is used only by the
+    # isolated transport fixture; it may not leave its original authority.
+    if ($Origin.Scheme -ceq 'http') {
+        if (-not $Origin.IsLoopback -or $next.Authority -cne $Origin.Authority) {
+            throw 'Insecure prerequisite redirect.'
+        }
+    } elseif ($Origin.Scheme -cne 'https') {
+        throw 'Unsupported prerequisite transport.'
+    }
+    return $next
+}
+
+# Resume partial transfers inside this invocation. Production callers admit only
+# pinned HTTPS vendor URLs and verify the full hash and Authenticode publisher.
+function Receive-PrerequisiteFile([Uri]$Uri, [string]$Path) {
+    $limit = [long]2GB
+    $offset = [long]0
+    if (Test-Path -LiteralPath $Path) {
+        $item = Get-Item -LiteralPath $Path -Force
+        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Linked or non-file prerequisite download rejected.'
+        }
+        $offset = $item.Length
+        if ($offset -ge $limit) { throw 'Prerequisite download exceeds the supported size.' }
+    }
+    $response = $null
+    $previousProtocol = [Net.ServicePointManager]::SecurityProtocol
+    $inputStream = $null
+    $outputStream = $null
+    try {
+        if ($Uri.Scheme -ceq 'https') {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        }
+        $current = $Uri
+        try {
+            for ($hop = 0; ; $hop++) {
+                $request = [Net.HttpWebRequest]::Create($current)
+                $request.Timeout = 60000
+                $request.ReadWriteTimeout = 60000
+                $request.AllowAutoRedirect = $false
+                if ($offset -gt 0) { $request.AddRange($offset) }
+                $response = $request.GetResponse()
+                if ([int]$response.StatusCode -notin @(301, 302, 303, 307, 308)) { break }
+                try {
+                    if ($hop -ge 8) { throw 'Too many prerequisite redirects.' }
+                    $current = Get-PrerequisiteRedirect $Uri $current $response.Headers['Location']
+                } finally {
+                    $response.Dispose()
+                    $response = $null
+                }
+            }
+        } catch [Net.WebException] {
+            $failed = $_.Exception.Response
+            if ($null -ne $failed) {
+                try {
+                    if ([int]$failed.StatusCode -eq 416 -and $offset -gt 0) {
+                        [IO.File]::Delete($Path)
+                    }
+                } finally { $failed.Dispose() }
+            }
+            throw
+        }
+        if ($response.ResponseUri.Scheme -cne $Uri.Scheme) {
+            throw 'Prerequisite download redirect changed the transport scheme.'
+        }
+        $status = [int]$response.StatusCode
+        $length = [long]$response.ContentLength
+        $total = [long]-1
+        $mode = [IO.FileMode]::Create
+        if ($status -eq 206 -and $offset -gt 0) {
+            $range = $response.Headers['Content-Range']
+            if ($range -notmatch '^bytes (\d+)-(\d+)/(\d+)$') {
+                throw 'Invalid prerequisite resume range.'
+            }
+            $first = [long]$Matches[1]
+            $last = [long]$Matches[2]
+            $total = [long]$Matches[3]
+            if ($first -ne $offset -or $last -ne ($total - 1) -or
+                $total -gt $limit -or $total -le $offset -or $length -ne ($total - $offset)) {
+                throw 'Unexpected prerequisite resume range.'
+            }
+            $mode = [IO.FileMode]::Append
+        } elseif ($status -eq 200) {
+            # If the server ignores Range, restart rather than append.
+            $offset = 0
+            $total = $length
+            if ($total -gt $limit) { throw 'Prerequisite download exceeds the supported size.' }
+        } else {
+            throw 'Unexpected prerequisite download response.'
+        }
+        $inputStream = $response.GetResponseStream()
+        $outputStream = [IO.File]::Open($Path, $mode, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $buffer = New-Object byte[] 65536
+        $written = $offset
+        while (($count = $inputStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $written += $count
+            if ($written -gt $limit -or ($total -ge 0 -and $written -gt $total)) {
+                throw 'Prerequisite download exceeds its expected size.'
+            }
+            $outputStream.Write($buffer, 0, $count)
+        }
+        if ($written -eq 0 -or ($total -ge 0 -and $written -ne $total)) {
+            throw 'Prerequisite download interrupted.'
+        }
+    } finally {
+        if ($null -ne $outputStream) { $outputStream.Dispose() }
+        if ($null -ne $inputStream) { $inputStream.Dispose() }
+        if ($null -ne $response) { $response.Dispose() }
+        [Net.ServicePointManager]::SecurityProtocol = $previousProtocol
+    }
+}
+
 function Get-VerifiedPrerequisite($Entry, [string]$Path, [string]$ExpectedHash) {
     $item = Get-Item -LiteralPath $Path -Force
     if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -121,7 +243,6 @@ try {
     # Finish Windows feature servicing before starting either vendor installer.
     # RunOnce resumes the same verified Setup after Windows sign-in.
     if ($restart) { exit 3010 }
-    $paths = @{}
     foreach ($entry in $entries) {
         if (-not $needs[$entry.key]) { continue }
         $package = $manifest.($entry.key)
@@ -142,12 +263,11 @@ try {
                 [void][IO.Directory]::CreateDirectory($downloadFolder)
             }
             $path = Join-Path $downloadFolder $entry.file
-            # An interrupted office connection is retried from the start; the
-            # pinned SHA-256 check below still decides whether the file is used.
+            # Keep partial bytes for retries. The complete file must still
+            # pass the pinned SHA-256 and publisher checks before execution.
             for ($attempt = 1; ; $attempt++) {
                 try {
-                    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-                    $download = Invoke-WebRequest -Uri $uri -UseBasicParsing -OutFile $path -PassThru -TimeoutSec 1800
+                    Receive-PrerequisiteFile $uri $path
                     break
                 } catch {
                     if ($attempt -ge 3) {
@@ -156,25 +276,25 @@ try {
                     Start-Sleep -Seconds (15 * $attempt)
                 }
             }
-            if ($download.BaseResponse.ResponseUri.Scheme -cne 'https') { throw 'Vendor download requires HTTPS.' }
         }
-        $paths[$entry.key] = Get-VerifiedPrerequisite $entry $path ([string]$package.sha256)
+        $verified = Get-VerifiedPrerequisite $entry $path ([string]$package.sha256)
+        # Complete WSL and any reboot before downloading Docker Desktop.
+        if ($entry.key -eq 'wsl') {
+            $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @(
+                '/i', ('"' + $verified + '"'), '/qn', '/norestart'
+            ) -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) {
+                throw ('Microsoft WSL installation failed (exit code ' + $process.ExitCode + '). Check Windows Installer and Windows Update, then retry Setup.')
+            }
+        } else {
+            # Keep Docker's own license/setup UI; never silently accept its agreement.
+            $process = Start-Process -FilePath $verified -ArgumentList @('install', '--backend=wsl-2') -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) {
+                throw ('Docker Desktop installation failed (exit code ' + $process.ExitCode + '). Review Docker Setup, then retry ERP Setup.')
+            }
+        }
+        if ($process.ExitCode -eq 3010) { exit 3010 }
     }
-    if ($needs.wsl) {
-        $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @(
-            '/i', ('"' + $paths.wsl + '"'), '/qn', '/norestart'
-        ) -Wait -PassThru
-        if ($process.ExitCode -notin @(0, 3010)) { throw 'Microsoft WSL installation failed.' }
-        $restart = $restart -or $process.ExitCode -eq 3010
-        if ($restart) { exit 3010 }
-    }
-    if ($needs.docker) {
-        # Keep Docker's own license/setup UI; never silently accept its agreement.
-        $process = Start-Process -FilePath $paths.docker -ArgumentList @('install', '--backend=wsl-2') -Wait -PassThru
-        if ($process.ExitCode -notin @(0, 3010)) { throw 'Docker Desktop installation failed.' }
-        $restart = $restart -or $process.ExitCode -eq 3010
-    }
-    if ($restart) { exit 3010 }
     exit 0
 } catch {
     Add-Type -AssemblyName System.Windows.Forms

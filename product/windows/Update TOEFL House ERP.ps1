@@ -630,22 +630,90 @@ function Get-TrustStorePresence {
     }
 }
 
+# GitHub's official release URLs redirect to its asset storage. Do not allow
+# general cross-host redirects, user-selected repositories, or insecure URLs.
+# This is transport only; the engine still verifies signed release metadata
+# and the archive against the separately enrolled institute trust key.
+function Get-InstituteReleaseRedirect([Uri]$Origin, [Uri]$Current, [string]$Location) {
+    if ($Origin.Scheme -cne 'https' -or $Origin.Host -cne 'github.com' -or
+        -not $Origin.IsDefaultPort -or $Origin.UserInfo -or $Origin.Fragment -or $Origin.Query) {
+        throw 'Unexpected institute release origin.'
+    }
+    if ($Origin.AbsolutePath -cnotmatch '^/Frotan2/TOFEL-House-ERP/releases/(?:latest/download|download/[A-Za-z0-9._-]{1,128})/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$') {
+        throw 'Redirects are restricted to the official institute release path.'
+    }
+    $asset = $Matches[1]
+    if (-not (Assert-SafeAssetName $asset) -or $Current.Host -cne 'github.com') {
+        throw 'Unexpected release redirect chain.'
+    }
+    $next = $null
+    if (-not $Location -or -not [Uri]::TryCreate($Current, $Location, [ref]$next) -or
+        $next.Scheme -cne 'https' -or -not $next.IsDefaultPort -or $next.UserInfo -or $next.Fragment) {
+        throw 'Unsafe release redirect.'
+    }
+    if ($next.Host -ceq 'github.com') {
+        # Only the unpinned latest alias may resolve to a tagged URL.
+        # A fixed tag must never be redirected to a different release.
+        if ($Origin.AbsolutePath -cnotlike '/Frotan2/TOFEL-House-ERP/releases/latest/download/*' -or
+            $Current.AbsoluteUri -cne $Origin.AbsoluteUri) {
+            throw 'A pinned release cannot change its tag.'
+        }
+        if ($next.Query -or $next.AbsolutePath -cnotmatch '^/Frotan2/TOFEL-House-ERP/releases/download/[A-Za-z0-9._-]{1,128}/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$' -or
+            $Matches[1] -cne $asset -or $next.AbsoluteUri -ceq $Current.AbsoluteUri) {
+            throw 'Unexpected institute release target.'
+        }
+    } elseif ($next.Host -cnotin @('release-assets.githubusercontent.com','objects.githubusercontent.com')) {
+        throw 'Unexpected release asset storage host.'
+    } elseif ($Current.AbsolutePath -clike '/Frotan2/TOFEL-House-ERP/releases/latest/download/*') {
+        # Without a tagged hop the following assets cannot be pinned to this
+        # same release. Refuse rather than combine bytes from changing latest.
+        throw 'The latest release did not resolve to an immutable tag.'
+    }
+    return $next
+}
+
+function Get-PinnedInstituteIndexUrl([Uri]$Origin, [Uri]$Resolved) {
+    if ($Origin.Host -cne 'github.com' -or
+        $Origin.AbsolutePath -cnotlike '/Frotan2/TOFEL-House-ERP/releases/latest/download/*') {
+        return $Origin.AbsoluteUri
+    }
+    if ($Resolved.Host -cne 'github.com' -or $Resolved.Scheme -cne 'https' -or
+        -not $Resolved.IsDefaultPort -or $Resolved.UserInfo -or $Resolved.Query -or $Resolved.Fragment -or
+        $Resolved.AbsolutePath -cnotmatch '^/Frotan2/TOFEL-House-ERP/releases/download/[A-Za-z0-9._-]{1,128}/index\.json$') {
+        throw 'The release index was not pinned to an exact institute tag.'
+    }
+    return $Resolved.AbsoluteUri
+}
+
 function Save-RemoteFile([string]$Url, [string]$Path, [int64]$MaximumBytes) {
     $partial = $Path + ".part"
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue }
     $previousProtocol = [System.Net.ServicePointManager]::SecurityProtocol
     try {
         [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
-        $request = [System.Net.HttpWebRequest]::Create($Url)
-        $request.Method = "GET"
-        $request.AllowAutoRedirect = $false
-        $request.Timeout = 60000
-        $request.ReadWriteTimeout = 120000
-        $request.UserAgent = "TOEFL-House-ERP-Updater/1"
-        $response = $request.GetResponse()
+        $origin = [Uri]$Url
+        $current = $origin
+        $tagged = $origin
+        for ($hop = 0; ; $hop++) {
+            $request = [System.Net.HttpWebRequest]::Create($current)
+            $request.Method = "GET"
+            $request.AllowAutoRedirect = $false
+            $request.Timeout = 60000
+            $request.ReadWriteTimeout = 120000
+            $request.UserAgent = "TOEFL-House-ERP-Updater/1"
+            $response = $request.GetResponse()
+            if ([int]$response.StatusCode -notin @(301, 302, 303, 307, 308)) { break }
+            try {
+                if ($hop -ge 2) { throw 'Too many release redirects.' }
+                $current = Get-InstituteReleaseRedirect $origin $current $response.Headers['Location']
+                if ($current.Host -ceq 'github.com') { $tagged = $current }
+            } finally { $response.Dispose() }
+        }
         try {
             if ([int]$response.StatusCode -ne 200) { throw "The update server did not answer with a file." }
-            if ($response.ContentLength -gt $MaximumBytes) { throw "The update file is larger than allowed." }
+            $pinned = Get-PinnedInstituteIndexUrl $origin $tagged
+            $length = [int64]$response.ContentLength
+            if ($length -gt $MaximumBytes -or $length -eq 0) { throw "The update file size is invalid." }
             # $input is a read-only automatic variable in PowerShell; the
             # response stream needs its own name or the download always fails.
             $responseStream = $response.GetResponseStream()
@@ -658,6 +726,9 @@ function Save-RemoteFile([string]$Url, [string]$Path, [int64]$MaximumBytes) {
                     if ($total -gt $MaximumBytes) { throw "The update file is larger than allowed." }
                     $output.Write($buffer, 0, $read)
                 }
+                if ($total -eq 0 -or ($length -ge 0 -and $total -ne $length)) {
+                    throw 'The update transfer was incomplete.'
+                }
             } finally {
                 $output.Dispose()
                 $responseStream.Dispose()
@@ -666,6 +737,7 @@ function Save-RemoteFile([string]$Url, [string]$Path, [int64]$MaximumBytes) {
             $response.Dispose()
         }
         Move-Item -LiteralPath $partial -Destination $Path -Force
+        return $pinned
     } catch {
         if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue }
         throw
@@ -735,7 +807,12 @@ function Save-ChannelFile($Channel, [string]$Name, [string]$Path, [int64]$Maximu
         Save-OfflineFile $Name $Path $MaximumBytes
     } else {
         $url = if ($Name -ceq "") { $Channel.metadata_url } else { Resolve-ChannelUrl $Channel $Name }
-        Save-RemoteFile $url $Path $MaximumBytes
+        $pinned = Save-RemoteFile $url $Path $MaximumBytes
+        if ($Name -ceq "") {
+            # This is the in-memory run configuration only. The signed
+            # manifest and immutable local trust configuration are unchanged.
+            $Channel.metadata_url = $pinned
+        }
     }
 }
 
@@ -905,7 +982,7 @@ function Get-BlockerCodes($Response) {
 # Check pipeline (read-only)
 # ---------------------------------------------------------------------------
 
-function Invoke-UpdateCheck {
+function Invoke-UpdateCheck([switch]$ManifestOnly) {
     Write-Stage "updater.checking"
 
     $docker = Get-DockerCommand
@@ -1092,6 +1169,17 @@ function Invoke-UpdateCheck {
     $manifestTransaction = $response.transaction
     if ($null -eq $manifestTransaction -or $null -eq $manifestTransaction.transaction_id) {
         Stop-Update $script:ExitFailed "failed" "launcher" "updater.engine_failed" $targetVersion
+    }
+    # The index is only a transport hint. Display and download only the
+    # target identified by the authenticated engine response.
+    if ($null -eq $response.target -or [string]$response.target.version -cne $targetVersion) {
+        Stop-Update $script:ExitRefused "refused" "launcher" "updater.package_invalid" $targetVersion
+    }
+    # Checking is intentionally metadata-only. Install always performs
+    # fresh preflight, downloads the archive and obtains full authorization.
+    # Never retain a Check result as permission to mutate the application.
+    if ($ManifestOnly) {
+        return [pscustomobject]@{ Version = [string]$response.target.version }
     }
 
     Write-Stage $stagingStage
@@ -1667,7 +1755,7 @@ if (-not (Enter-UpdateLock)) {
     Stop-Update $script:ExitRefused "busy" "launcher" "updater.already_running"
 }
 try {
-    $check = Invoke-UpdateCheck
+    $check = Invoke-UpdateCheck -ManifestOnly:($Action -eq "Check")
     if ($Action -eq "Install") {
         [void](Invoke-UpdateInstall $check)
         exit $script:ExitAllowed

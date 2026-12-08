@@ -29,7 +29,7 @@ The Windows launcher offers two distinct actions:
 
 | Action | Customer-visible behavior |
 | --- | --- |
-| **Check for Updates** | Checks trusted, signed provider metadata when the channel is enabled. Does not install or change the site. While disabled, explains that updates are unavailable. |
+| **Check for Updates** | Checks signed institute release metadata and current safety prerequisites without downloading the application archive. Does not install or change the site. While disabled, explains that updates are unavailable. |
 | **Install Update** | Requires confirmation, repeats every safety check and refuses an unsafe or unapproved update. |
 
 A normal customer must never need Git, Python, PowerShell, Docker commands,
@@ -79,6 +79,57 @@ or recovery authorization requirements.
 **Never** delete a Docker volume, run `docker system prune`, reset Docker,
 rebuild the image on the customer machine or proceed without signed release,
 backup and recovery evidence.
+
+## Institute-owned release channel
+
+The institute itself is the release authority; no outside software publisher is
+needed. The current internal release is still not authorized for live updates.
+For a future approved HTTPS channel, the updater can fetch signed update
+assets from the official GitHub repository at a fixed release tag, or from
+`https://github.com/Frotan2/TOFEL-House-ERP/releases/latest/download/index.json`
+for an explicitly approved stable release. The latest alias must resolve to a
+concrete release tag; every asset in that update attempt is then fetched from
+the same tag. If the alias does not expose a tag, use an explicit tagged index
+URL instead. Use `github.com` in the channel's allowed hosts. Only that repository's release redirect and GitHub's official
+asset storage are accepted. Other redirects remain refused. A GitHub tag or
+HTTPS connection alone never authorizes an update: the locally enrolled
+institute release key, signature, compatible image, backup and recovery gates
+remain mandatory. Do not change the factory channel to enabled until those
+requirements are verified. Internal prerelease EXEs are not update bundles.
+
+### One-time institute key and channel preparation
+
+On the institute's trusted release workstation (outside the public repository),
+run `python tools/release/create_update_bundle.py init-institute-key --out <new-private-local-folder>`.
+The tool prompts twice for a passphrase, creates an encrypted RSA-3072 private
+key and the separate public `trust-store.json`, and refuses to overwrite either.
+Keep the encrypted key and its recovery copy under institute control; never
+upload it to GitHub, distribute it with Setup, or share its passphrase. Windows
+commercial certificate purchase is not required for this release-manifest key.
+The key's purpose is only `update-manifest`; existing recovery and activation
+keys remain independent. Protect the output directory with the owner's OS
+permissions and retain the public trust fingerprint separately.
+
+For signing a bundle with an encrypted key, the existing `bundle` command
+now accepts `--passphrase-stdin` via a secure input pipe (not an argument,
+environment variable or shell history). After a genuine authorized stable
+bundle has been built, run:
+
+```text
+python tools/release/create_update_bundle.py prepare-institute-channel --bundle-dir <verified-bundle-folder> --trust-store <independent-public-trust-store> --out <new-staging-folder>
+```
+
+This verifies the independent trust anchor, manifest signature, all image layers,
+the release authorization and index consistency. It stages an enabled GitHub
+channel and the public trust store only; it does not edit the installed ERP or
+authorize a migration. Keep existing enrolled recovery keys when preparing the
+trust store; do not overwrite an installed trust store without checking its
+keys. After the exact stable release assets have been published and independently
+qualified, the institute's authorized operator enrolls the verified public trust
+at `product/data/updates/trust-store.json` and the channel at
+`product/updates/channel.json` on the intended central PC. A clean Windows
+upgrade, backup and recovery rehearsal is still required; neither a TEST package
+nor a bare EXE is an authorized update bundle.
 
 ## Provider-only release channel procedure
 

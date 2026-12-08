@@ -29,6 +29,13 @@ and click **Install**. Setup handles required components and displays progress.
 No installation type or feature selection is needed. Staff use a browser
 and do not run Setup.
 
+Both published internal installers require internet if WSL or Docker Desktop
+is missing. Full Setup contains the ERP runtime, not the vendor installers.
+Setup completes WSL before downloading Docker; interrupted vendor transfers
+can resume during the same attempt when the server supports HTTP Range.
+A new setup invocation may need to download them again. A supported 8 GB
+central PC is required; a 4 GB staff PC should use the browser instead.
+
 For internal institute use, prefer **TOEFL-House-ERP-Online-Setup.exe**
 when published with its matching checksum. This small unsigned installer
 downloads the exact CI-attested factory package and checks its SHA-256

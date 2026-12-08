@@ -42,6 +42,122 @@ try {
     }
     $url = 'http://127.0.0.1:' + $port + '/setup'
     $hash = (Get-FileHash $payload -Algorithm SHA256).Hash.ToLowerInvariant()
+    # Exercise only the actual transfer function, never the elevated installer.
+    $prepareSource = Join-Path $PSScriptRoot '../../product/windows/Prepare This PC.ps1'
+    $tokens = $null
+    $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($prepareSource, [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors.Count) { throw 'Prerequisite script has syntax errors.' }
+    foreach ($functionName in @('Get-PrerequisiteRedirect','Receive-PrerequisiteFile')) {
+        $transfer = @($ast.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+        }, $true) | Where-Object { $_.Name -ceq $functionName })
+        if ($transfer.Count -ne 1) { throw 'Prerequisite transfer function missing.' }
+        . ([scriptblock]::Create($transfer[0].Extent.Text))
+    }
+    $vendorPath = Join-Path $work 'vendor-fixture.bin'
+    Receive-PrerequisiteFile ([Uri]$url) $vendorPath
+    if ((Get-FileHash $vendorPath).Hash -ine $hash) { throw 'Prerequisite full transfer failed.' }
+    [IO.File]::WriteAllBytes($vendorPath, [byte[]]($data[0..65535]))
+    $beforeRange = @([IO.File]::ReadAllLines($logFile)).Count
+    Receive-PrerequisiteFile ([Uri]$url) $vendorPath
+    $afterRange = @([IO.File]::ReadAllLines($logFile))
+    if ((Get-FileHash $vendorPath).Hash -ine $hash -or
+        $afterRange.Count -ne ($beforeRange + 1) -or $afterRange[-1] -cne 'bytes=65536-') {
+        throw 'Prerequisite partial transfer did not resume correctly.'
+    }
+    $refused = $false
+    try { Receive-PrerequisiteFile ([Uri]$url) $vendorPath }
+    catch { $refused = $true }
+    if (-not $refused -or (Test-Path -LiteralPath $vendorPath)) {
+        throw 'Stale prerequisite partial was not discarded.'
+    }
+    Receive-PrerequisiteFile ([Uri]$url) $vendorPath
+    if ((Get-FileHash $vendorPath).Hash -ine $hash) { throw 'Prerequisite retry failed.' }
+    # Test a real broken response, then resume its saved bytes through a redirect.
+    [IO.File]::Delete($vendorPath)
+    $refused = $false
+    try { Receive-PrerequisiteFile ([Uri]($url -replace '/setup$','/interrupt')) $vendorPath }
+    catch { $refused = $true }
+    if (-not $refused -or -not (Test-Path -LiteralPath $vendorPath) -or
+        (Get-Item -LiteralPath $vendorPath).Length -le 0 -or
+        (Get-Item -LiteralPath $vendorPath).Length -ge $data.Length) {
+        throw 'Interrupted prerequisite download did not retain partial bytes.'
+    }
+    $saved = (Get-Item -LiteralPath $vendorPath).Length
+    Receive-PrerequisiteFile ([Uri]($url -replace '/setup$','/redirect')) $vendorPath
+    if ((Get-FileHash $vendorPath).Hash -ine $hash -or
+        @([IO.File]::ReadAllLines($logFile))[-1] -cne ('bytes=' + $saved + '-')) {
+        throw 'Redirect lost the prerequisite resume range.'
+    }
+    # If the server ignores Range, overwrite rather than append.
+    [IO.File]::WriteAllBytes($vendorPath, [byte[]]($data[0..65535]))
+    Receive-PrerequisiteFile ([Uri]($url -replace '/setup$','/ignore-range')) $vendorPath
+    if ((Get-FileHash $vendorPath).Hash -ine $hash) { throw 'Ignored range corrupted prerequisite file.' }
+    $secureOrigin = [Uri]'https://github.com/microsoft/WSL/releases/download/v1/wsl.msi'
+    foreach ($bad in @('http://github.com/unsafe','https://user@github.com/unsafe','https://github.com:8443/unsafe')) {
+        $refused = $false
+        try { $null = Get-PrerequisiteRedirect $secureOrigin $secureOrigin $bad }
+        catch { $refused = $true }
+        if (-not $refused) { throw 'Unsafe prerequisite redirect accepted.' }
+    }
+    Write-Host 'Prerequisite download: full, interruption, redirect, range resume and stale partial recovery PASS.'
+    # GitHub update transport policy: no actual network, trusted keys or updates.
+    $updateSource = Join-Path $PSScriptRoot '../../product/windows/Update TOEFL House ERP.ps1'
+    $updateErrors = $null
+    $updateAst = [System.Management.Automation.Language.Parser]::ParseFile($updateSource, [ref]$null, [ref]$updateErrors)
+    if ($updateErrors.Count) { throw 'Update script has syntax errors.' }
+    foreach ($functionName in @('Assert-SafeAssetName','Get-InstituteReleaseRedirect','Get-PinnedInstituteIndexUrl','Test-AllowedUrl','Resolve-ChannelUrl')) {
+        $found = @($updateAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+        }, $true) | Where-Object { $_.Name -ceq $functionName })
+        if ($found.Count -ne 1) { throw 'Expected one update transport function.' }
+        . ([scriptblock]::Create($found[0].Extent.Text))
+    }
+    $origin = [Uri]'https://github.com/Frotan2/TOFEL-House-ERP/releases/latest/download/index.json'
+    $tag = Get-InstituteReleaseRedirect $origin $origin '/Frotan2/TOFEL-House-ERP/releases/download/v1.0.0/index.json'
+    $storage = Get-InstituteReleaseRedirect $origin $tag 'https://release-assets.githubusercontent.com/fixture?token=synthetic'
+    if ($storage.Host -cne 'release-assets.githubusercontent.com') { throw 'Official asset storage was refused.' }
+    foreach ($bad in @(
+        'http://release-assets.githubusercontent.com/fixture',
+        'https://example.org/fixture',
+        'https://github.com/other/project/releases/download/v1/index.json',
+        'https://github.com/Frotan2/TOFEL-House-ERP/releases/download/v1/other.json',
+        'https://release-assets.githubusercontent.com:8443/fixture',
+        'https://user@release-assets.githubusercontent.com/fixture'
+    )) {
+        $refused = $false
+        try { $null = Get-InstituteReleaseRedirect $origin $origin $bad }
+        catch { $refused = $true }
+        if (-not $refused) { throw ('Unsafe release redirect accepted: ' + $bad) }
+    }
+    $refused = $false
+    try { $null = Get-InstituteReleaseRedirect $origin $storage 'https://objects.githubusercontent.com/other' }
+    catch { $refused = $true }
+    if (-not $refused) { throw 'Asset storage was permitted to redirect again.' }
+    $refused = $false
+    try { $null = Get-InstituteReleaseRedirect $tag $tag '/Frotan2/TOFEL-House-ERP/releases/download/v2.0.0/index.json' }
+    catch { $refused = $true }
+    if (-not $refused) { throw 'Pinned release redirected to a different tag.' }
+    $pinned = Get-PinnedInstituteIndexUrl $origin $tag
+    $channel = [pscustomobject]@{metadata_url=$pinned;allowed_hosts=@('github.com')}
+    $archiveUrl = Resolve-ChannelUrl $channel 'toefl-house-erp-app.tar'
+    if ($archiveUrl -cne 'https://github.com/Frotan2/TOFEL-House-ERP/releases/download/v1.0.0/toefl-house-erp-app.tar') {
+        throw 'Update assets did not use the same immutable tag as the index.'
+    }
+    foreach ($unresolved in @($origin, $storage)) {
+        $refused = $false
+        try { $null = Get-PinnedInstituteIndexUrl $origin $unresolved }
+        catch { $refused = $true }
+        if (-not $refused) { throw 'Unpinned index accepted.' }
+    }
+    $refused = $false
+    try { $null = Get-InstituteReleaseRedirect $origin $origin $storage.AbsoluteUri }
+    catch { $refused = $true }
+    if (-not $refused) { throw 'Latest redirected to asset storage without an immutable tag.' }
+    Write-Host 'Institute GitHub release redirect and immutable asset selection PASS.'
     function Build([string]$name, [string]$sha) {
         $plan = Join-Path $work ($name + '.txt')
         [IO.File]::WriteAllText($plan, ((@('TH_ONLINE_PLAN_V1', $url, $sha,

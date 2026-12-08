@@ -17,10 +17,17 @@ def main() -> None:
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path != "/setup":
+            if self.path == "/redirect":
+                self.send_response(302)
+                self.send_header("Location", "/setup")
+                self.end_headers()
+                return
+            if self.path not in ("/setup", "/interrupt", "/ignore-range"):
                 self.send_error(404)
                 return
             header = self.headers.get("Range", "")
+            if self.path == "/ignore-range":
+                header = ""
             with log_file.open("a", encoding="ascii") as log:
                 log.write(header or "FULL")
                 log.write("\n")
@@ -43,6 +50,11 @@ def main() -> None:
             if header:
                 self.send_header("Content-Range", f"bytes {start}-{len(payload)-1}/{len(payload)}")
             self.end_headers()
+            if self.path == "/interrupt":
+                self.wfile.write(data[: len(data) // 2])
+                self.wfile.flush()
+                self.close_connection = True
+                return
             self.wfile.write(data)
 
         def log_message(self, fmt, *args):
