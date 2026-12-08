@@ -97,6 +97,40 @@ institute release key, signature, compatible image, backup and recovery gates
 remain mandatory. Do not change the factory channel to enabled until those
 requirements are verified. Internal prerelease EXEs are not update bundles.
 
+### One-time institute key and channel preparation
+
+On the institute's trusted release workstation (outside the public repository),
+run `python tools/release/create_update_bundle.py init-institute-key --out <new-private-local-folder>`.
+The tool prompts twice for a passphrase, creates an encrypted RSA-3072 private
+key and the separate public `trust-store.json`, and refuses to overwrite either.
+Keep the encrypted key and its recovery copy under institute control; never
+upload it to GitHub, distribute it with Setup, or share its passphrase. Windows
+commercial certificate purchase is not required for this release-manifest key.
+The key's purpose is only `update-manifest`; existing recovery and activation
+keys remain independent. Protect the output directory with the owner's OS
+permissions and retain the public trust fingerprint separately.
+
+For signing a bundle with an encrypted key, the existing `bundle` command
+now accepts `--passphrase-stdin` via a secure input pipe (not an argument,
+environment variable or shell history). After a genuine authorized stable
+bundle has been built, run:
+
+```text
+python tools/release/create_update_bundle.py prepare-institute-channel --bundle-dir <verified-bundle-folder> --trust-store <independent-public-trust-store> --out <new-staging-folder>
+```
+
+This verifies the independent trust anchor, manifest signature, all image layers,
+the release authorization and index consistency. It stages an enabled GitHub
+channel and the public trust store only; it does not edit the installed ERP or
+authorize a migration. Keep existing enrolled recovery keys when preparing the
+trust store; do not overwrite an installed trust store without checking its
+keys. After the exact stable release assets have been published and independently
+qualified, the institute's authorized operator enrolls the verified public trust
+at `product/data/updates/trust-store.json` and the channel at
+`product/updates/channel.json` on the intended central PC. A clean Windows
+upgrade, backup and recovery rehearsal is still required; neither a TEST package
+nor a bare EXE is an authorized update bundle.
+
 ## Provider-only release channel procedure
 
 These steps belong on the release provider's controlled workstation, **not**
