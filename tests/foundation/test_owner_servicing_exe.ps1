@@ -12,6 +12,15 @@ $source = Join-Path $sourceRoot 'tools\release\windows\CustomerSetup.cs'
 & $csc '/nologo' '/target:library' ('/out:'+$dll) '/r:System.Windows.Forms.dll' '/r:System.Drawing.dll' '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' $source
 if ($LASTEXITCODE -ne 0) { throw 'Native installer entry did not compile.' }
 Add-Type -Path $dll
+if ([CustomerSetup]::UpgradeOnly()) { throw 'The ordinary test build must not be upgrade-only.' }
+$upgradeDll = Join-Path $OutputRoot 'UpgradeOnlyEntry.dll'
+& $csc '/nologo' '/target:library' '/define:OWNER_UPGRADE_ONLY' ('/out:'+$upgradeDll) '/r:System.Windows.Forms.dll' '/r:System.Drawing.dll' '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' $source
+if ($LASTEXITCODE -ne 0) { throw 'Manual upgrade-only installer entry did not compile.' }
+$upgradeType = [Reflection.Assembly]::LoadFile($upgradeDll).GetType('CustomerSetup')
+if (-not $upgradeType.GetMethod('UpgradeOnly').Invoke($null,@()) -or
+    -not $upgradeType.GetMethod('SupportsEmbeddedServicing').Invoke($null,@())) {
+    throw 'Manual upgrade-only variant did not retain authenticated servicing.'
+}
 $env:PSExecutionPolicyPreference = 'Bypass'
 $target = "C:\Users\O'Connor\AppData\Local\TOEFL House ERP\Customer"
 $staged = "C:\Users\O'Connor\AppData\Local\.th-owner-update"

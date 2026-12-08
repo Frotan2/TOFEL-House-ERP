@@ -36,6 +36,10 @@ public class CustomerSetup {
             string parent = Path.Combine(localAppData, "TOEFL House ERP");
             string target = Path.Combine(parent, "Customer");
             bool existing = Directory.Exists(target);
+#if OWNER_UPGRADE_ONLY
+            if (!existing) throw new Exception("This upgrade is for an existing ERP only. Use the fresh Setup on an empty PC.");
+            if (onlineInstall) throw new Exception("An owner upgrade cannot create a new installation.");
+#endif
 #if INTERNAL_UNSIGNED_SETUP
             if (!existing && !serviceRequested && !onlineInstall && !ConfirmFreshInstallation()) return;
 #endif
@@ -67,7 +71,11 @@ public class CustomerSetup {
                         // Reopen the identical published payload. Before any site
                         // or installation claim exists, resume the guarded first
                         // installation. Existing or partial sites are launch-only.
+#if OWNER_UPGRADE_ONLY
+                        Launch(target, false);
+#else
                         Launch(target, sameFactory && !serviceRequested && CanResumeUnclaimedSetup(target));
+#endif
                         return;
                     }
                     if (!SupportsEmbeddedServicing()) {
@@ -143,7 +151,7 @@ public class CustomerSetup {
                 // just verified against this Setup EXE, so the internal kit no
                 // longer copies the browser download marker onto them. The Owner
                 // (2026-11-28) removed the manual Windows policy/Unblock step.
-                if (!File.Exists(Path.Combine(extracted, "product", "windows", "TOEFL House ERP.ps1")))
+                if (!existing && !File.Exists(Path.Combine(extracted, "product", "windows", "TOEFL House ERP.ps1")))
                     throw new Exception("Installer application is missing.");
                 if (existing) {
                     if (!HasServicingPayload(extracted))
@@ -176,6 +184,14 @@ public class CustomerSetup {
             try { if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* An interrupted staging directory is never published. */ }
         }
     }
+    public static bool UpgradeOnly() {
+#if OWNER_UPGRADE_ONLY
+        return true;
+#else
+        return false;
+#endif
+    }
+
     public static bool SupportsEmbeddedServicing() {
 #if INTERNAL_UNSIGNED_SETUP
         return false;

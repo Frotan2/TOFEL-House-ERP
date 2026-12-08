@@ -165,3 +165,17 @@ shortcuts; new Setup selects management explicitly without passing an unknown
 switch to an older installed launcher. A real signed servicing bundle and
 source-matched backup/recovery authorization remain necessary to deliver these
 changes to an existing PC; a factory EXE does not perform this transition.
+
+## Manual existing-site installer (Video-Generator lifecycle model)
+
+The owner explicitly launches the new installer over the same installed product
+root; no fresh site is initialized. `tools/release/Build Institute Upgrade.ps1`
+packages the existing authenticated bootstrap/enrollment and release inputs
+into a single upgrade-only EXE. The builder requires the actual enrolled
+publisher, authorized release manifest, exact archive hashes and signed
+bootstrap/enrollment; it does not generate authority or include database data.
+This is separate from unattended channel checking and unsigned factory Setup.
+It still requires physical old-to-new acceptance, and an older unsigned
+installation that has no authenticated publisher needs a separately reviewed
+owner enrollment transition. Do not label an unsigned factory EXE as this
+upgrade or claim this builder alone qualifies actual upgrades.
