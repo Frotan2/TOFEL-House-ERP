@@ -9,32 +9,47 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Probe
+      - name: Docker client to WSL engine
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Continue'
-          $out = Join-Path $env:RUNNER_TEMP 'probe.txt'
-          'start' | Out-File -FilePath $out -Encoding utf8
+          $out = @()
           try {
-            $install = (wsl --install -d Ubuntu --no-launch 2>&1 | Out-String)
-            "install-exit=$LASTEXITCODE" | Out-File -FilePath $out -Append -Encoding utf8
-            $install | Out-File -FilePath $out -Append -Encoding utf8
-            $script = Join-Path (Get-Location).Path 'tools/acceptance/engine-probe.sh'
-            $linux = ((wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) | Out-String)
-            $linux = @($linux -split "`n" | Where-Object { $_.Trim() })[0].Trim()
-            "script=$linux" | Out-File -FilePath $out -Append -Encoding utf8
-            $result = wsl -d Ubuntu -u root -- bash $linux 2>&1 | Out-String
-            "exit=$LASTEXITCODE" | Out-File -FilePath $out -Append -Encoding utf8
-            $result | Out-File -FilePath $out -Append -Encoding utf8
+            wsl --install -d Ubuntu --no-launch | Out-Null
+            $s = Join-Path (Get-Location).Path 'tools/acceptance/prepare-engine.sh'
+            $linux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($s -replace '\\','/')) -split "`n" | Where-Object { $_.Trim() })[0].Trim()
+            wsl -d Ubuntu -u root -- bash $linux | Out-Null
+            $out += "engine-ready"
+            $restart = "pkill dockerd; sleep 2; nohup dockerd -H unix:///var/run/docker.sock -H tcp://0.0.0.0:2375 >>/var/log/dockerd.log 2>&1 & sleep 10; ss -ltn | grep 2375"
+            $bind = (wsl -d Ubuntu -u root -- bash -c $restart | Out-String)
+            $out += "bind=$($bind.Trim())"
+            $root = (wsl -d Ubuntu -u root -- bash -c "curl -s http://127.0.0.1:2375/_ping" | Out-String).Trim()
+            $out += "inside-ping=$root"
+            $installer = Join-Path $env:RUNNER_TEMP 'docker-cli'
+            Invoke-WebRequest -Uri 'https://download.docker.com/win/static/stable/x86_64/docker-27.5.1.zip' -OutFile "$installer.zip"
+            Expand-Archive -LiteralPath "$installer.zip" -DestinationPath $installer -Force
+            $docker = Join-Path $installer 'docker\docker.exe'
+            $env:DOCKER_HOST = 'tcp://127.0.0.1:2375'
+            $win = (& $docker version --format '{{.Server.Os}}/{{.Server.Version}}' 2>&1 | Out-String)
+            $out += "win-client-127=$($win.Trim())"
+            $env:DOCKER_HOST = 'tcp://localhost:2375'
+            $win2 = (& $docker version --format '{{.Server.Os}}/{{.Server.Version}}' 2>&1 | Out-String)
+            $out += "win-client-localhost=$($win2.Trim())"
+            $env:DOCKER_HOST = ''
+            $img = (& $docker --host 'tcp://127.0.0.1:2375' image ls --format '{{.Repository}}' 2>&1 | Out-String)
+            $out += "images=$($img.Trim())"
+            $run = (& $docker --host 'tcp://127.0.0.1:2375' run --rm alpine echo windows-client-ok 2>&1 | Out-String)
+            $out += "run=$($run.Trim())"
+            $vol = (& $docker --host 'tcp://127.0.0.1:2375' volume create thwin-test 2>&1 | Out-String)
+            $out += "volume=$($vol.Trim())"
           } catch {
-            "PROBE-ERROR: $($_.Exception.Message)" | Out-File -FilePath $out -Append -Encoding utf8
+            $out += "ERROR: $($_.Exception.Message)"
           }
-          $text = (Get-Content -LiteralPath $out -Raw) -replace '[^\x09\x0A\x0D\x20-\x7E]', ''
-          $flat = ($text -replace "`r",'') -replace "`n",' | '
+          $flat = (($out -join ' || ') -replace '[^\x09\x0A\x0D\x20-\x7E]','')
+          $flat = $flat -replace "`r",'' -replace "`n",' | '
           $i = 0
-          while ($flat.Length -gt 0 -and $i -lt 6) {
+          while ($flat.Length -gt 0 -and $i -lt 4) {
             $chunk = $flat.Substring(0, [Math]::Min(3500, $flat.Length))
-            Write-Output ("::warning title=PROBE-$i::$chunk")
+            Write-Output "::warning title=PROBE-$i::$chunk"
             $flat = if ($flat.Length -gt 3500) { $flat.Substring(3500) } else { '' }
             $i++
           }
