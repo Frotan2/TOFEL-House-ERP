@@ -5,32 +5,35 @@ on:
     branches: [arena/1165582c-tofel-house-erp]
 jobs:
   probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, windows-2025]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-2025
+    timeout-minutes: 40
     steps:
-      - name: WSL and Docker availability
+      - name: Try a real Linux container through WSL2
         shell: pwsh
         run: |
-          $r = [ordered]@{ os = (Get-CimInstance Win32_OperatingSystem).Caption; build = [Environment]::OSVersion.Version.Build }
-          $r.wsl = (Get-Command wsl.exe -ErrorAction SilentlyContinue).Source
-          $r.wsl_status = (wsl --status 2>&1 | Out-String).Trim().Replace("`r","").Replace("`n"," | ")
-          $r.wsl_version = (wsl --version 2>&1 | Out-String).Trim().Replace("`r","").Replace("`n"," | ")
-          $r.docker = (Get-Command docker -ErrorAction SilentlyContinue).Source
-          $r.docker_v = (docker version --format '{{.Server.Os}}/{{.Server.Version}}' 2>&1 | Out-String).Trim()
-          $feat = @{}
-          foreach ($f in 'Microsoft-Windows-Subsystem-Linux','VirtualMachinePlatform','Containers','Microsoft-Hyper-V') {
-            $feat[$f] = (Get-WindowsOptionalFeature -Online -FeatureName $f -ErrorAction SilentlyContinue).State
-          }
-          $r.features = ($feat.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ','
-          $r.csc = Test-Path "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          $r.python = (Get-Command python -ErrorAction SilentlyContinue).Source
-          $r.admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
-          $r.wsl_install_try = (wsl --install --no-distribution 2>&1 | Out-String).Trim().Replace("`r","").Replace("`n"," | ")
-          $r.wsl_after = (wsl --status 2>&1 | Out-String).Trim().Replace("`r","").Replace("`n"," | ")
-          $r.docker_after = (docker version --format '{{.Server.Os}}' 2>&1 | Out-String).Trim()
-          $json = $r | ConvertTo-Json -Compress
-          Write-Output $json
-          Write-Output ("::error title=PROBE-" + "${{ matrix.os }}" + "::" + $json)
+          $ErrorActionPreference = 'Continue'
+          function Note($k, $v) { Write-Output ("::warning title=PROBE-$k::" + ($v -replace "`r","" -replace "`n"," | ")) }
+          $distros = (wsl --list --online 2>&1 | Out-String)
+          Note 'online' $distros
+          $inst = (wsl --install -d Ubuntu --no-launch 2>&1 | Out-String)
+          Note 'install' $inst
+          $list = (wsl --list --verbose 2>&1 | Out-String)
+          Note 'list' $list
+          $r = (wsl -d Ubuntu -u root -- bash -lc "cat /etc/os-release | head -2; uname -r" 2>&1 | Out-String)
+          Note 'run' $r
+          $d = (wsl -d Ubuntu -u root -- bash -lc "apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null 2>&1; echo installed=$?; dockerd --version" 2>&1 | Out-String)
+          Note 'docker-install' $d
+          $s = (wsl -d Ubuntu -u root -- bash -lc "nohup dockerd -H unix:///var/run/docker.sock -H tcp://0.0.0.0:2375 >/var/log/dockerd.log 2>&1 & sleep 12; docker info --format '{{.OSType}} {{.ServerVersion}} {{.Driver}}'" 2>&1 | Out-String)
+          Note 'dockerd' $s
+          $h = (wsl -d Ubuntu -u root -- bash -lc "docker run --rm hello-world 2>&1 | head -5" 2>&1 | Out-String)
+          Note 'hello' $h
+          $m = (wsl -d Ubuntu -u root -- bash -lc "mkdir -p /tmp/vol && echo hi > /tmp/vol/x && docker run --rm -v /tmp/vol:/v alpine cat /v/x 2>&1" 2>&1 | Out-String)
+          Note 'mount' $m
+          $w = (wsl -d Ubuntu -u root -- bash -lc "docker run --rm -v /mnt/c/Windows/Temp:/v alpine ls /v 2>&1 | head -3" 2>&1 | Out-String)
+          Note 'winmount' $w
+          $ctx = (docker context create ci --docker "host=tcp://127.0.0.1:2375" 2>&1 | Out-String)
+          Note 'context' $ctx
+          $use = (docker --context ci info --format '{{.OSType}}' 2>&1 | Out-String)
+          Note 'winclient' $use
+          $comp = (docker --context ci compose version 2>&1 | Out-String)
+          Note 'compose' $comp
