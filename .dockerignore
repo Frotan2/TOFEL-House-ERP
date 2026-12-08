@@ -14,6 +14,7 @@ docs/*
 !product/backup.py
 !product/native_gpg.py
 !product/native_db.py
+!product/lifecycle.py
 !product/wsgi.py
 !product/web.cjs
 !product/realtime.cjs

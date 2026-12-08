@@ -1,0 +1,149 @@
+# Real Windows acceptance for the universal Setup.
+#
+# This job does not simulate the installer. It:
+#   1. builds the actual single-file Setup EXE from this exact revision,
+#   2. creates a disposable installation (real bench, real MariaDB, synthetic
+#      institutional records) in the exact layout a published Setup leaves,
+#   3. runs the NEW Setup EXE over that installation as a user would,
+#   4. proves the version changed, the records/balances/files/credentials/
+#      configs survived, and the ERP answers API requests,
+#   5. exercises same-version repair, interrupted upgrade, rollback and
+#      downgrade refusal on that same EXE,
+#   6. self-verifies the payload and runs the launcher self-test.
+#
+# The container engine is the Linux engine inside the runner's own WSL2
+# distribution (windows-2025 provides a working WSL2 kernel); the containers
+# are the exact images the product ships. See docs/WINDOWS-LIFECYCLE.md.
+name: Windows acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the verified Setup as a prerelease asset"
+        type: boolean
+        default: false
+  push:
+    branches: [arena/1165582c-tofel-house-erp, main]
+    paths-ignore:
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+env:
+  ACCEPTANCE_VERSION: "2026.12.1"
+  PREVIOUS_VERSION: "2026.11.1"
+
+jobs:
+  acceptance:
+    runs-on: windows-2025
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Start the Linux container engine
+        shell: pwsh
+        run: |
+          wsl --install -d Ubuntu --no-launch | Out-Null
+          $script = Join-Path (Get-Location).Path 'tools/acceptance/prepare-engine.sh'
+          $linux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) -split "`n" |
+            Where-Object { $_.Trim() })[0].Trim()
+          wsl -d Ubuntu -u root -- bash $linux | Write-Output
+          if ($LASTEXITCODE -ne 0) { throw 'The acceptance container engine could not start.' }
+          # The Windows Docker client is the same CLI the Setup uses; it speaks
+          # to the Linux engine over the runner's loopback forwarder.
+          $installer = Join-Path $env:RUNNER_TEMP 'docker-cli'
+          Invoke-WebRequest -Uri 'https://download.docker.com/win/static/stable/x86_64/docker-27.5.1.zip' `
+            -OutFile "$installer.zip"
+          Expand-Archive -LiteralPath "$installer.zip" -DestinationPath $installer -Force
+          $docker = Join-Path $installer 'docker\docker.exe'
+          $env:DOCKER_HOST = 'tcp://127.0.0.1:2375'
+          & $docker version --format 'client-to-engine={{.Server.Os}}/{{.Server.Version}}'
+          if ($LASTEXITCODE -ne 0) { throw 'The Windows Docker client cannot reach the Linux engine.' }
+          "TH_DOCKER=$docker" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Acquire the pinned private runtime
+        shell: pwsh
+        env:
+          RUNTIME_URL: "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-x86_64-pc-windows-msvc-install_only.tar.gz"
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'python-runtime.tar.gz'
+          Invoke-WebRequest -Uri $env:RUNTIME_URL -OutFile $path
+          $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+          $pin = (Get-Content -LiteralPath 'tools/acceptance/python-runtime.sha256' -Raw).Trim()
+          if ($actual -ne $pin) {
+            Write-Output "::error title=RUNTIME-PIN::measured=$actual pinned=$pin"
+            throw "The private runtime does not match its pin (see the RUNTIME-PIN annotation)."
+          }
+          "RUNTIME_PATH=$path" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Record the exact provider inputs
+        shell: pwsh
+        run: |
+          python tools/acceptance/provider_kit.py --output "$env:RUNNER_TEMP\kit" `
+            --revision $env:GITHUB_SHA --version $env:ACCEPTANCE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'The acceptance kit could not be built.' }
+      - name: Build the one universal Setup EXE
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'TOEFL-House-ERP-Setup.exe'
+          & 'tools/release/Build Universal Setup.ps1' `
+            -Package (Join-Path $env:RUNNER_TEMP 'kit') `
+            -PythonEmbedZip $env:RUNTIME_PATH `
+            -OutputExe $exe -Version $env:ACCEPTANCE_VERSION -SourceRevision $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+            throw 'The universal Setup was not produced.'
+          }
+          "SETUP_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() |
+            Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'setup.sha256') -Encoding utf8
+      - name: Install the disposable site the published way
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          python tools/acceptance/legacy_install.py --root $root --kit "$env:RUNNER_TEMP\kit"
+          if ($LASTEXITCODE -ne 0) { throw 'The disposable installation could not be prepared.' }
+      - name: Run the new Setup over the existing installation
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:SETUP_EXE -Wait -PassThru
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $log = Join-Path $root 'product\data\lifecycle\setup.log'
+          if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 300 | Write-Output }
+          if ($process.ExitCode -ne 0) { throw "The Setup did not finish successfully (exit $($process.ExitCode))." }
+      - name: Prove the upgrade preserved every record
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          python tools/acceptance/verify_upgrade.py --root $root --setup $env:SETUP_EXE `
+            --expect-version $env:ACCEPTANCE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'The acceptance assertions failed.' }
+      - name: Exercise repair, downgrade refusal, interruption and rollback
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          python tools/acceptance/lifecycle_checks.py --root $root --setup $env:SETUP_EXE `
+            --engine "$env:RUNNER_TEMP\engine"
+          if ($LASTEXITCODE -ne 0) { throw 'The lifecycle checks failed.' }
+      - name: Collect evidence
+        if: always()
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'evidence'
+          New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          foreach ($relative in @('product\data\lifecycle', 'product\data\installation.json',
+              'product\data\activation', 'product\data\upgrades', 'product\setup-version.txt')) {
+            $source = Join-Path $root $relative
+            if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $evidence -Recurse -Force }
+          }
+          if (Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'setup.sha256')) {
+            Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'setup.sha256') -Destination $evidence
+          }
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: windows-acceptance-${{ github.sha }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: warn
