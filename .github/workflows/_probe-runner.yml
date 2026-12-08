@@ -16,6 +16,9 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'probe.txt'
           'start' | Out-File -FilePath $out -Encoding utf8
           try {
+            $install = (wsl --install -d Ubuntu --no-launch 2>&1 | Out-String)
+            "install-exit=$LASTEXITCODE" | Out-File -FilePath $out -Append -Encoding utf8
+            $install | Out-File -FilePath $out -Append -Encoding utf8
             $script = Join-Path (Get-Location).Path 'tools/acceptance/engine-probe.sh'
             $linux = ((wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) | Out-String)
             $linux = ($linux -split "`n" | Where-Object { $_.Trim() })[0].Trim()
