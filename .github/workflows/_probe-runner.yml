@@ -19,7 +19,7 @@ jobs:
             $linux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($s -replace '\\','/')) -split "`n" | Where-Object { $_.Trim() })[0].Trim()
             wsl -d Ubuntu -u root -- bash $linux | Out-Null
             $out += "engine-ready"
-            $restart = "pkill dockerd; sleep 2; nohup dockerd -H unix:///var/run/docker.sock -H tcp://0.0.0.0:2375 >>/var/log/dockerd.log 2>&1 & sleep 10; ss -ltn | grep 2375"
+            $restart = "pkill -f dockerd; sleep 3; setsid dockerd -H unix:///var/run/docker.sock -H tcp://0.0.0.0:2375 </dev/null >/var/log/dockerd.log 2>&1 & sleep 12; ss -ltn | grep 2375 || tail -5 /var/log/dockerd.log"
             $bind = (wsl -d Ubuntu -u root -- bash -c $restart | Out-String)
             $out += "bind=$($bind.Trim())"
             $root = (wsl -d Ubuntu -u root -- bash -c "curl -s http://127.0.0.1:2375/_ping" | Out-String).Trim()
