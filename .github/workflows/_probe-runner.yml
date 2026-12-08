@@ -1,0 +1,31 @@
+name: probe-runner
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/1165582c-tofel-house-erp]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: WSL and Docker availability
+        shell: pwsh
+        run: |
+          "== os =="; (Get-CimInstance Win32_OperatingSystem).Caption; [Environment]::OSVersion.VersionString
+          "== wsl.exe =="; (Get-Command wsl.exe -ErrorAction SilentlyContinue).Source
+          "== wsl status =="; wsl --status 2>&1 | Out-String
+          "== wsl --version =="; wsl --version 2>&1 | Out-String
+          "== docker =="; (Get-Command docker -ErrorAction SilentlyContinue).Source
+          docker version 2>&1 | Out-String
+          "== windows features =="
+          foreach ($f in 'Microsoft-Windows-Subsystem-Linux','VirtualMachinePlatform','Containers') {
+            $s = (Get-WindowsOptionalFeature -Online -FeatureName $f -ErrorAction SilentlyContinue).State
+            "$f = $s"
+          }
+          "== csc =="; Test-Path "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          "== python =="; (Get-Command python -ErrorAction SilentlyContinue).Source
+          try { wsl --install --no-distribution --no-launch 2>&1 | Out-String } catch { "wsl install threw: $_" }
+          "== after install attempt =="; wsl --status 2>&1 | Out-String
