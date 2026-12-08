@@ -1797,7 +1797,7 @@ function Publish-InstituteConfigurationFile([string]$Destination,[byte[]]$Bytes)
         $stream = [IO.File]::Open($pending,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
         try { $stream.Write($Bytes,0,$Bytes.Length); $stream.Flush($true) }
         finally { $stream.Dispose() }
-        if ([IO.File]::Exists($Destination)) { [IO.File]::Replace($pending,$Destination,$null) }
+        if ([IO.File]::Exists($Destination)) { [IO.File]::Replace($pending,$Destination,[NullString]::Value) }
         else { [IO.File]::Move($pending,$Destination) }
     } finally { if ([IO.File]::Exists($pending)) { [IO.File]::Delete($pending) } }
 }
