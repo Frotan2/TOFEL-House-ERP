@@ -12,12 +12,25 @@ jobs:
       - name: Probe
         shell: pwsh
         run: |
-          $script = Join-Path (Get-Location).Path 'tools/acceptance/engine-probe.sh'
-          $linux = (wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) | Out-String
-          $linux = ($linux -split "`n" | Where-Object { $_.Trim() })[0].Trim()
-          Write-Output "script=$linux"
-          $out = wsl -d Ubuntu -u root -- bash $linux 2>&1 | Out-String
-          $code = $LASTEXITCODE
-          Write-Output "exit=$code"
-          $clean = $out -replace '[^\x09\x0A\x0D\x20-\x7E]', ''
-          Write-Output "::warning title=PROBE-OUTPUT::$(($clean -replace "`r","" -replace "`n"," | ").Substring(0, [Math]::Min(3500, ($clean -replace "`r","" -replace "`n"," | ").Length)))"
+          $out = Join-Path $env:RUNNER_TEMP 'probe.txt'
+          "" | Out-File -FilePath $out -Encoding utf8
+          function Log($t) { $t | Out-File -FilePath $out -Append -Encoding utf8 }
+          try {
+            $script = Join-Path (Get-Location).Path 'tools/acceptance/engine-probe.sh'
+            $linux = ((wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) | Out-String)
+            $linux = ($linux -split "`n" | Where-Object { $_.Trim() })[0].Trim()
+            Log "script=$linux"
+            $result = wsl -d Ubuntu -u root -- bash $linux 2>&1 | Out-String
+            Log "exit=$LASTEXITCODE"
+            Log ($result -replace '[^\x09\x0A\x0D\x20-\x7E]', '')
+          } catch {
+            Log "PROBE-ERROR: $($_.Exception.Message)"
+          }
+          Get-Content -LiteralPath $out | Write-Output
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe
+          path: ${{ runner.temp }}/probe.txt
+          if-no-files-found: error
