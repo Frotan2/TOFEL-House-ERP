@@ -6,8 +6,16 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq docker.io docker-compose-v2 iproute2 >/dev/null
-pkill -f dockerd >/dev/null 2>&1 || true
-sleep 2
+# Stop any engine started by the image's own service, then relaunch with TCP.
+if command -v service >/dev/null 2>&1; then service docker stop >/dev/null 2>&1 || true; fi
+if [ -f /var/run/docker.pid ]; then kill "$(cat /var/run/docker.pid)" >/dev/null 2>&1 || true; fi
+pkill -9 -x dockerd >/dev/null 2>&1 || true
+for _ in $(seq 1 15); do
+  pgrep -x dockerd >/dev/null 2>&1 || break
+  sleep 1
+done
+rm -f /var/run/docker.pid
+sleep 1
 setsid dockerd -H unix:///var/run/docker.sock -H tcp://0.0.0.0:2375 \
   </dev/null >/var/log/dockerd.log 2>&1 &
 for _ in $(seq 1 60); do
