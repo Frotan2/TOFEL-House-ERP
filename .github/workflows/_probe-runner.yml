@@ -8,32 +8,47 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
-      - name: Try a real Linux container through WSL2
+      - name: MariaDB and uid-1000 on a Windows-backed bind
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Continue'
-          function Note($k, $v) { Write-Output ("::warning title=PROBE-$k::" + ($v -replace "`r","" -replace "`n"," | ")) }
-          $distros = (wsl --list --online 2>&1 | Out-String)
-          Note 'online' $distros
-          $inst = (wsl --install -d Ubuntu --no-launch 2>&1 | Out-String)
-          Note 'install' $inst
-          $list = (wsl --list --verbose 2>&1 | Out-String)
-          Note 'list' $list
-          $r = (wsl -d Ubuntu -u root -- bash -lc "cat /etc/os-release | head -2; uname -r" 2>&1 | Out-String)
-          Note 'run' $r
-          $d = (wsl -d Ubuntu -u root -- bash -lc "apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null 2>&1; echo installed=$?; dockerd --version" 2>&1 | Out-String)
-          Note 'docker-install' $d
-          $s = (wsl -d Ubuntu -u root -- bash -lc "nohup dockerd -H unix:///var/run/docker.sock -H tcp://0.0.0.0:2375 >/var/log/dockerd.log 2>&1 & sleep 12; docker info --format '{{.OSType}} {{.ServerVersion}} {{.Driver}}'" 2>&1 | Out-String)
-          Note 'dockerd' $s
-          $h = (wsl -d Ubuntu -u root -- bash -lc "docker run --rm hello-world 2>&1 | head -5" 2>&1 | Out-String)
-          Note 'hello' $h
-          $m = (wsl -d Ubuntu -u root -- bash -lc "mkdir -p /tmp/vol && echo hi > /tmp/vol/x && docker run --rm -v /tmp/vol:/v alpine cat /v/x 2>&1" 2>&1 | Out-String)
-          Note 'mount' $m
-          $w = (wsl -d Ubuntu -u root -- bash -lc "docker run --rm -v /mnt/c/Windows/Temp:/v alpine ls /v 2>&1 | head -3" 2>&1 | Out-String)
-          Note 'winmount' $w
-          $ctx = (docker context create ci --docker "host=tcp://127.0.0.1:2375" 2>&1 | Out-String)
-          Note 'context' $ctx
-          $use = (docker --context ci info --format '{{.OSType}}' 2>&1 | Out-String)
-          Note 'winclient' $use
-          $comp = (docker --context ci compose version 2>&1 | Out-String)
-          Note 'compose' $comp
+          function Note($k, $v) { Write-Output ("::warning title=PROBE-$k::" + (($v | Out-String) -replace "`r","" -replace "`n"," | ")) }
+          wsl --install -d Ubuntu --no-launch 2>&1 | Out-Null
+          $setup = @'
+set -x
+apt-get update -qq >/dev/null 2>&1
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null 2>&1
+nohup dockerd -H unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
+sleep 10
+docker info --format '{{.OSType}} {{.Driver}}' || true
+WINROOT=/mnt/c/thaccept
+rm -rf /mnt/c/thaccept; mkdir -p $WINROOT/sites $WINROOT/logs $WINROOT/mdb
+echo "--- 9p write/perm test as uid 1000 ---"
+docker run --rm --user 1000:1000 -v $WINROOT/sites:/sites alpine sh -c 'id; echo hello > /sites/f.txt; chmod 700 /sites/f.txt; ls -l /sites; cat /sites/f.txt' 2>&1 | tail -6
+ls -l $WINROOT/sites 2>&1
+echo "--- mariadb on windows-backed bind ---"
+docker run -d --name m1 -e MARIADB_ROOT_PASSWORD=x -v $WINROOT/mdb:/var/lib/mysql mariadb:11.8.9 2>&1 | tail -2
+sleep 45
+docker ps -a --format '{{.Names}} {{.Status}}'
+docker logs m1 2>&1 | tail -12
+echo "--- mariadb on named volume (production topology) ---"
+docker run -d --name m2 -e MARIADB_ROOT_PASSWORD=x -v thtest_db:/var/lib/mysql mariadb:11.8.9 2>&1 | tail -2
+sleep 45
+docker ps -a --format '{{.Names}} {{.Status}}'
+docker logs m2 2>&1 | tail -8
+echo "--- compose from inside wsl reading a windows project dir ---"
+mkdir -p $WINROOT/proj/data
+cat > $WINROOT/proj/docker-compose.yml <<'YML'
+services:
+  t:
+    image: alpine
+    volumes:
+      - ./data:/data
+    command: sh -c 'echo compose-ok > /data/x; cat /data/x'
+YML
+cd $WINROOT/proj && docker compose up 2>&1 | tail -5 ; docker compose down 2>&1 | tail -2
+cat /mnt/c/thaccept/proj/data/x 2>&1
+'@
+          $bytes = [Text.Encoding]::UTF8.GetBytes(($setup -replace "`r",""))
+          $enc = [Convert]::ToBase64String($bytes)
+          $out = wsl -d Ubuntu -u root -- bash -c "echo $enc | base64 -d > /tmp/p.sh; bash /tmp/p.sh 2>&1"
+          Note 'result' $out
