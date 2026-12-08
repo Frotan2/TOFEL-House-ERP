@@ -52,6 +52,32 @@ if (Test-Path -LiteralPath $destination) {
     }
 }
 Write-Output 'The TOEFL House ERP desktop shortcut is ready.'
+# The original shortcut now opens the daily application. Management remains
+# separate and is never substituted for an unrelated existing link.
+$managePath = Join-Path $desktop 'TOEFL House ERP - Management.lnk'
+$manageArguments = $arguments + ' --manage'
+if (Test-Path -LiteralPath $managePath) {
+    $item = Get-Item -LiteralPath $managePath -Force
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The ERP management shortcut path is already occupied.'
+    }
+    $manage = $shell.CreateShortcut($managePath)
+    if ($manage.TargetPath -ine $scriptHost -or $manage.Arguments -cne $manageArguments -or $manage.WorkingDirectory -ine $customer) {
+        throw 'An unrelated management shortcut was preserved.'
+    }
+} else {
+    $manage = $shell.CreateShortcut($managePath)
+    $manage.TargetPath = $scriptHost
+    $manage.Arguments = $manageArguments
+    $manage.WorkingDirectory = $customer
+    $manage.Description = 'Manage TOEFL House ERP, backups, health and updates.'
+    if (Test-Path -LiteralPath $brandIcon -PathType Leaf) { $manage.IconLocation = $brandIcon + ',0' }
+    $manage.Save()
+    $savedManage = $shell.CreateShortcut($managePath)
+    if ($savedManage.TargetPath -ine $scriptHost -or $savedManage.Arguments -cne $manageArguments -or $savedManage.WorkingDirectory -ine $customer) {
+        throw 'Windows did not preserve the management shortcut.'
+    }
+}
 
 $startup = [Environment]::GetFolderPath('Startup')
 $worker = Join-Path $customer 'product\windows\Run TOEFL House ERP.ps1'

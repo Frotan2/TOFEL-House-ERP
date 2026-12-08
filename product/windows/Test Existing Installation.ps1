@@ -69,7 +69,7 @@ if ($MyInvocation.InvocationName -ne ".") {
         exit 0
     } catch {
         if ($CheckServices) {
-            [Console]::Error.WriteLine("Product services are not ready; no lifecycle change was attempted.")
+            [Console]::Error.WriteLine("Product services are not ready: " + $_.Exception.Message)
             exit 1
         }
         [Console]::Error.WriteLine("START/REPAIR BLOCKED TO PRESERVE DATA: " + $_.Exception.Message)

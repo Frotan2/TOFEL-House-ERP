@@ -12,7 +12,11 @@ with the Course Owner account. Do not proceed if a step fails.
 1. OPEN THE PROGRAM
 -------------------
 Double-click "TOEFL House ERP" on the main Windows computer.
-Choose "Open / Start", then sign in in the browser.
+If the verified ERP is already running, it opens directly in the browser.
+If it is stopped, the guarded startup opens first. If background services
+are degraded, the management window explains that health needs attention.
+Use "TOEFL House ERP - Management" for backup, support and updates.
+Sign in using your own existing ERP account.
 The central computer opens the local service at http://127.0.0.1:8000/.
 Staff use the approved HTTPS address from their own devices after network
 and role acceptance. No staff-side ERP installation is required.

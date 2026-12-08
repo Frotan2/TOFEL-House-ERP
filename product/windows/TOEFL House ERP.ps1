@@ -1,4 +1,4 @@
-param([switch]$SmokeTest, [switch]$AutoInstall)
+param([switch]$SmokeTest, [switch]$AutoInstall, [switch]$DailyOpen)
 # TOEFL House ERP - Windows graphical launcher.
 # A customer uses the root .vbs shortcut; no console, Git or typed commands.
 # Supports Windows PowerShell 5.1 and the existing guarded CMD lifecycle.
@@ -367,6 +367,27 @@ function Test-DockerClient {
         }
     }
     return $false
+}
+
+# Daily access is read-only. Do not use a generic HTTP response as evidence
+# of ERP identity, and do not start or reconfigure an already running site.
+function Get-DailyOpenState {
+    try {
+        if (-not (Test-DockerClient)) { return 'unavailable' }
+        . (Join-Path $PSScriptRoot 'Test Local Docker.ps1')
+        Assert-LocalDockerEngine
+        . (Join-Path $PSScriptRoot 'Test Existing Installation.ps1')
+        Test-ExistingInstallation -ProductRoot $productRoot
+        $web = @(& $powershellExe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Verify Package Image.ps1') -VerifyLoadedImage -GetVerifiedWebContainer 2>$null)
+        if ($LASTEXITCODE -ne 0 -or $web.Count -ne 1 -or $web[0] -cnotmatch '^[0-9a-f]{64}$') { return 'unavailable' }
+        $binding = @(& docker port $web[0] '8000/tcp' 2>$null)
+        if ($LASTEXITCODE -ne 0 -or $binding.Count -ne 1 -or $binding[0].Trim() -cne '127.0.0.1:8000') { return 'unavailable' }
+        $page = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/' -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
+        if ([int]$page.StatusCode -ne 200 -or $page.BaseResponse.ResponseUri.Host -cne '127.0.0.1' -or
+            $page.BaseResponse.ResponseUri.Port -ne 8000 -or $page.BaseResponse.ResponseUri.Scheme -cne 'http') { return 'unavailable' }
+        try { Test-ProductServicesReady; return 'ready' }
+        catch { return 'web-only' }
+    } catch { return 'unavailable' }
 }
 
 function Start-LauncherAction([string]$action, [string]$backupDrive = "") {
@@ -1126,7 +1147,16 @@ $dariGuide.Add_Click({
     }
 })
 $install.Add_Click({ Start-LauncherAction "Install" })
-$open.Add_Click({ Start-LauncherAction "Start" })
+$open.Add_Click({
+    if ($script:process) { return }
+    $dailyState = Get-DailyOpenState
+    if ($dailyState -cin @('ready','web-only')) {
+        [System.Diagnostics.Process]::Start('http://127.0.0.1:8000/') | Out-Null
+        $status.Text = if ($dailyState -ceq 'ready') { 'ERP is already running. Opened in your browser.' } else { 'ERP opened. Some background services are not ready. Check System health before operational use.' }
+        return
+    }
+    Start-LauncherAction "Start"
+})
 $repair.Add_Click({
     # Repair is not a routine daily action. Prevent accidental one-click
     # mutation on a machine with an existing site; default is "No".
@@ -1558,6 +1588,24 @@ if ($AutoInstall) {
             Start-LauncherAction "Start"
         } else { Start-LauncherAction "Install" }
     })
+}
+if ($DailyOpen -and -not $AutoInstall) {
+    $dailyState = Get-DailyOpenState
+    if ($dailyState -cin @('ready','web-only')) {
+        [System.Diagnostics.Process]::Start('http://127.0.0.1:8000/') | Out-Null
+        if ($dailyState -ceq 'ready') { $form.Dispose(); exit 0 }
+        # The management window remains available when service health is
+        # degraded. Never run Compose merely because a worker is unhealthy.
+        $status.Text = 'ERP opened. Some background services are not ready. Check System health before operational use.'
+    } else {
+        $form.Add_Shown({
+            if (Test-Path -LiteralPath (Join-Path $productRoot 'data\secrets\db.env') -PathType Leaf) {
+                Start-LauncherAction "Start"
+            } else {
+                $status.Text = 'No complete existing installation was found. Review setup or support. No automatic installation was started.'
+            }
+        })
+    }
 }
 $timer.Start()
 [void]$form.ShowDialog()
