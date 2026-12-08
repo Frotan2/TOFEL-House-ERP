@@ -489,7 +489,7 @@ def command_init_institute_key(arguments: argparse.Namespace) -> int:
                 raise fail("a secure local terminal is required") from None
         if phrase != confirmation:
             raise fail("passphrases do not match")
-    if phrase is None or not 16 <= len(phrase) <= 4096 or any(c in phrase for c in (b"\\r", b"\\n", b"\\0")):
+    if phrase is None or not 16 <= len(phrase) <= 4096 or any(c in phrase for c in (b"\r", b"\n", b"\0")):
         raise fail("use a passphrase of at least 16 UTF-8 bytes without newlines")
     # Only encrypted PEM bytes leave the OpenSSL subprocess; never print them.
     encrypted = openssl(["genpkey", "-algorithm", "RSA", "-pkeyopt",

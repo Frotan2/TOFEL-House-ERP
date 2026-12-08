@@ -110,8 +110,12 @@ authorized stable release must actually be published first; if missing, the
 channel stays disabled. Existing installations without this launcher require
 an independently qualified servicing transition, not reinstallation.
 
-On the institute's trusted release workstation (outside the public repository),
-run `python tools/release/create_update_bundle.py init-institute-key --out <new-private-local-folder>`.
+On the institute's trusted release workstation, open **Institute Release Key.pyw**
+in `tools/release` using the installed Python GUI runtime and OpenSSL. Select a
+new private local folder, enter the passphrase twice and click Create institute
+key. Copy the public fingerprint from the window; never copy the private key.
+This is a release-workstation tool, not a dependency of the central Windows ERP.
+Alternatively, from the source checkout, run `python tools/release/create_update_bundle.py init-institute-key --out <new-private-local-folder>`.
 The tool prompts twice for a passphrase, creates an encrypted RSA-3072 private
 key and the separate public `trust-store.json`, and refuses to overwrite either.
 Keep the encrypted key and its recovery copy under institute control; never

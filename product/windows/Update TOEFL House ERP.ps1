@@ -1815,6 +1815,14 @@ function Invoke-InstituteUpdateEnrollment([string]$Path,[string]$Fingerprint) {
     if (-not (Get-DockerCommand)) { throw 'Open Docker Desktop first.' }
     . (Join-Path $windowsRoot 'Test Local Docker.ps1')
     Assert-LocalDockerEngine
+    foreach ($directory in @($productRoot,$dataRoot,$updatesRoot,(Split-Path -Parent $channelPath))) {
+        if (Test-Path -LiteralPath $directory) {
+            $item = Get-Item -LiteralPath $directory -Force
+            if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Linked or unexpected installation directory.'
+            }
+        }
+    }
     Protect-UpdateFolder
     if (Test-Path -LiteralPath $lockPath) { throw 'An existing update lock must be resolved first.' }
     if (-not (Enter-UpdateLock)) { throw 'Another update action is running.' }
@@ -1851,23 +1859,26 @@ now = datetime.now(timezone.utc)
 store = engine.load_trust_store(p / "trust-store.json", now=now)
 engine.load_channel_config(p / "channel.json", channel_id="stable")
 manifest = engine.verify_manifest_signature(p / "update.json", p / "update.json.sig", store, now=now)
-assert manifest["channel"] == "stable"
-assert manifest["release_status"] == "PRODUCTION RELEASE" and manifest["production_authorization"] == "AUTHORIZED"
+if not (manifest["channel"] == "stable" and manifest["release_status"] == "PRODUCTION RELEASE"
+        and manifest["production_authorization"] == "AUTHORIZED"):
+    raise ValueError("Release not authorized")
 index = engine.load_json_file(p / "index.json", "release index")
-assert index["schema_version"] == 1 and index["document_type"] == "toefl-house-erp-update-index"
-assert index["product"] == engine.PRODUCT and index["channel"] == "stable"
+if not (index["schema_version"] == 1 and index["document_type"] == "toefl-house-erp-update-index"
+        and index["product"] == engine.PRODUCT and index["channel"] == "stable"):
+    raise ValueError("Unexpected release index")
 latest = index["latest"]
 expected = {"version": manifest["version"], "release_sequence": manifest["release_sequence"],
             "source_revision": manifest["source_revision"], "manifest": "update.json",
             "signature": "update.json.sig", "archive": "toefl-house-erp-app.tar",
             "archive_sha256": manifest["image"]["sha256"], "archive_size_bytes": manifest["image"]["size_bytes"]}
-assert all(latest.get(k) == v for k, v in expected.items())
+if not isinstance(latest, dict) or not all(latest.get(k) == v for k, v in expected.items()):
+    raise ValueError("Index differs from signed manifest")
 print("TH_INSTITUTE_CHANNEL_VERIFIED")
 '@
         [IO.File]::WriteAllText((Join-Path $work 'verify.py'),$verifyCode,$encoding)
         $result = Invoke-Docker @('run','--rm','--pull','never','--network','none','--read-only',
             '--cap-drop','ALL','--security-opt','no-new-privileges','--user','frappe',
-            '--volume',($work + ':/enrollment:ro'),'--entrypoint','python3',[string]$image.Id,'-B','/enrollment/verify.py')
+            '--volume',($work + ':/enrollment:ro'),'--entrypoint','python3',[string]$image.Id,'-I','-B','/enrollment/verify.py')
         if ($result.Code -ne 0 -or @($result.Output) -cnotcontains 'TH_INSTITUTE_CHANNEL_VERIFIED') {
             throw 'No authorized stable release could be verified with this public key. The channel remains disabled.'
         }
@@ -1877,13 +1888,14 @@ print("TH_INSTITUTE_CHANNEL_VERIFIED")
         Publish-InstituteConfigurationFile $trustStorePath $trustBytes
         Publish-InstituteConfigurationFile $channelPath $channelBytes
     } finally {
-        if ($work -and [IO.Directory]::Exists($work)) {
-            foreach ($name in @('trust-store.json','channel.json','index.json','update.json','update.json.sig','verify.py')) {
-                [IO.File]::Delete((Join-Path $work $name))
+        try {
+            if ($work -and [IO.Directory]::Exists($work)) {
+                foreach ($name in @('trust-store.json','channel.json','index.json','update.json','update.json.sig','verify.py')) {
+                    try { [IO.File]::Delete((Join-Path $work $name)) } catch { }
+                }
+                try { [IO.Directory]::Delete($work) } catch { }
             }
-            try { [IO.Directory]::Delete($work) } catch { }
-        }
-        Exit-UpdateLock
+        } finally { Exit-UpdateLock }
     }
 }
 
