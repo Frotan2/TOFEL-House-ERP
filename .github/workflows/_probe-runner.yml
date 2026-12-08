@@ -6,10 +6,10 @@ on:
 jobs:
   probe:
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Docker client to WSL engine
+      - name: Docker Hub tags for python 3.14
         shell: pwsh
         run: |
           $out = @()
@@ -18,35 +18,20 @@ jobs:
             $s = Join-Path (Get-Location).Path 'tools/acceptance/prepare-engine.sh'
             $linux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($s -replace '\\','/')) -split "`n" | Where-Object { $_.Trim() })[0].Trim()
             wsl -d Ubuntu -u root -- bash $linux | Out-Null
-            $out += "engine-ready"
-            $inside = (wsl -d Ubuntu -u root -- bash -c 'cat /var/log/engine-ready.txt' | Out-String).Trim()
-            $out += "ready=$inside"
-            $installer = Join-Path $env:RUNNER_TEMP 'docker-cli'
-            Invoke-WebRequest -Uri 'https://download.docker.com/win/static/stable/x86_64/docker-27.5.1.zip' -OutFile "$installer.zip"
-            Expand-Archive -LiteralPath "$installer.zip" -DestinationPath $installer -Force
-            $docker = Join-Path $installer 'docker\docker.exe'
-            $env:DOCKER_HOST = 'tcp://127.0.0.1:2375'
-            $win = (& $docker version --format '{{.Server.Os}}/{{.Server.Version}}' 2>&1 | Out-String)
-            $out += "win-client-127=$($win.Trim())"
-            $env:DOCKER_HOST = 'tcp://localhost:2375'
-            $win2 = (& $docker version --format '{{.Server.Os}}/{{.Server.Version}}' 2>&1 | Out-String)
-            $out += "win-client-localhost=$($win2.Trim())"
-            $env:DOCKER_HOST = ''
-            $img = (& $docker --host 'tcp://127.0.0.1:2375' image ls --format '{{.Repository}}' 2>&1 | Out-String)
-            $out += "images=$($img.Trim())"
-            $run = (& $docker --host 'tcp://127.0.0.1:2375' run --rm alpine echo windows-client-ok 2>&1 | Out-String)
-            $out += "run=$($run.Trim())"
-            $vol = (& $docker --host 'tcp://127.0.0.1:2375' volume create thwin-test 2>&1 | Out-String)
-            $out += "volume=$($vol.Trim())"
-          } catch {
-            $out += "ERROR: $($_.Exception.Message)"
-          }
-          $flat = (($out -join ' || ') -replace '[^\x09\x0A\x0D\x20-\x7E]','')
-          $flat = $flat -replace "`r",'' -replace "`n",' | '
+            $probe = @(
+              'docker manifest inspect python:3.14.7-slim-bookworm >/dev/null 2>&1 && echo "3.14.7-slim-bookworm=yes" || echo "3.14.7-slim-bookworm=NO"'
+              'for t in 3.14-slim-bookworm 3.14.0-slim-bookworm 3.13-slim-bookworm 3.13.7-slim-bookworm; do docker manifest inspect python:$t >/dev/null 2>&1 && echo "$t=yes" || echo "$t=NO"; done'
+              'curl -s "https://hub.docker.com/v2/repositories/library/python/tags?page_size=100&name=3.14" | head -c 1500'
+            ) -join "`n"
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($probe))
+            $result = (wsl -d Ubuntu -u root -- bash -c "echo $b64 | base64 -d > /tmp/q.sh; bash /tmp/q.sh 2>&1" | Out-String)
+            $out += $result
+          } catch { $out += "ERROR: $($_.Exception.Message)" }
+          $flat = (($out -join ' || ') -replace '[^\x09\x0A\x0D\x20-\x7E]','') -replace "`r",'' -replace "`n",' | '
           $i = 0
           while ($flat.Length -gt 0 -and $i -lt 4) {
             $chunk = $flat.Substring(0, [Math]::Min(3500, $flat.Length))
-            Write-Output "::warning title=PROBE-$i::$chunk"
+            Write-Output "::warning title=TAGS-$i::$chunk"
             $flat = if ($flat.Length -gt 3500) { $flat.Substring(3500) } else { '' }
             $i++
           }
