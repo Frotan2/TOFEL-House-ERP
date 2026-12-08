@@ -12,9 +12,12 @@ jobs:
       - name: Probe
         shell: pwsh
         run: |
-          $root = (Get-Location).Path
-          $pkgs = Join-Path $root 'tools/acceptance/engine-probe.sh'
-          Write-Output "exists: $(Test-Path $pkgs)"
-          $out = wsl -d Ubuntu -u root -- bash (Join-Path $root 'tools/acceptance/engine-probe.sh') 2>&1 | Out-String
+          $script = Join-Path (Get-Location).Path 'tools/acceptance/engine-probe.sh'
+          $linux = (wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) | Out-String
+          $linux = ($linux -split "`n" | Where-Object { $_.Trim() })[0].Trim()
+          Write-Output "script=$linux"
+          $out = wsl -d Ubuntu -u root -- bash $linux 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Output "exit=$code"
           $clean = $out -replace '[^\x09\x0A\x0D\x20-\x7E]', ''
-          Write-Output $clean
+          Write-Output "::warning title=PROBE-OUTPUT::$(($clean -replace "`r","" -replace "`n"," | ").Substring(0, [Math]::Min(3500, ($clean -replace "`r","" -replace "`n"," | ").Length)))"
