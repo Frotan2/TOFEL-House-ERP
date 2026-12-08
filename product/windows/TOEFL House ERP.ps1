@@ -1,4 +1,4 @@
-param([switch]$SmokeTest, [switch]$AutoInstall, [switch]$DailyOpen)
+param([switch]$SmokeTest, [switch]$AutoInstall, [switch]$DailyOpen, [switch]$Management)
 # TOEFL House ERP - Windows graphical launcher.
 # A customer uses the root .vbs shortcut; no console, Git or typed commands.
 # Supports Windows PowerShell 5.1 and the existing guarded CMD lifecycle.
@@ -1151,6 +1151,11 @@ $open.Add_Click({
     if ($script:process) { return }
     $dailyState = Get-DailyOpenState
     if ($dailyState -cin @('ready','web-only')) {
+        if ($dailyState -ceq 'ready' -and (Test-FirstRunPending)) {
+            $script:wizardPending = $true
+            $script:wizardOpenBrowser = $true
+            return
+        }
         [System.Diagnostics.Process]::Start('http://127.0.0.1:8000/') | Out-Null
         $status.Text = if ($dailyState -ceq 'ready') { 'ERP is already running. Opened in your browser.' } else { 'ERP opened. Some background services are not ready. Check System health before operational use.' }
         return
@@ -1589,9 +1594,23 @@ if ($AutoInstall) {
         } else { Start-LauncherAction "Install" }
     })
 }
-if ($DailyOpen -and -not $AutoInstall) {
+# Legacy desktop shortcuts call this script with no arguments. New Setup
+# explicitly selects management through an environment flag which older
+# launchers safely ignore. No replacement of the legacy root VBS is needed.
+if (-not $AutoInstall -and -not $Management -and ($DailyOpen -or $env:TH_MANAGEMENT_LAUNCH -cne '1')) {
     $dailyState = Get-DailyOpenState
     if ($dailyState -cin @('ready','web-only')) {
+        # The signed host update can deliver the shortcut helper with the
+        # launcher. Preserve existing shortcuts, and only create if missing.
+        $desktopFolder = [Environment]::GetFolderPath('Desktop')
+        if ($desktopFolder -and (Test-Path -LiteralPath $desktopFolder -PathType Container)) {
+            $manageLink = Join-Path $desktopFolder 'TOEFL House ERP - Management.lnk'
+            if (-not (Test-Path -LiteralPath $manageLink)) {
+                try {
+                    & $powershellExe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Create ERP Desktop Shortcut.ps1') *> $null
+                } catch { }
+            }
+        }
         [System.Diagnostics.Process]::Start('http://127.0.0.1:8000/') | Out-Null
         if ($dailyState -ceq 'ready') { $form.Dispose(); exit 0 }
         # The management window remains available when service health is

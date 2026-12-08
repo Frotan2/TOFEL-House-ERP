@@ -16,6 +16,7 @@ If WScript.Arguments.Count = 0 Then
     command = command & " -DailyOpen"
 ElseIf WScript.Arguments.Count = 1 Then
     If WScript.Arguments(0) <> "--manage" Then WScript.Quit 2
+    command = command & " -Management"
 Else
     WScript.Quit 2
 End If

@@ -152,3 +152,16 @@ hashes, restore report digest and host-service plan digest. Apply revalidates
 them, then consumes the existing durable request/transaction markers before
 mutation. New authenticated engine bytes must run; an unchanged engine inside
 the installed/candidate image cannot interpret this new policy.
+
+## Daily-access host servicing
+
+The authenticated host plan may now include the exact graphical launcher,
+startup script, existing-installation probe, shortcut creator and daily guide
+paths. The broker independently observes their old hashes; the signed plan
+binds the new hashes; host servicing preserves rollback copies and checks
+PowerShell publisher signatures. No general file or data paths are allowed.
+The upgraded graphical launcher also understands legacy no-argument desktop
+shortcuts; new Setup selects management explicitly without passing an unknown
+switch to an older installed launcher. A real signed servicing bundle and
+source-matched backup/recovery authorization remain necessary to deliver these
+changes to an existing PC; a factory EXE does not perform this transition.
