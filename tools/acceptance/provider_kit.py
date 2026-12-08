@@ -13,6 +13,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -65,8 +66,14 @@ def sha256(path: Path) -> str:
 
 
 def docker(*arguments: str, timeout: int = 7200) -> str:
+    environment = dict(os.environ)
+    # The acceptance engine is a plain dockerd; its BuildKit path resolves the
+    # pinned base image differently from the classic builder that produced the
+    # qualified provider image. Use the classic builder for the same result.
+    environment.pop("DOCKER_BUILDKIT", None)
+    environment["DOCKER_BUILDKIT"] = "0"
     completed = subprocess.run(["docker", *arguments], capture_output=True, text=True,
-                               timeout=timeout, check=False)
+                               timeout=timeout, check=False, env=environment)
     if completed.returncode != 0:
         sys.stderr.write((completed.stdout or "")[-4000:] + (completed.stderr or "")[-4000:])
         raise SystemExit(f"docker failed: {' '.join(arguments[:3])}")
