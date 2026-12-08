@@ -982,7 +982,7 @@ function Get-BlockerCodes($Response) {
 # Check pipeline (read-only)
 # ---------------------------------------------------------------------------
 
-function Invoke-UpdateCheck {
+function Invoke-UpdateCheck([switch]$ManifestOnly) {
     Write-Stage "updater.checking"
 
     $docker = Get-DockerCommand
@@ -1169,6 +1169,17 @@ function Invoke-UpdateCheck {
     $manifestTransaction = $response.transaction
     if ($null -eq $manifestTransaction -or $null -eq $manifestTransaction.transaction_id) {
         Stop-Update $script:ExitFailed "failed" "launcher" "updater.engine_failed" $targetVersion
+    }
+    # The index is only a transport hint. Display and download only the
+    # target identified by the authenticated engine response.
+    if ($null -eq $response.target -or [string]$response.target.version -cne $targetVersion) {
+        Stop-Update $script:ExitRefused "refused" "launcher" "updater.package_invalid" $targetVersion
+    }
+    # Checking is intentionally metadata-only. Install always performs
+    # fresh preflight, downloads the archive and obtains full authorization.
+    # Never retain a Check result as permission to mutate the application.
+    if ($ManifestOnly) {
+        return [pscustomobject]@{ Version = [string]$response.target.version }
     }
 
     Write-Stage $stagingStage
@@ -1744,7 +1755,7 @@ if (-not (Enter-UpdateLock)) {
     Stop-Update $script:ExitRefused "busy" "launcher" "updater.already_running"
 }
 try {
-    $check = Invoke-UpdateCheck
+    $check = Invoke-UpdateCheck -ManifestOnly:($Action -eq "Check")
     if ($Action -eq "Install") {
         [void](Invoke-UpdateInstall $check)
         exit $script:ExitAllowed

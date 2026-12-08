@@ -29,7 +29,7 @@ The Windows launcher offers two distinct actions:
 
 | Action | Customer-visible behavior |
 | --- | --- |
-| **Check for Updates** | Checks trusted, signed provider metadata when the channel is enabled. Does not install or change the site. While disabled, explains that updates are unavailable. |
+| **Check for Updates** | Checks signed institute release metadata and current safety prerequisites without downloading the application archive. Does not install or change the site. While disabled, explains that updates are unavailable. |
 | **Install Update** | Requires confirmation, repeats every safety check and refuses an unsafe or unapproved update. |
 
 A normal customer must never need Git, Python, PowerShell, Docker commands,
