@@ -75,7 +75,8 @@ def docker(*arguments: str, timeout: int = 7200) -> str:
 
 def build_image(revision: str, version: str, image: Path) -> dict:
     print("building the application image from this revision")
-    docker("build", "--build-arg", f"SOURCE_REVISION={revision}",
+    docker("build", "--platform", "linux/amd64",
+           "--build-arg", f"SOURCE_REVISION={revision}",
            "--build-arg", f"TOEFL_HOUSE_SOURCE_REVISION={revision}",
            "--build-arg", f"TOEFL_HOUSE_RELEASE_VERSION={version}",
            "-f", "product/app.Dockerfile", "-t", IMAGE, ".", timeout=14400)
