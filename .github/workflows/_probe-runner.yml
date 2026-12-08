@@ -12,25 +12,27 @@ jobs:
       - name: Probe
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Continue'
           $out = Join-Path $env:RUNNER_TEMP 'probe.txt'
-          "" | Out-File -FilePath $out -Encoding utf8
-          function Log($t) { $t | Out-File -FilePath $out -Append -Encoding utf8 }
+          'start' | Out-File -FilePath $out -Encoding utf8
           try {
             $script = Join-Path (Get-Location).Path 'tools/acceptance/engine-probe.sh'
             $linux = ((wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) | Out-String)
             $linux = ($linux -split "`n" | Where-Object { $_.Trim() })[0].Trim()
-            Log "script=$linux"
+            "script=$linux" | Out-File -FilePath $out -Append -Encoding utf8
             $result = wsl -d Ubuntu -u root -- bash $linux 2>&1 | Out-String
-            Log "exit=$LASTEXITCODE"
-            Log ($result -replace '[^\x09\x0A\x0D\x20-\x7E]', '')
+            "exit=$LASTEXITCODE" | Out-File -FilePath $out -Append -Encoding utf8
+            $result | Out-File -FilePath $out -Append -Encoding utf8
           } catch {
-            Log "PROBE-ERROR: $($_.Exception.Message)"
+            "PROBE-ERROR: $($_.Exception.Message)" | Out-File -FilePath $out -Append -Encoding utf8
           }
-          Get-Content -LiteralPath $out | Write-Output
-      - name: Upload
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: probe
-          path: ${{ runner.temp }}/probe.txt
-          if-no-files-found: error
+          $text = (Get-Content -LiteralPath $out -Raw) -replace '[^\x09\x0A\x0D\x20-\x7E]', ''
+          $flat = ($text -replace "`r",'') -replace "`n",' | '
+          $i = 0
+          while ($flat.Length -gt 0 -and $i -lt 6) {
+            $chunk = $flat.Substring(0, [Math]::Min(3500, $flat.Length))
+            Write-Output ("::warning title=PROBE-$i::$chunk")
+            $flat = if ($flat.Length -gt 3500) { $flat.Substring(3500) } else { '' }
+            $i++
+          }
+          exit 0
