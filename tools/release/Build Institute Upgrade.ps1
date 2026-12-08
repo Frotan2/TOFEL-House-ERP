@@ -85,7 +85,9 @@ try {
         $extractor = Join-Path $stage 'factory-extractor.dll'
         & $compiler /nologo /target:library /platform:x64 ("/out:"+$extractor) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll $source
         if ($LASTEXITCODE -ne 0) { throw 'Factory extractor compilation failed.' }
-        Add-Type -Path $extractor
+        # Load bytes rather than locking a temporary DLL for the lifetime of
+        # this PowerShell process.
+        $factoryType = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($extractor)).GetType('CustomerSetup')
         $factoryZip = Join-Path $stage 'factory.zip'
         $locked = [IO.File]::Open($factory.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
         try {
@@ -95,7 +97,7 @@ try {
                     throw 'Factory installer bytes changed.'
                 }
             } finally { $algorithm.Dispose() }
-            $footer = [CustomerSetup]::FindFooter($locked)
+            $footer = [long]$factoryType.GetMethod('FindFooter').Invoke($null,@($locked))
             $locked.Position = $footer
             $reader = [IO.BinaryReader]::new($locked,[Text.Encoding]::UTF8,$true)
             try {
@@ -121,7 +123,7 @@ try {
             }
         } finally { $locked.Dispose() }
         [void][IO.Directory]::CreateDirectory($kit)
-        [CustomerSetup]::ExtractPayload($factoryZip,$kit)
+        $null = $factoryType.GetMethod('ExtractPayload').Invoke($null,@($factoryZip,$kit))
         [IO.File]::Delete($factoryZip)
         if (Test-Path -LiteralPath (Join-Path $kit 'product/data')) { throw 'Factory package must not contain institute data.' }
         if (Test-Path -LiteralPath $boot) { throw 'Factory package already contains owner-specific servicing material.' }
