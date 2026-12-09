@@ -1,0 +1,43 @@
+name: probe-runner
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/1165582c-tofel-house-erp]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Replay the real build
+        shell: pwsh
+        run: |
+          $out = @()
+          try {
+            wsl --install -d Ubuntu --no-launch | Out-Null
+            $s = Join-Path (Get-Location).Path 'tools/acceptance/prepare-engine.sh'
+            $linux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($s -replace '\\','/')) -split "`n" | Where-Object { $_.Trim() })[0].Trim()
+            wsl -d Ubuntu -u root -- bash $linux | Out-Null
+            $repo = (Get-Location).Path -replace '\\','/'
+            $repoLinux = (@((wsl -d Ubuntu -u root -- wslpath -a -u $repo) -split "`n" | Where-Object { $_.Trim() })[0]).Trim()
+            $probe = @(
+              "cd '$repoLinux'"
+              'echo "--- exact docker build, first 40 lines ---"'
+              'docker build --platform linux/amd64 --build-arg SOURCE_REVISION=$(git rev-parse HEAD) --build-arg NODE_TARBALL_SHA256=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 -f product/app.Dockerfile -t toefl-probe . 2>&1 | head -40'
+            ) -join "`n"
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($probe))
+            $out += (wsl -d Ubuntu -u root -- bash -c "echo $b64 | base64 -d > /tmp/r.sh; bash /tmp/r.sh 2>&1" | Out-String)
+          } catch { $out += "ERROR: $($_.Exception.Message)" }
+          $flat = (($out -join ' || ') -replace '[^\x09\x0A\x0D\x20-\x7E]','') -replace "`r",'' -replace "`n",' | '
+          $i = 0
+          while ($flat.Length -gt 0 -and $i -lt 5) {
+            $chunk = $flat.Substring(0, [Math]::Min(3500, $flat.Length))
+            Write-Output "::warning title=BUILD-$i::$chunk"
+            $flat = if ($flat.Length -gt 3500) { $flat.Substring(3500) } else { '' }
+            $i++
+          }
+          exit 0

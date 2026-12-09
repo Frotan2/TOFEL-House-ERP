@@ -1,0 +1,215 @@
+# Experimental Windows lifecycle rehearsal; not release acceptance.
+#
+# This job does not simulate the installer. It:
+#   1. builds the actual single-file Setup EXE from this exact revision,
+#   2. verifies the actual previous published Setup independently, then
+#      requires real prior-install evidence (currently a blocking gate),
+#   3. runs the NEW Setup EXE over that installation as a user would,
+#   4. proves the version changed, the records/balances/files/credentials/
+#      configs survived, and the ERP answers API requests,
+#   5. exercises same-version repair, interrupted upgrade, rollback and
+#      downgrade refusal on that same EXE,
+#   6. self-verifies the payload and runs the launcher self-test.
+#
+# The container engine is the Linux engine inside the runner's own WSL2
+# distribution (windows-2025 provides a working WSL2 kernel); the containers
+# are synthetic-only variants of the product image; never publish this kit.
+name: Windows acceptance (experimental, synthetic only)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/1165582c-tofel-house-erp]
+    paths-ignore:
+      - "**/*.md"
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ACCEPTANCE_VERSION: "2026.12.1"
+  PREVIOUS_VERSION: "2026.11.1"
+
+jobs:
+  provider:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Build exact-source experimental provider inputs on native Linux
+        run: |
+          set -euo pipefail
+          python3 tools/foundation/annotated_step.py "experimental provider kit" -- python3 tools/acceptance/provider_kit.py --output "$RUNNER_TEMP/kit" --revision "$GITHUB_SHA" --version "$ACCEPTANCE_VERSION"
+      - name: Retain exact-source provider kit (TEST only)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: experimental-provider-kit-${{ github.sha }}
+          path: ${{ runner.temp }}/kit/
+          compression-level: 0
+          if-no-files-found: error
+  acceptance:
+    needs: provider
+    runs-on: windows-2025
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Start the Linux container engine
+        shell: pwsh
+        run: |
+          wsl --install -d Ubuntu --no-launch | Out-Null
+          $script = Join-Path (Get-Location).Path 'tools/acceptance/prepare-engine.sh'
+          $linux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) -split "`n" |
+            Where-Object { $_.Trim() })[0].Trim()
+          wsl -d Ubuntu -u root -- bash $linux | Write-Output
+          if ($LASTEXITCODE -ne 0) { throw 'The acceptance container engine could not start.' }
+          # The Windows Docker client is the same CLI the Setup uses; it speaks
+          # to the Linux engine over the runner's loopback forwarder.
+          $installer = Join-Path $env:RUNNER_TEMP 'docker-cli'
+          Invoke-WebRequest -Uri 'https://download.docker.com/win/static/stable/x86_64/docker-27.5.1.zip' `
+            -OutFile "$installer.zip"
+          Expand-Archive -LiteralPath "$installer.zip" -DestinationPath $installer -Force
+          $docker = Join-Path $installer 'docker\docker.exe'
+          $env:DOCKER_HOST = 'tcp://127.0.0.1:2375'
+          & $docker version --format 'client-to-engine={{.Server.Os}}/{{.Server.Version}}'
+          if ($LASTEXITCODE -ne 0) { throw 'The Windows Docker client cannot reach the Linux engine.' }
+          "TH_DOCKER=$docker" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "DOCKER_HOST=tcp://127.0.0.1:2375" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TH_ACCEPTANCE=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          (Split-Path -Parent $docker) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Acquire the pinned private runtime
+        shell: pwsh
+        env:
+          RUNTIME_URL: "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-x86_64-pc-windows-msvc-install_only.tar.gz"
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'python-runtime.tar.gz'
+          Invoke-WebRequest -Uri $env:RUNTIME_URL -OutFile $path
+          $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+          $pin = (Get-Content -LiteralPath 'tools/acceptance/python-runtime.sha256' -Raw).Trim()
+          if ($actual -ne $pin) {
+            Write-Output "::error title=RUNTIME-PIN::measured=$actual pinned=$pin"
+            throw "The private runtime does not match its pin (see the RUNTIME-PIN annotation)."
+          }
+          "RUNTIME_PATH=$path" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Retrieve this run's exact-source provider kit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $kit = Join-Path $env:RUNNER_TEMP 'kit'
+          $downloaded = $false
+          for ($attempt=1; $attempt -le 3; $attempt++) {
+            if (Test-Path -LiteralPath $kit) { Remove-Item -LiteralPath $kit -Recurse -Force }
+            gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name "experimental-provider-kit-$env:GITHUB_SHA" --dir $kit
+            if ($LASTEXITCODE -eq 0) { $downloaded = $true; break }
+            Start-Sleep -Seconds (10*$attempt)
+          }
+          if (-not $downloaded) { throw 'Exact-source provider kit transfer failed.' }
+          $release = Join-Path $kit 'product/release'
+          $manifest = Get-Content -LiteralPath (Join-Path $release 'release-manifest.json') -Raw | ConvertFrom-Json
+          if ($manifest.source_revision -cne $env:GITHUB_SHA -or $manifest.version -cne $env:ACCEPTANCE_VERSION -or $manifest.production_authorization -cne 'REJECT' -or $manifest.image.labels.'org.toefl-house.experimental-lifecycle' -cne 'synthetic-only') { throw 'Unexpected experimental provider identity.' }
+          $hash = (Get-FileHash -LiteralPath (Join-Path $release 'toefl-house-erp-app.tar')).Hash.ToLowerInvariant()
+          if ($hash -cne $manifest.image.sha256) { throw 'Provider archive transfer failed integrity check.' }
+      - name: Build the one universal Setup EXE
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'TOEFL-House-ERP-Setup.exe'
+          & 'tools/release/Build Universal Setup.ps1' `
+            -Package (Join-Path $env:RUNNER_TEMP 'kit') -AcceptanceOnly `
+            -PythonEmbedZip $env:RUNTIME_PATH `
+            -OutputExe $exe -Version $env:ACCEPTANCE_VERSION -SourceRevision $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+            throw 'The universal Setup was not produced.'
+          }
+          "SETUP_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() |
+            Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'setup.sha256') -Encoding utf8
+      - name: Verify the independently published prior Setup (not an installation)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR_TAG: internal-setup-1c2e386e0a0d
+          PRIOR_REVISION: 1c2e386e0a0dd132678674d5c7d1f549342cc0b6
+          PRIOR_SETUP_SHA256: fb172fcad1973afb3160b39c93e6a77a2fe05092168f1d6d7e6582f988d2c4ba
+        run: |
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:PRIOR_TAG" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $release.draft -or $release.tag_name -cne $env:PRIOR_TAG -or
+              $release.target_commitish -cne $env:PRIOR_REVISION -or $env:PRIOR_REVISION -ceq $env:GITHUB_SHA) {
+            throw 'The pinned previous published release identity could not be established.'
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'previous-official-setup'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          gh release download $env:PRIOR_TAG --repo $env:GITHUB_REPOSITORY --pattern 'TOEFL-House-ERP-Setup.exe' --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw 'The previously published EXE could not be downloaded.' }
+          $oldExe = Join-Path $dir 'TOEFL-House-ERP-Setup.exe'
+          $digest = (Get-FileHash -LiteralPath $oldExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -cne $env:PRIOR_SETUP_SHA256) { throw 'Prior published EXE digest mismatch.' }
+          $probe = Start-Process -FilePath $oldExe -ArgumentList '--verify-payload' -Wait -PassThru
+          if ($probe.ExitCode -ne 0) { throw 'Prior Setup payload verification failed.' }
+          # Verification is not execution of an actual installation. The next
+          # gate deliberately refuses absent independent installation evidence.
+          # Never synthesize an installation receipt or load the candidate as old.
+          'Previously published package digest and payload verified; no site was installed.'
+      - name: Prove a distinct previously published installation before upgrading
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP/Customer'
+          $receipt = Join-Path $root 'product/data/lifecycle/prior-published-installation.json'
+          if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) {
+            throw 'The previous EXE was verified but no real prior Setup installation was performed. Release acceptance is blocked.'
+          }
+          $old = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+          $live = docker image inspect toefl-house-erp-app:local --format '{{json .}}' | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $old.source_revision -cnotmatch '^[a-f0-9]{40}$' -or
+              $old.source_revision -cne '1c2e386e0a0dd132678674d5c7d1f549342cc0b6' -or
+              $old.source_revision -ceq $env:GITHUB_SHA -or
+              $old.source_revision -cne $live.Config.Labels.'org.toefl-house.source-revision' -or
+              $old.image_id -cne $live.Id -or
+              $old.setup_sha256 -cne 'fb172fcad1973afb3160b39c93e6a77a2fe05092168f1d6d7e6582f988d2c4ba' -or
+              $old.setup_executed -ne $true) {
+            throw 'Prior installed image and actual published Setup identity are not independently established.'
+          }
+      - name: Run the new Setup over the existing installation
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:SETUP_EXE -Wait -PassThru
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $log = Join-Path $root 'product\data\lifecycle\setup.log'
+          if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 300 | Write-Output }
+          if ($process.ExitCode -ne 10) { throw "Expected an actual upgrade (exit 10), not a fresh install or no-op; got $($process.ExitCode)." }
+      - name: Prove the upgrade preserved every record
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          python tools/acceptance/verify_upgrade.py --root $root --setup $env:SETUP_EXE `
+            --expect-version $env:ACCEPTANCE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'The acceptance assertions failed.' }
+      - name: Exercise repair, downgrade refusal, interruption and rollback
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          python tools/acceptance/lifecycle_checks.py --root $root --setup $env:SETUP_EXE `
+            --engine "$env:RUNNER_TEMP\engine"
+          if ($LASTEXITCODE -ne 0) { throw 'The lifecycle checks failed.' }
+      - name: Collect evidence
+        if: always()
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'evidence'
+          New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+          # Only the public package digest is retained. Never copy site data,
+          # activation, backup, journal or upgrade directories into artifacts.
+          if (Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'setup.sha256')) {
+            Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'setup.sha256') -Destination $evidence
+          }
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: windows-acceptance-${{ github.sha }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: warn
