@@ -13,9 +13,13 @@ param(
     [string]$WslUpdateMsi = "",
     [Parameter(Mandatory=$true)][string]$OutputExe,
     [string]$Version = "",
-    [string]$SourceRevision = ""
+    [string]$SourceRevision = "",
+    [switch]$AcceptanceOnly
 )
 $ErrorActionPreference = 'Stop'
+if (-not $AcceptanceOnly -or $env:GITHUB_ACTIONS -cne 'true' -or $env:TH_ACCEPTANCE -cne '1') {
+    throw 'The experimental universal installer may only be built for disposable hosted acceptance. Not a customer release.'
+}
 $staging = $null
 $partial = $null
 
@@ -242,7 +246,9 @@ try {
     $pending = @(& git --no-optional-locks -C $repoRoot status --porcelain --untracked-files=all -- product tools)
     if ($LASTEXITCODE -ne 0 -or $pending.Count) { throw 'Use a clean source checkout for packaging.' }
     $manifest = Get-Content -LiteralPath (Join-Path $packageRoot 'product\release\release-manifest.json') -Raw | ConvertFrom-Json
-    if ($manifest.source_revision -cne $SourceRevision) { throw 'The input kit is not bound to this exact source revision.' }
+    if ($manifest.source_revision -cne $SourceRevision -or
+        $manifest.release_status -cne 'TEST PACKAGE - NO REAL DATA' -or
+        $manifest.production_authorization -cne 'REJECT') { throw 'Expected an exact-source non-production rehearsal kit.' }
     if (-not $Version) { $Version = [string]$manifest.version }
     if ($Version -notmatch '^[A-Za-z0-9][A-Za-z0-9._+\-]{0,95}$') { throw 'The Setup version is unsupported.' }
 
@@ -306,6 +312,10 @@ try {
     # Embedded Windows Python: the installer must not depend on any Python,
     # PowerShell module, Git or developer tool on the customer computer.
     if (-not $PythonEmbedZip) { throw 'A private Windows Python runtime is required for a self-contained Setup.' }
+    $pythonPin = (Get-Content -LiteralPath (Join-Path $repoRoot 'tools/acceptance/python-runtime.sha256') -Raw).Trim()
+    if ($pythonPin -cnotmatch '^[a-f0-9]{64}$' -or (Get-FileSha256 $PythonEmbedZip) -cne $pythonPin) {
+        throw 'Private runtime does not match the reviewed pin.'
+    }
     $runtime = Join-Path $payload 'runtime'
     [IO.Directory]::CreateDirectory($runtime) | Out-Null
     Expand-PrivateRuntime (Resolve-Path -LiteralPath $PythonEmbedZip).Path $runtime

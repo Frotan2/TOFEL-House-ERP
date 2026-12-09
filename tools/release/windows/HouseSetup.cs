@@ -68,15 +68,27 @@ public static class Program
 
             InstallRoot = ResolveInstallRoot();
             ExistingInstallation = InstallationExists();
-            string mode;
-            if (dailyOpen)
-            {
-                if (!ExistingInstallation)
-                    throw new Exception("TOEFL House ERP is not installed for this Windows account yet. " +
-                        "Open the Setup file you downloaded and choose Install.");
-                mode = "open";
+            // The daily shortcut must not extract a multi-gigabyte installer,
+            // refresh code, or apply an upgrade. Use the existing verified
+            // daily launcher, which owns local-engine and image checks.
+            if (dailyOpen) {
+                if (!ExistingInstallation) throw new Exception("No verified installed ERP was found.");
+                string launcher = Path.Combine(InstallRoot, "TOEFL House ERP.vbs");
+                if (!File.Exists(launcher) || (File.GetAttributes(launcher) & FileAttributes.ReparsePoint) != 0)
+                    throw new Exception("The installed daily launcher is missing or redirected.");
+                string wscript = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "wscript.exe");
+                Process.Start(new ProcessStartInfo(wscript, Quote(launcher)) { WorkingDirectory = InstallRoot, UseShellExecute = false, CreateNoWindow = true });
+                return 0;
             }
-            else if (!ExistingInstallation)
+            // This rewrite is not production-qualified. Do not execute its
+            // mutating lifecycle outside a disposable hosted rehearsal.
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+                Environment.GetEnvironmentVariable("TH_ACCEPTANCE") != "1")
+                throw new Exception("Experimental lifecycle Setup: disposable CI only. No installation was changed.");
+            if (!ExistingInstallation && Directory.Exists(InstallRoot))
+                throw new Exception("An incomplete installation folder exists. It was preserved; no fresh install was attempted.");
+            string mode;
+            if (!ExistingInstallation)
             {
                 mode = "install";
                 if (!Confirm("Welcome to TOEFL House ERP",
@@ -95,15 +107,7 @@ public static class Program
             if (!File.Exists(engine))
                 throw new Exception("The Setup package is incomplete: its lifecycle engine is missing.");
             string python = FindPython(StagingPath);
-            RememberSetupPath();
-            if (mode == "open")
-            {
-                // Daily access: the installed application opens immediately, or
-                // starts once and then opens after verified readiness.
-                int opened = RunCommand(python, engine, "open", InstallRoot, true);
-                if (opened == 0 || opened == 11) OpenBrowser();
-                return opened;
-            }
+            // Never store the location of a disposable download as a daily shortcut target.
             if (mode == "servicing")
             {
                 // One decision: upgrade, repair, refuse a downgrade or finish
@@ -131,24 +135,9 @@ public static class Program
 
     public static bool InstallationExists()
     {
-        if (File.Exists(Path.Combine(InstallRoot, "data", "installation.json"))) return true;
-        return File.Exists(Path.Combine(InstallRoot, "data", "secrets", "db.env"))
-            && File.Exists(Path.Combine(InstallRoot, "data", "sites", "toeflhouse.localhost", "site_config.json"));
-    }
-
-    /// <summary>Records where this Setup lives so the shortcut can call it back.</summary>
-    static void RememberSetupPath()
-    {
-        try
-        {
-            string folder = Path.Combine(InstallRoot, "data", "lifecycle");
-            Directory.CreateDirectory(folder);
-            string current = Application.ExecutablePath;
-            string record = Path.Combine(folder, "setup-path.txt");
-            if (!File.Exists(record) || File.ReadAllText(record).Trim() != current)
-                File.WriteAllText(record, current + Environment.NewLine);
-        }
-        catch (Exception) { /* the desktop shortcut is optional convenience */ }
+        string data = Path.Combine(InstallRoot, "product", "data");
+        return File.Exists(Path.Combine(data, "secrets", "db.env"))
+            && File.Exists(Path.Combine(data, "sites", "toeflhouse.localhost", "site_config.json"));
     }
 
     public static string ResolveInstallRoot()
@@ -164,8 +153,8 @@ public static class Program
         // Upgrading therefore always lands on the existing data, and a future
         // Setup resolves the same folder without asking the operator anything.
         string root = Path.Combine(Path.Combine(local, ProductName), "Customer");
-        if (!Directory.Exists(root) && Directory.Exists(Path.Combine(Path.Combine(local, ProductName), "App")))
-            root = Path.Combine(Path.Combine(local, ProductName), "App");
+        if (Directory.Exists(Path.Combine(Path.Combine(local, ProductName), "App")))
+            throw new Exception("An alternate ERP installation folder exists. Both locations were preserved; no installation was attempted.");
         if (Directory.Exists(root))
         {
             FileAttributes attributes = File.GetAttributes(root);
@@ -429,7 +418,7 @@ public static class Program
 
             ProcessStartInfo start = new ProcessStartInfo();
             start.FileName = python;
-            start.Arguments = Quote(engine) + " " + command + " --root " + Quote(root);
+            start.Arguments = Quote(engine) + " --root " + Quote(root) + " " + command;
             start.WorkingDirectory = StagingPath;
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
@@ -438,7 +427,12 @@ public static class Program
             start.StandardOutputEncoding = Encoding.UTF8;
             start.StandardErrorEncoding = Encoding.UTF8;
             start.EnvironmentVariables.Remove("PSModulePath");
-            start.EnvironmentVariables.Remove("DOCKER_HOST");
+            // The explicitly scoped hosted rehearsal uses only this loopback
+            // endpoint. A customer installation never uses the test engine.
+            if (start.EnvironmentVariables["GITHUB_ACTIONS"] != "true" ||
+                start.EnvironmentVariables["TH_ACCEPTANCE"] != "1" ||
+                start.EnvironmentVariables["DOCKER_HOST"] != "tcp://127.0.0.1:2375")
+                start.EnvironmentVariables.Remove("DOCKER_HOST");
             start.EnvironmentVariables.Remove("DOCKER_CONTEXT");
 
             string payload = null;

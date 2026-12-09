@@ -14,17 +14,12 @@
 # The container engine is the Linux engine inside the runner's own WSL2
 # distribution (windows-2025 provides a working WSL2 kernel); the containers
 # are the exact images the product ships. See docs/WINDOWS-LIFECYCLE.md.
-name: Windows acceptance
+name: Windows acceptance (experimental, synthetic only)
 
 on:
   workflow_dispatch:
-    inputs:
-      publish:
-        description: "Publish the verified Setup as a prerelease asset"
-        type: boolean
-        default: false
-  push:
-    branches: [arena/1165582c-tofel-house-erp, main]
+   push:
+    branches: [arena/1165582c-tofel-house-erp]
     paths-ignore:
       - "**/*.md"
 
@@ -124,7 +119,7 @@ jobs:
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'TOEFL-House-ERP-Setup.exe'
           & 'tools/release/Build Universal Setup.ps1' `
-            -Package (Join-Path $env:RUNNER_TEMP 'kit') `
+            -Package (Join-Path $env:RUNNER_TEMP 'kit') -AcceptanceOnly `
             -PythonEmbedZip $env:RUNTIME_PATH `
             -OutputExe $exe -Version $env:ACCEPTANCE_VERSION -SourceRevision $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
@@ -146,7 +141,7 @@ jobs:
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
           $log = Join-Path $root 'product\data\lifecycle\setup.log'
           if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 300 | Write-Output }
-          if ($process.ExitCode -ne 0) { throw "The Setup did not finish successfully (exit $($process.ExitCode))." }
+          if ($process.ExitCode -ne 10) { throw "Expected an actual upgrade (exit 10), not a fresh install or no-op; got $($process.ExitCode)." }
       - name: Prove the upgrade preserved every record
         shell: pwsh
         run: |

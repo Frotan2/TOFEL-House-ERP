@@ -1078,20 +1078,11 @@ def command_open(arguments) -> dict:
                       "Docker Desktop could not start. Open Docker Desktop, then open ERP again.")
     if containers_running() and erp_responding():
         return {"status": "already-open", "url": f"http://127.0.0.1:{WEB_PORT}/"}
-    # An upgraded Setup may carry a newer application than the installed one;
-    # import it and refresh the start-up files before the daily start.
-    try:
-        verify_payload()
-        load_application_image(root)
-        publish_code(root)
-    except (Failure, Refusal) as error:
-        append_log(root, f"daily refresh skipped: {getattr(error, 'code', 'failed')}")
-    if not wait_for_web(timeout=5):
-        compose(root, "start", timeout=900)
-        if not wait_for_web(timeout=1500):
-            services_up(root, timeout=1500)
-    return {"status": "opened", "url": f"http://127.0.0.1:{WEB_PORT}/"}
-
+    # Daily opening must never change code or image tags, even if a newer
+    # Setup is on disk. A stopped service is handled by the installed launcher.
+    raise Refusal("open.use_installed_launcher",
+                  "Use the installed daily ERP launcher to start stopped services. No update was attempted.")
+ 
 
 def command_status(arguments) -> dict:
     root = install_root(arguments.root)
@@ -1214,6 +1205,10 @@ def main(argv: list[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     handler = COMMANDS[arguments.command]
     try:
+        if arguments.command not in ("inspect", "status", "verify-installer"):
+            if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("TH_ACCEPTANCE") != "1":
+                raise Refusal("lifecycle.experimental",
+                              "Experimental lifecycle is limited to disposable hosted rehearsal. No mutation was attempted.")
         document = handler(arguments)
         if document.get("status") == "upgraded":
             code = EXIT_UPGRADED
@@ -1236,13 +1231,13 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_RECOVERY
     except KeyboardInterrupt:
         emit({"status": "cancelled", "ok": False,
-              "summary": "Setup was cancelled. Your ERP data was not changed."})
+              "summary": "Setup was cancelled. Check the transaction journal before reopening ERP."})
         return EXIT_REFUSED
     except Exception as error:  # never leak a traceback to a nontechnical operator
         emit({"status": "failed", "ok": False, "code": "setup.unexpected",
               "detail": type(error).__name__,
-              "summary": "Setup stopped unexpectedly. Your ERP data was not changed. "
-                         "Open Setup again, or contact support."})
+              "summary": "Setup stopped unexpectedly. The transaction state is not verified. "
+                         "Do not reinstall or delete data; contact support."})
         return EXIT_RECOVERY
 
 
