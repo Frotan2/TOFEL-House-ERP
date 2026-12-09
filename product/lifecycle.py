@@ -654,6 +654,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("health")
     arguments = parser.parse_args(argv)
     try:
+        # The prototype has not passed the established encrypted backup and
+        # rollback contract. No production container may invoke its mutating
+        # commands accidentally. This marker is a test-scope guard, not a
+        # replacement for real authorization or a security boundary.
+        if arguments.command in ("backup", "verify", "migrate", "restore"):
+            if os.environ.get("TH_SYNTHETIC_LIFECYCLE") != "1":
+                raise LifecycleError("lifecycle.experimental",
+                                     "experimental lifecycle mutations are disabled outside disposable rehearsal")
         if arguments.command == "backup":
             result = backup_command(arguments.run_id)
         elif arguments.command == "verify":

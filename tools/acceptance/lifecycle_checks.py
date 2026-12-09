@@ -155,7 +155,7 @@ def main() -> int:
                  document.get("status") in ("recovered", "nothing-to-recover", "upgraded", "repaired"),
                  f"{code} {document.get('status')}")
     course.check("the journal returns to a settled state",
-                 read_json(journal).get("phase") in ("idle", "applying"),
+                 read_json(journal).get("phase") == "idle",
                  str(read_json(journal).get("phase")))
     course.check("recovery preserved every record", student_count(data) == baseline_students,
                  str(student_count(data)))
@@ -167,12 +167,12 @@ def main() -> int:
     course.check("a verified backup can be taken by the installed engine",
                  code == 0 and bool(run_id), f"{code} {document.get('code')}")
     if run_id:
-        # Make the next migration fail, exactly as a broken schema change would.
+        # This is a direct restore rehearsal, not proof of a failed migration rollback.
         compose(root, "up", "-d", "--no-build")
         time.sleep(15)
         code, document = run_engine(arguments.engine, root, "restore", "--run-id", run_id,
                                     timeout=7200)
-        course.check("the verified backup restores after a failure",
+        course.check("the direct backup restore rehearsal succeeds",
                      code == 0 and document.get("status") == "restored",
                      f"{code} {document.get('code')}")
         course.check("the restore preserved every record",

@@ -121,7 +121,8 @@ def main() -> int:
     if backups:
         latest = backups[-1]
         manifest = read_json(latest / "manifest.json")
-        verified = bool(manifest.get("verification")) and (latest / "database.sql.gz").is_file()
+        verification = read_json(latest / "verification.json")
+        verified = verification.get("verified") is True and (latest / "database.sql.gz").is_file()
         course.check("the backup manifest is complete and verified", verified,
                      json.dumps(manifest)[:300])
 
@@ -136,7 +137,9 @@ def main() -> int:
 
     # The institutional records, counted by the product's own census.
     census = engine(data, "census")
-    counts = census.get("doctypes") or census.get("tables") or {}
+    counts = census.get("counts") or {}
+    if not isinstance(counts, dict):
+        counts = {}
     students = (counts.get("Student") or {}).get("count") if isinstance(counts.get("Student"), dict) else counts.get("Student")
     course.check("all synthetic students survived", students == 12, str(students))
     invoices = counts.get("Sales Invoice")
@@ -160,7 +163,22 @@ def main() -> int:
     course.check("the migrated ERP reports healthy", health.get("ok") is True, json.dumps(health)[:300])
 
     ready, status = wait_for_web()
-    course.check("the ERP answers authenticated API requests", ready, str(status))
+    course.check("the ERP answers an unauthenticated ping", ready, str(status))
+    # A ping is not a login. Exercise the exact synthetic administrator's
+    # credentials and authenticated session, without logging its cookies.
+    import http.cookiejar
+    import urllib.parse
+    session = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    try:
+        body = urllib.parse.urlencode({"usr": "Administrator", "pwd": "AcceptanceOwnerPassword1"}).encode()
+        with session.open("http://127.0.0.1:8000/api/method/login", data=body, timeout=30) as reply:
+            login = json.load(reply)
+        with session.open("http://127.0.0.1:8000/api/method/frappe.auth.get_logged_user", timeout=30) as reply:
+            identity_reply = json.load(reply)
+        authenticated = login.get("message") == "Logged In" and identity_reply.get("message") == "Administrator"
+    except (OSError, ValueError):
+        authenticated = False
+    course.check("the original synthetic administrator can log in", authenticated)
 
     # Same-version repair and downgrade refusal, on the same EXE.
     repair = subprocess.run([str(arguments.setup), "--self-test"], capture_output=True, text=True,

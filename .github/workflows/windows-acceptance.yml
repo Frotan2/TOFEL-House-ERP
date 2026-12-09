@@ -1,4 +1,4 @@
-# Real Windows acceptance for the universal Setup.
+# Experimental Windows lifecycle rehearsal; not release acceptance.
 #
 # This job does not simulate the installer. It:
 #   1. builds the actual single-file Setup EXE from this exact revision,
@@ -18,7 +18,7 @@ name: Windows acceptance (experimental, synthetic only)
 
 on:
   workflow_dispatch:
-   push:
+  push:
     branches: [arena/1165582c-tofel-house-erp]
     paths-ignore:
       - "**/*.md"
@@ -134,6 +134,23 @@ jobs:
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
           python tools/acceptance/legacy_install.py --root $root --kit "$env:RUNNER_TEMP\kit"
           if ($LASTEXITCODE -ne 0) { throw 'The disposable installation could not be prepared.' }
+      - name: Prove a distinct previously published installation before upgrading
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP/Customer'
+          $receipt = Join-Path $root 'product/data/lifecycle/prior-published-installation.json'
+          if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) {
+            throw 'Legacy fixture is not yet a real previously published Setup installation. Release acceptance is blocked.'
+          }
+          $old = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+          $live = docker image inspect toefl-house-erp-app:local --format '{{json .}}' | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $old.source_revision -cnotmatch '^[a-f0-9]{40}$' -or
+              $old.source_revision -ceq $env:GITHUB_SHA -or
+              $old.source_revision -cne $live.Config.Labels.'org.toefl-house.source-revision' -or
+              $old.image_id -cne $live.Id -or $old.setup_sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+              $old.setup_executed -ne $true) {
+            throw 'Prior installed image and actual published Setup identity are not independently established.'
+          }
       - name: Run the new Setup over the existing installation
         shell: pwsh
         run: |
