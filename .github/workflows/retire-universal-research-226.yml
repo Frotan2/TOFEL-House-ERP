@@ -1,0 +1,72 @@
+name: Archive and retire merged universal setup research branch
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/retire-universal-research-226.yml
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: retire-universal-research-226
+  cancel-in-progress: false
+jobs:
+  retire:
+    if: github.repository == 'Frotan2/TOFEL-House-ERP' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: arena/1165582c-tofel-house-erp
+    steps:
+      - name: Archive exact merged head and delete only that branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          pr="$(gh api "repos/$REPO/pulls/226")"
+          jq -e --arg repo "$REPO" --arg branch "$BRANCH" --arg merge "$GITHUB_SHA" '
+            .number == 226 and .state == "closed" and .merged == true
+            and .base.ref == "main" and .base.repo.full_name == $repo
+            and .head.ref == $branch and .head.repo.full_name == $repo
+            and .merge_commit_sha == $merge
+          ' <<< "$pr" >/dev/null
+          sha="$(jq -er '.head.sha | select(test("^[a-f0-9]{40}$"))' <<< "$pr")"
+          archive="archive/universal-research-226-$sha"
+          ref="repos/$REPO/git/ref/heads/$BRANCH"
+          tag="repos/$REPO/git/ref/tags/$archive"
+          # Do not retire a moved branch or one with a new open PR.
+          test "$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "$ref" --jq .object.sha)" = "$sha"
+          test "$(gh api --method GET "repos/$REPO/pulls" -f state=open -f head="${REPO%%/*}:$BRANCH" --jq length)" = 0
+          if ! existing="$(gh api "$tag" --jq .object.sha 2>err)"; then
+            grep -q 'HTTP 404' err
+            gh api --method POST "repos/$REPO/git/refs" -f ref="refs/tags/$archive" -f sha="$sha" >/dev/null
+          else
+            test "$existing" = "$sha"
+          fi
+          verified=false
+          for attempt in 1 2 3 4 5; do
+            if found="$(gh api "$tag" --jq .object.sha 2>err)"; then
+              test "$found" = "$sha"
+              verified=true
+              break
+            fi
+            grep -q 'HTTP 404' err
+            sleep "$attempt"
+          done
+          test "$verified" = true
+          test "$(gh api "$ref" --jq .object.sha)" = "$sha"
+          test "$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api --method GET "repos/$REPO/pulls" -f state=open -f head="${REPO%%/*}:$BRANCH" --jq length)" = 0
+          gh api --method DELETE "repos/$REPO/git/refs/heads/$BRANCH"
+          for attempt in 1 2 3 4 5; do
+            if ! gh api "$ref" > /dev/null 2>err; then
+              grep -q 'HTTP 404' err
+              echo "Archived $sha as $archive and verified branch removal."
+              exit 0
+            fi
+            sleep "$attempt"
+          done
+          echo "::error::Branch removal could not be verified."
+          exit 1
