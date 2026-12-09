@@ -106,11 +106,6 @@ COPY product/restore.py /product/restore.py
 COPY product/backup.py /product/backup.py
 COPY product/native_gpg.py /product/native_gpg.py
 COPY product/native_db.py /product/native_db.py
-# Host lifecycle data engine (backup/verify/migrate/restore/census/health).
-# The Windows installer runs it inside this image so that every operation on
-# institutional data uses the release's own bench, site config and MariaDB
-# client instead of anything installed on the operator's computer.
-COPY product/lifecycle.py /product/lifecycle.py
 COPY product/wsgi.py /product/wsgi.py
 COPY product/web.cjs /product/web.cjs
 COPY product/realtime.cjs /product/realtime.cjs

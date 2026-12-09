@@ -72,3 +72,17 @@ workflow verifies the independently pinned previous published EXE (revision
 is no longer invoked. This is **package verification only**, not a prior install
 or an upgrade. Actual prior Setup execution and the guarded encrypted backup,
 restore and update transaction remain mandatory. No production authorization.
+
+## Safe integration boundary
+
+The official image Dockerfile, build-context allowlist, customer package builder
+and signed Owner servicing route remain the existing production baseline.
+The experimental lifecycle is retained as research in source control but is
+excluded from the official image and installer. Only the disposable hosted
+provider builds an explicit labeled synthetic-only image overlay. Integration
+of research into main does not authorize publishing the experimental EXE,
+real-data access, or an existing-site upgrade. The official release pipeline
+continues to qualify exact main and can publish only its normal internal
+fresh-install package. A signed unified customer Setup must use the existing
+Build Institute Upgrade.ps1 path with the actual enrolled Owner signing
+certificate and verified authorization; the synthetic prototype is not it.

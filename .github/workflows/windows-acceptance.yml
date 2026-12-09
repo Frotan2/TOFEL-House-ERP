@@ -13,7 +13,7 @@
 #
 # The container engine is the Linux engine inside the runner's own WSL2
 # distribution (windows-2025 provides a working WSL2 kernel); the containers
-# are the exact images the product ships. See docs/WINDOWS-LIFECYCLE.md.
+# are synthetic-only variants of the product image; never publish this kit.
 name: Windows acceptance (experimental, synthetic only)
 
 on:
@@ -111,7 +111,7 @@ jobs:
           if (-not $downloaded) { throw 'Exact-source provider kit transfer failed.' }
           $release = Join-Path $kit 'product/release'
           $manifest = Get-Content -LiteralPath (Join-Path $release 'release-manifest.json') -Raw | ConvertFrom-Json
-          if ($manifest.source_revision -cne $env:GITHUB_SHA -or $manifest.version -cne $env:ACCEPTANCE_VERSION -or $manifest.production_authorization -cne 'REJECT') { throw 'Unexpected provider identity.' }
+          if ($manifest.source_revision -cne $env:GITHUB_SHA -or $manifest.version -cne $env:ACCEPTANCE_VERSION -or $manifest.production_authorization -cne 'REJECT' -or $manifest.image.labels.'org.toefl-house.experimental-lifecycle' -cne 'synthetic-only') { throw 'Unexpected experimental provider identity.' }
           $hash = (Get-FileHash -LiteralPath (Join-Path $release 'toefl-house-erp-app.tar')).Hash.ToLowerInvariant()
           if ($hash -cne $manifest.image.sha256) { throw 'Provider archive transfer failed integrity check.' }
       - name: Build the one universal Setup EXE

@@ -87,3 +87,22 @@ class TransitionTests(unittest.TestCase):
                 clear.assert_not_called()
                 upgrade.assert_not_called()
                 prepare.assert_not_called()
+
+
+class ProductionIsolationTests(unittest.TestCase):
+    def test_experimental_engine_not_in_official_dockerfile(self):
+        dockerfile = (ROOT / "product" / "app.Dockerfile").read_text(encoding="utf-8")
+        context = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+        self.assertNotIn("product/lifecycle.py", dockerfile)
+        self.assertNotIn("!product/lifecycle.py", context)
+
+    def test_factory_packager_does_not_include_experimental_lifecycle(self):
+        source = (ROOT / "tools" / "release" / "create_customer_package.py").read_text(encoding="utf-8")
+        self.assertNotIn("product/host_lifecycle.py", source)
+        self.assertNotIn("product/lifecycle.py", source)
+
+    def test_experimental_provider_uses_an_explicit_separate_overlay(self):
+        source = (ROOT / "tools" / "acceptance" / "provider_kit.py").read_text(encoding="utf-8")
+        self.assertIn("experimental-base", source)
+        self.assertIn("org.toefl-house.experimental-lifecycle=synthetic-only", source)
+        self.assertIn('os.environ.get("GITHUB_ACTIONS") != "true"', source)

@@ -1,9 +1,9 @@
 """Build a provider kit for the Windows acceptance job.
 
 The acceptance job must exercise the *real* installer, so the kit has to be
-the real product: the image is built from this exact revision with the
-repository's own Dockerfile, saved as an archive, and described by the same
-release manifest and pinned-runtime document the qualification path produces.
+a disposable test variant: the base is built from this exact revision with
+the repository's official Dockerfile; the experimental engine is then added
+in a separate labeled image layer. This image is never a release input.
 
 This is provider/CI tooling only. It never runs on a customer computer.
 """
@@ -18,9 +18,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = "toefl-house-erp-app:local"
+BASE_IMAGE = "toefl-house-erp-app:experimental-base"
 DB_SOURCE = "mariadb@sha256:2d2f4095530294735a857cfe22bb101e19b0849b416911c796ec4aa81b164a62"
 CACHE_SOURCE = "redis@sha256:75934ddb37bfaebe3b4082ba673cac39f66495244134f33dd0a502ce03cdcd36"
 DB_TAG = "toefl-house-erp-db:bundled"
@@ -86,13 +88,24 @@ def build_image(revision: str, version: str, image: Path) -> dict:
            "--build-arg", "NODE_TARBALL_SHA256=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6",
            "--build-arg", f"TOEFL_HOUSE_SOURCE_REVISION={revision}",
            "--build-arg", f"TOEFL_HOUSE_RELEASE_VERSION={version}",
-           "-f", "product/app.Dockerfile", "-t", IMAGE, ".", timeout=14400)
+           "-f", "product/app.Dockerfile", "-t", BASE_IMAGE, ".", timeout=14400)
+    # The released Dockerfile must never contain the experimental data engine.
+    # Add it only in a disposable, explicit test overlay with a unique label.
+    with tempfile.TemporaryDirectory(prefix="th-experimental-image-") as folder:
+        context = Path(folder)
+        shutil.copy2(ROOT / "product" / "lifecycle.py", context / "lifecycle.py")
+        (context / "Dockerfile").write_text(
+            f"FROM {BASE_IMAGE}\n"
+            "LABEL org.toefl-house.experimental-lifecycle=synthetic-only\n"
+            "COPY lifecycle.py /product/lifecycle.py\n", encoding="utf-8")
+        docker("build", "--pull=false", "-t", IMAGE, str(context), timeout=3600)
     identity = json.loads(docker("image", "inspect", IMAGE, "--format", "{{json .}}"))
     labels = identity["Config"].get("Labels") or {}
     if (identity.get("Os") != "linux" or identity.get("Architecture") != "amd64"
             or labels.get("org.toefl-house.source-revision") != revision
             or labels.get("org.toefl-house.release-version") != version
-            or labels.get("org.toefl-house.source-eol") != "lf-v1"):
+            or labels.get("org.toefl-house.source-eol") != "lf-v1"
+            or labels.get("org.toefl-house.experimental-lifecycle") != "synthetic-only"):
         raise SystemExit("provider image does not bind the exact source and version")
     docker("save", "--output", str(image), IMAGE, timeout=7200)
     # The compiled seed is taken from the very same image. Never populate it
@@ -144,6 +157,8 @@ def main() -> int:
     parser.add_argument("--revision", required=True)
     parser.add_argument("--version", default="")
     arguments = parser.parse_args()
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise SystemExit("Experimental provider is restricted to disposable hosted CI.")
     revision = arguments.revision.strip().lower()
     if len(revision) != 40 or any(character not in "0123456789abcdef" for character in revision):
         raise SystemExit("a full source revision is required")
