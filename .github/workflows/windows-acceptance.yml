@@ -42,7 +42,7 @@ jobs:
       - name: Build exact-source experimental provider inputs on native Linux
         run: |
           set -euo pipefail
-          python3 tools/acceptance/provider_kit.py --output "$RUNNER_TEMP/kit" --revision "$GITHUB_SHA" --version "$ACCEPTANCE_VERSION"
+          python3 tools/foundation/annotated_step.py "experimental provider kit" -- python3 tools/acceptance/provider_kit.py --output "$RUNNER_TEMP/kit" --revision "$GITHUB_SHA" --version "$ACCEPTANCE_VERSION"
       - name: Retain exact-source provider kit (TEST only)
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -179,12 +179,8 @@ jobs:
         run: |
           $evidence = Join-Path $env:RUNNER_TEMP 'evidence'
           New-Item -ItemType Directory -Path $evidence -Force | Out-Null
-          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
-          foreach ($relative in @('product\data\lifecycle', 'product\data\installation.json',
-              'product\data\activation', 'product\data\upgrades', 'product\setup-version.txt')) {
-            $source = Join-Path $root $relative
-            if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $evidence -Recurse -Force }
-          }
+          # Only the public package digest is retained. Never copy site data,
+          # activation, backup, journal or upgrade directories into artifacts.
           if (Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'setup.sha256')) {
             Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'setup.sha256') -Destination $evidence
           }

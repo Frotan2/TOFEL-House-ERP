@@ -222,8 +222,8 @@ function Write-ComposeOverride([string]$Payload) {
 function Assert-PythonPayload([string]$Python, [string]$Payload) {
     & $Python -c "import ast,pathlib,sqlite3,ssl,tarfile,zipfile,sys; [ast.parse(p.read_text(encoding='utf-8'), str(p)) for p in pathlib.Path(sys.argv[1], 'product').glob('*.py')]" $Payload
     if ($LASTEXITCODE -ne 0) { throw 'Bundled lifecycle sources do not compile.' }
-    & $Python (Join-Path $Payload 'product\host_lifecycle.py') inspect --root (Join-Path $Payload '.probe')
-    if ($LASTEXITCODE -gt 1) { throw ('Bundled lifecycle engine failed its import check (exit ' + $LASTEXITCODE + ').') }
+    & $Python (Join-Path $Payload 'product\host_lifecycle.py') --root (Join-Path $Payload '.probe') inspect
+    if ($LASTEXITCODE -ne 0) { throw ('Bundled lifecycle engine failed its import check (exit ' + $LASTEXITCODE + ').') }
 }
 
 try {
