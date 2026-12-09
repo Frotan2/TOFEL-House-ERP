@@ -30,13 +30,33 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   ACCEPTANCE_VERSION: "2026.12.1"
   PREVIOUS_VERSION: "2026.11.1"
 
 jobs:
+  provider:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Build exact-source experimental provider inputs on native Linux
+        run: |
+          set -euo pipefail
+          python3 tools/acceptance/provider_kit.py --output "$RUNNER_TEMP/kit" --revision "$GITHUB_SHA" --version "$ACCEPTANCE_VERSION"
+      - name: Retain exact-source provider kit (TEST only)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: experimental-provider-kit-${{ github.sha }}
+          path: ${{ runner.temp }}/kit/
+          compression-level: 0
+          if-no-files-found: error
   acceptance:
+    needs: provider
     runs-on: windows-2025
     timeout-minutes: 240
     steps:
@@ -63,6 +83,9 @@ jobs:
           & $docker version --format 'client-to-engine={{.Server.Os}}/{{.Server.Version}}'
           if ($LASTEXITCODE -ne 0) { throw 'The Windows Docker client cannot reach the Linux engine.' }
           "TH_DOCKER=$docker" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "DOCKER_HOST=tcp://127.0.0.1:2375" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TH_ACCEPTANCE=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          (Split-Path -Parent $docker) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: Acquire the pinned private runtime
         shell: pwsh
         env:
@@ -77,20 +100,25 @@ jobs:
             throw "The private runtime does not match its pin (see the RUNTIME-PIN annotation)."
           }
           "RUNTIME_PATH=$path" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-      - name: Record the exact provider inputs
+      - name: Retrieve this run's exact-source provider kit
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $log = Join-Path $env:RUNNER_TEMP 'kit.log'
-          python tools/acceptance/provider_kit.py --output "$env:RUNNER_TEMP\kit" `
-            --revision $env:GITHUB_SHA --version $env:ACCEPTANCE_VERSION *>&1 |
-            Tee-Object -FilePath $log
-          if ($LASTEXITCODE -ne 0) {
-            $tail = (Get-Content -LiteralPath $log -Raw) -replace '[^\x09\x0A\x0D\x20-\x7E]',''
-            $tail = ($tail -replace "`r",'' -replace "`n",' | ')
-            if ($tail.Length -gt 3500) { $tail = $tail.Substring($tail.Length - 3500) }
-            Write-Output "::error title=KIT-BUILD::$tail"
-            throw 'The acceptance kit could not be built.'
+          $kit = Join-Path $env:RUNNER_TEMP 'kit'
+          $downloaded = $false
+          for ($attempt=1; $attempt -le 3; $attempt++) {
+            if (Test-Path -LiteralPath $kit) { Remove-Item -LiteralPath $kit -Recurse -Force }
+            gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name "experimental-provider-kit-$env:GITHUB_SHA" --dir $kit
+            if ($LASTEXITCODE -eq 0) { $downloaded = $true; break }
+            Start-Sleep -Seconds (10*$attempt)
           }
+          if (-not $downloaded) { throw 'Exact-source provider kit transfer failed.' }
+          $release = Join-Path $kit 'product/release'
+          $manifest = Get-Content -LiteralPath (Join-Path $release 'release-manifest.json') -Raw | ConvertFrom-Json
+          if ($manifest.source_revision -cne $env:GITHUB_SHA -or $manifest.version -cne $env:ACCEPTANCE_VERSION -or $manifest.production_authorization -cne 'REJECT') { throw 'Unexpected provider identity.' }
+          $hash = (Get-FileHash -LiteralPath (Join-Path $release 'toefl-house-erp-app.tar')).Hash.ToLowerInvariant()
+          if ($hash -cne $manifest.image.sha256) { throw 'Provider archive transfer failed integrity check.' }
       - name: Build the one universal Setup EXE
         shell: pwsh
         run: |

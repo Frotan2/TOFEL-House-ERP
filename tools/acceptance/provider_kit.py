@@ -54,6 +54,7 @@ KIT_FILES = (
     "product/windows/toefl-house.ico",
     "product/windows/toefl-house-logo.png",
     "product/updates/channel.json",
+    "docs/engineering/foundation-version-matrix.json",
 )
 
 
@@ -67,11 +68,10 @@ def sha256(path: Path) -> str:
 
 def docker(*arguments: str, timeout: int = 7200) -> str:
     environment = dict(os.environ)
-    # The acceptance engine is a plain dockerd; its BuildKit path resolves the
-    # pinned base image differently from the classic builder that produced the
-    # qualified provider image. Use the classic builder for the same result.
-    environment.pop("DOCKER_BUILDKIT", None)
-    environment["DOCKER_BUILDKIT"] = "0"
+    # Build on the native Linux provider, not a remote Windows/WSL daemon.
+    # Preserve the reviewed Dockerfile and pinned dependency inputs.
+    environment.pop("DOCKER_HOST", None)
+    environment.pop("DOCKER_CONTEXT", None)
     completed = subprocess.run(["docker", *arguments], capture_output=True, text=True,
                                timeout=timeout, check=False, env=environment)
     if completed.returncode != 0:
@@ -82,14 +82,28 @@ def docker(*arguments: str, timeout: int = 7200) -> str:
 
 def build_image(revision: str, version: str, image: Path) -> dict:
     print("building the application image from this revision")
-    docker("build", "--platform", "linux/amd64",
-           "--build-arg", f"SOURCE_REVISION={revision}",
+    docker("build",
+           "--build-arg", "NODE_TARBALL_SHA256=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6",
            "--build-arg", f"TOEFL_HOUSE_SOURCE_REVISION={revision}",
            "--build-arg", f"TOEFL_HOUSE_RELEASE_VERSION={version}",
            "-f", "product/app.Dockerfile", "-t", IMAGE, ".", timeout=14400)
     identity = json.loads(docker("image", "inspect", IMAGE, "--format", "{{json .}}"))
     labels = identity["Config"].get("Labels") or {}
+    if (identity.get("Os") != "linux" or identity.get("Architecture") != "amd64"
+            or labels.get("org.toefl-house.source-revision") != revision
+            or labels.get("org.toefl-house.release-version") != version
+            or labels.get("org.toefl-house.source-eol") != "lf-v1"):
+        raise SystemExit("provider image does not bind the exact source and version")
     docker("save", "--output", str(image), IMAGE, timeout=7200)
+    # The compiled seed is taken from the very same image. Never populate it
+    # from the host or a prior release.
+    seed = image.parent.parent / "assets-seed"
+    seed.mkdir()
+    container = docker("create", IMAGE).strip()
+    try:
+        docker("cp", f"{container}:/build/assets-seed/.", str(seed))
+    finally:
+        docker("rm", container)
     return {
         "tag": IMAGE,
         "archive": f"product/release/{image.name}",
@@ -135,8 +149,13 @@ def main() -> int:
         raise SystemExit("a full source revision is required")
     version = arguments.version or "2026.12.1"
     kit = arguments.output.resolve()
-    if kit.exists():
-        shutil.rmtree(kit)
+    if kit.exists() or kit.is_symlink():
+        raise SystemExit("refusing to overwrite an existing provider kit")
+    if os.name == "nt":
+        raise SystemExit("build provider inputs on the native Linux runner")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if head != revision:
+        raise SystemExit("provider checkout revision differs from requested source")
     release = kit / "product" / "release"
     release.mkdir(parents=True)
     copy_kit(kit)
@@ -146,7 +165,7 @@ def main() -> int:
     runtime = [save_runtime(DB_SOURCE, DB_TAG, release / "db-image.tar"),
                save_runtime(CACHE_SOURCE, CACHE_TAG, release / "cache-image.tar")]
     (release / "offline-runtime.json").write_text(
-        json.dumps({"schema_version": 1, "images": runtime}, indent=2) + "\n", encoding="utf-8")
+        json.dumps({"schema_version": 1, "source_revision": revision, "images": runtime}, indent=2) + "\n", encoding="utf-8")
 
     manifest = {
         "schema_version": 1,

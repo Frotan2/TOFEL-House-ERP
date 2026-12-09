@@ -16,7 +16,7 @@ for _ in $(seq 1 15); do
 done
 rm -f /var/run/docker.pid
 sleep 1
-setsid dockerd -H unix:///var/run/docker.sock -H tcp://0.0.0.0:2375 \
+setsid dockerd -H unix:///var/run/docker.sock -H tcp://127.0.0.1:2375 \
   </dev/null >/var/log/dockerd.log 2>&1 &
 for _ in $(seq 1 60); do
   docker info >/dev/null 2>&1 && break

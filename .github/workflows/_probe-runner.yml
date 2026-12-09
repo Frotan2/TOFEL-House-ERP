@@ -3,12 +3,16 @@ on:
   workflow_dispatch:
   push:
     branches: [arena/1165582c-tofel-house-erp]
+permissions:
+  contents: read
 jobs:
   probe:
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Replay the real build
         shell: pwsh
         run: |
