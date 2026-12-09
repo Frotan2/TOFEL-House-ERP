@@ -821,7 +821,11 @@ def command_install(arguments) -> dict:
                       "missing. Nothing was changed. Contact support before reinstalling.")
     release = payload_release()
     ensure_prerequisites(root)
-    if volume_present():
+    present = volume_present()
+    if present is None:
+        raise Refusal("install.database_unverified",
+                      "Docker could not confirm whether an ERP database exists. Nothing was recreated.")
+    if present:
         raise Refusal("install.database_exists",
                       "An existing ERP database was found on this computer. Nothing was recreated. "
                       "Contact support to attach it safely.")
@@ -882,17 +886,9 @@ def command_upgrade(arguments) -> dict:
                       "No existing installation was found. Open Setup to install on this computer.")
     release = payload_release()
     installed_version = state.get("installed_version")
-    if installed_version == release["version"]:
-        # Same release: repair the installation, then open it. Nothing that
-        # holds records is recreated.
+    transition = classify_release_transition(state, release)
+    if transition == "repair":
         return command_repair(arguments, release=release, state=state)
-    new_sequence = version_sequence(release["version"])
-    old_sequence = version_sequence(installed_version)
-    if new_sequence is not None and old_sequence is not None and new_sequence < old_sequence:
-        raise Refusal("upgrade.downgrade_refused",
-                      f"This Setup is version {release['version']}, but version {installed_version} "
-                      "is already installed. A newer installation is never replaced by an older one. "
-                      "Nothing was changed.")
     if not state["site_present"]:
         raise Refusal("upgrade.site_missing",
                       "The existing installation has no ERP site. Nothing was changed.")
@@ -990,6 +986,9 @@ def command_repair(arguments, *, release: dict | None = None, state: dict | None
         raise Refusal("repair.no_installation",
                       "No existing installation was found. Open Setup to install on this computer.")
     release = release or payload_release()
+    if classify_release_transition(state, release) != "repair":
+        raise Refusal("repair.version_mismatch",
+                      "Repair requires the exact installed version and source revision. Nothing was changed.")
     verify_payload()
     ensure_prerequisites(root)
     if volume_present() is not True:
@@ -1008,11 +1007,7 @@ def command_repair(arguments, *, release: dict | None = None, state: dict | None
         raise Failure("repair.health_failed",
                       "The ERP did not pass its own health check after repair.")
     record_identity(root, release, arguments.setup_sha256)
-    if installed_version and installed_version != release["version"]:
-        summary = ("The installed files were repaired and the ERP is running on version "
-                   f"{installed_version}. Open Setup again to apply {release['version']}.")
-    else:
-        summary = "TOEFL House ERP was repaired and is running. Your records were not changed."
+    summary = "TOEFL House ERP was repaired and is running. Your records were not changed."
     return {"status": "repaired", "version": installed_version,
             "package_version": release["version"], "summary": summary,
             "health": health}
@@ -1030,10 +1025,10 @@ def command_recover(arguments) -> dict:
         say("Finishing the interrupted installation.")
         clear_journal(root)
         return command_install(arguments)
-    ensure_prerequisites(root)
     if not isinstance(run_id, str) or not SAFE_RUN.fullmatch(run_id):
-        clear_journal(root, note="no usable run identifier")
-        return command_upgrade(arguments)
+        raise Failure("recover.journal_invalid",
+                      "Recovery identity is missing or invalid. The existing journal was preserved; contact support.")
+    ensure_prerequisites(root)
     steps = journal.get("steps") or []
     if "backup" not in steps:
         # The schema was never touched: recover the previous application.
@@ -1159,6 +1154,41 @@ def version_sequence(version: str | None) -> int | None:
     if numbers[0] < 1 or numbers[0] > 2147 or any(value > 99 for value in numbers[1:]):
         return None
     return numbers[0] * 1_000_000 + numbers[1] * 10_000 + numbers[2] * 100
+
+
+def classify_release_transition(state: dict, release: dict) -> str:
+    """Compare exact identities before any package or service mutation.
+
+    This is an ordering/consistency check, not publisher authentication.
+    Legacy installations with no authoritative version need the existing
+    guarded adoption/update path; never guess their version.
+    """
+    old = state.get("installed_version")
+    new = release.get("version")
+    old_revision = state.get("installed_revision")
+    new_revision = release.get("source_revision")
+    old_sequence, new_sequence = version_sequence(old), version_sequence(new)
+
+    def valid_revision(value):
+        return (isinstance(value, str) and re.fullmatch(r"[a-f0-9]{40}", value)
+                and value != "0" * 40)
+
+    if (old_sequence is None or new_sequence is None
+            or not valid_revision(old_revision) or not valid_revision(new_revision)):
+        raise Refusal("upgrade.identity_unverified",
+                      "The installed or candidate release identity is incomplete. Nothing was changed.")
+    if new_sequence < old_sequence:
+        raise Refusal("upgrade.downgrade_refused",
+                      "An older Setup cannot replace a newer installation. Nothing was changed.")
+    if new_sequence == old_sequence:
+        if old != new or old_revision != new_revision:
+            raise Refusal("upgrade.version_collision",
+                          "The release order matches but the exact identity differs. Nothing was changed.")
+        return "repair"
+    if old_revision == new_revision:
+        raise Refusal("upgrade.relabeled_revision",
+                      "A relabeled source revision is not a new release. Nothing was changed.")
+    return "upgrade"
 
 
 # ---------------------------------------------------------------------------

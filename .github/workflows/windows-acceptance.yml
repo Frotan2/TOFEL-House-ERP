@@ -2,8 +2,8 @@
 #
 # This job does not simulate the installer. It:
 #   1. builds the actual single-file Setup EXE from this exact revision,
-#   2. creates a disposable installation (real bench, real MariaDB, synthetic
-#      institutional records) in the exact layout a published Setup leaves,
+#   2. verifies the actual previous published Setup independently, then
+#      requires real prior-install evidence (currently a blocking gate),
 #   3. runs the NEW Setup EXE over that installation as a user would,
 #   4. proves the version changed, the records/balances/files/credentials/
 #      configs survived, and the ERP answers API requests,
@@ -128,26 +128,48 @@ jobs:
           "SETUP_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() |
             Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'setup.sha256') -Encoding utf8
-      - name: Install the disposable site the published way
+      - name: Verify the independently published prior Setup (not an installation)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR_TAG: internal-setup-1c2e386e0a0d
+          PRIOR_REVISION: 1c2e386e0a0dd132678674d5c7d1f549342cc0b6
+          PRIOR_SETUP_SHA256: fb172fcad1973afb3160b39c93e6a77a2fe05092168f1d6d7e6582f988d2c4ba
         run: |
-          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
-          python tools/acceptance/legacy_install.py --root $root --kit "$env:RUNNER_TEMP\kit"
-          if ($LASTEXITCODE -ne 0) { throw 'The disposable installation could not be prepared.' }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:PRIOR_TAG" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $release.draft -or $release.tag_name -cne $env:PRIOR_TAG -or
+              $release.target_commitish -cne $env:PRIOR_REVISION -or $env:PRIOR_REVISION -ceq $env:GITHUB_SHA) {
+            throw 'The pinned previous published release identity could not be established.'
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'previous-official-setup'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          gh release download $env:PRIOR_TAG --repo $env:GITHUB_REPOSITORY --pattern 'TOEFL-House-ERP-Setup.exe' --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw 'The previously published EXE could not be downloaded.' }
+          $oldExe = Join-Path $dir 'TOEFL-House-ERP-Setup.exe'
+          $digest = (Get-FileHash -LiteralPath $oldExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -cne $env:PRIOR_SETUP_SHA256) { throw 'Prior published EXE digest mismatch.' }
+          $probe = Start-Process -FilePath $oldExe -ArgumentList '--verify-payload' -Wait -PassThru
+          if ($probe.ExitCode -ne 0) { throw 'Prior Setup payload verification failed.' }
+          # Verification is not execution of an actual installation. The next
+          # gate deliberately refuses absent independent installation evidence.
+          # Never synthesize an installation receipt or load the candidate as old.
+          'Previously published package digest and payload verified; no site was installed.'
       - name: Prove a distinct previously published installation before upgrading
         shell: pwsh
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP/Customer'
           $receipt = Join-Path $root 'product/data/lifecycle/prior-published-installation.json'
           if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) {
-            throw 'Legacy fixture is not yet a real previously published Setup installation. Release acceptance is blocked.'
+            throw 'The previous EXE was verified but no real prior Setup installation was performed. Release acceptance is blocked.'
           }
           $old = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
           $live = docker image inspect toefl-house-erp-app:local --format '{{json .}}' | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $old.source_revision -cnotmatch '^[a-f0-9]{40}$' -or
+              $old.source_revision -cne '1c2e386e0a0dd132678674d5c7d1f549342cc0b6' -or
               $old.source_revision -ceq $env:GITHUB_SHA -or
               $old.source_revision -cne $live.Config.Labels.'org.toefl-house.source-revision' -or
-              $old.image_id -cne $live.Id -or $old.setup_sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+              $old.image_id -cne $live.Id -or
+              $old.setup_sha256 -cne 'fb172fcad1973afb3160b39c93e6a77a2fe05092168f1d6d7e6582f988d2c4ba' -or
               $old.setup_executed -ne $true) {
             throw 'Prior installed image and actual published Setup identity are not independently established.'
           }

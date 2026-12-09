@@ -60,3 +60,15 @@ hosted synthetic rehearsal; they are not authorized for customer use. The
 existing production release workflow stays authoritative until a reviewed
 replacement meets all gates. No production grant or new signing identity is
 asserted. Do not upload backup/site secrets in CI evidence.
+
+## Follow-up hardening
+
+The host now refuses unknown/placeholder revision identities, equal-order version
+collisions, relabeled revisions, downgrade and cross-version repair before
+servicing. Fresh install fails closed when database enumeration fails; an
+invalid recovery journal is preserved instead of erased and retried. The Windows
+workflow verifies the independently pinned previous published EXE (revision
+1c2e386e0a0dd132678674d5c7d1f549342cc0b6) and its payload; the fake legacy fixture
+is no longer invoked. This is **package verification only**, not a prior install
+or an upgrade. Actual prior Setup execution and the guarded encrypted backup,
+restore and update transaction remain mandatory. No production authorization.
