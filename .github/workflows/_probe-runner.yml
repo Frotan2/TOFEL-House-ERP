@@ -1,8 +1,10 @@
 name: probe-runner
+# Manual research probe only. The former push trigger referenced the retired
+# arena/1165582c research branch, which was archived and deleted after PR #226
+# merged; a push trigger on a nonexistent branch is dead configuration that
+# misrepresents an active integration path.
 on:
   workflow_dispatch:
-  push:
-    branches: [arena/1165582c-tofel-house-erp]
 permissions:
   contents: read
 jobs:

@@ -1,5 +1,12 @@
 # TOEFL House ERP — Final Production Readiness & Release Qualification Report
 
+> **Historical snapshot — 2026-11-30.** This report qualifies only the
+> commit and release named below (`internal-setup-185c6ff2d090`). Later
+> revisions supersede it; for the current build always use the
+> [release index](https://github.com/Frotan2/TOFEL-House-ERP/releases) and
+> the exact-source qualification recorded in
+> [RELEASE-QUALIFICATION-REQUEST.md](engineering/RELEASE-QUALIFICATION-REQUEST.md).
+
 **Source commit (released):** `185c6ff2d090774541a16c6f553c958e5e128d95` (branch `main`)
 **Release tag:** `internal-setup-185c6ff2d090`
 **Release type:** Internal Windows Setup prerelease, **not fully qualified or approved for production**: physical-machine acceptance, safe upgrade acceptance and explicit Owner authorization remain outstanding (see §9 and §11).
