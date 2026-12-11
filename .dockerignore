@@ -43,6 +43,7 @@ tools/foundation/*
 !tools/foundation/realtime-locks/
 !tools/foundation/realtime-locks/**
 !tools/foundation/secure_markdown.py
+!tools/foundation/secure_frappe_orjson.py
 !tools/foundation/secure_deepmerge.py
 !tools/foundation/deepmerge-hashes.json
 !tools/foundation/secure_uri_decoder.py

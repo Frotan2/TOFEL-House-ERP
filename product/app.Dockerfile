@@ -121,6 +121,8 @@ COPY tools/foundation/banking-locks /product/banking-locks
 # see docs/engineering/evidence/sec-deps-01/realtime-socketio-2026-10-18/README.md.
 COPY tools/foundation/secure_realtime.py /product/secure_realtime.py
 COPY tools/foundation/secure_markdown.py /product/secure_markdown.py
+# Untrusted-input orjson loads boundary (orjson PYSEC-2026-4403/4405/4406).
+COPY tools/foundation/secure_frappe_orjson.py /product/secure_frappe_orjson.py
 COPY tools/foundation/secure_deepmerge.py /product/secure_deepmerge.py
 COPY tools/foundation/deepmerge-hashes.json /product/deepmerge-hashes.json
 COPY tools/foundation/secure_uri_decoder.py /product/secure_uri_decoder.py
@@ -211,6 +213,8 @@ RUN python3 /product/secure_weasyprint.py /home/frappe/bench/apps/frappe \
 RUN python3 /product/secure_realtime.py /home/frappe/bench/apps/frappe
 RUN python3 /product/secure_markdown.py /home/frappe/bench/apps/frappe
 RUN python3 /product/fix_setup_sidebar.py /home/frappe/bench/apps/frappe
+RUN python3 /product/secure_frappe_orjson.py /home/frappe/bench/apps/frappe \
+    && python3 /product/secure_frappe_orjson.py /home/frappe/bench/apps/frappe --verify
 RUN cd /home/frappe/bench/apps/education/frontend && yarn install --frozen-lockfile --non-interactive
 RUN python3 /product/secure_deepmerge.py /home/frappe/bench/apps --apps
 RUN python3 /product/secure_uri_decoder.py /home/frappe/bench/apps

@@ -486,6 +486,8 @@ class LineEndingContract(unittest.TestCase):
             "tools/foundation/secure_realtime.py", "tools/foundation/realtime-locks",
             # Desk markdown input cap (showdown GHSA-rmmh-p597-ppvv), reviewed 2026-10-19.
             "tools/foundation/secure_markdown.py",
+            # Untrusted-input orjson loads boundary (orjson PYSEC-2026-4403/4405/4406), reviewed 2026-12-11.
+            "tools/foundation/secure_frappe_orjson.py",
               "tools/foundation/secure_deepmerge.py", "tools/foundation/deepmerge-hashes.json",
             # Exact upstream decoder body plus legacy CommonJS compatibility adapter.
             "tools/foundation/secure_uri_decoder.py", "tools/foundation/decoder",

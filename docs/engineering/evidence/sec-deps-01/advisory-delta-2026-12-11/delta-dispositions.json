@@ -1,0 +1,119 @@
+{
+  "date": "2026-12-11",
+  "kind": "additive_advisory_delta_no_register_mutation",
+  "basis": "Foundation runtime 48721944371, job 149770214145, on bf870b41cdb843af31941abbef3a94377edd9b31 (PR #227), annotation STACK-ADVISORY-UNTRIAGED (matches=6): py:orjson@3.11.9 PYSEC-2026-4403, PYSEC-2026-4405, PYSEC-2026-4406 and npm:css-what 1252497, 1252498, 1252499. orjson has no fixed upstream release as of 2026-12-11 (3.13.0 is latest and still affected), so the three orjson records are closed by a byte-verified source boundary at every untrusted-input loads call site in the pinned Frappe checkout (tools/foundation/secure_frappe_orjson.py, applied by the product image build, the native installer and the foundation runtime) plus the CERT/CC VU#691395 nesting bound on those same entry points; PYSEC-2026-4405 additionally requires an argument shape no call site can produce. css-what@6.1.0 is reached only through the pinned Frappe asset-build chain (cssnano -> postcss-svgo -> svgo -> css-select -> css-what) over provider-held pinned sources, never at product runtime.",
+  "packages": [
+    {
+      "package": "py:orjson@3.11.9",
+      "advisories": [
+        {
+          "id": "PYSEC-2026-4403",
+          "aliases": [
+            "CVE-2026-111182",
+            "GHSA-8w9h-qcf8-jg86"
+          ],
+          "severity": "unrecorded at triage time (GHSA-gxwc series records no CVSS score; advisory text: wrong-field assignment across requests in one process, authorization-bypass capable)",
+          "vulnerable_range": ">= 2.0.10, < any fixed release (pypi.org/pypi/orjson/json lists fixed_in: [] for every PYSEC record; 3.13.0 is the latest release and is affected)",
+          "first_patched": "none as of 2026-12-11",
+          "summary": "orjson.loads caches object keys by 64-bit hash and reuses a cached key on hash collision without comparing strings, so a colliding attacker key can make a later parse assign a value to the wrong field, including in a later request handled by the same process.",
+          "runtime_disposition": "MITIGATED",
+          "reviewed_installed_versions": [
+            "3.11.9"
+          ],
+          "runtime_disposition_evidence": "orjson~=3.11.5 is a direct dependency of the pinned Frappe pyproject (988e54f3, v16.33.1) resolving to 3.11.9. An exhaustive grep of the pinned sources of all five commit-pinned apps (frappe 988e54f3, erpnext 4048fb70, education 93bc7075, hrms a4768b44, payments cca07d9f; blobs verified against each pinned git tree) found orjson.loads only in frappe: make_form_dict (frappe/app.py, raw HTTP JSON request bodies including guest endpoints), validate_json_string and parse_json (frappe/utils/data.py, form and document values), get_safe_filters and safe_json_loads (frappe/utils/__init__.py, desk/API request filters and ERPNext Serial No settings), SAFE_ORJSON in the Server Script namespace (frappe/utils/safe_exec.py), plus four operator-controlled sites (module-file import, installed-apps global, internal as_json round-trips in frappe/utils/__init__.py). tools/foundation/secure_frappe_orjson.py rewrites every attacker-influenced site to stdlib json.loads (no shared key cache) with byte-verified UPSTREAM/REVIEWED digests: app.py 1e910e76..->628598ee.., data.py 432faeec..->743ff72e.., utils/__init__.py 38add6b2..->70976652.., safe_exec.py 2a86cdc8..->0503d7f0..; wired into product/app.Dockerfile (COPY+RUN apply+verify), tools/native/run_native.py (apply, final verify, and the reviewed changed-file allowlist), tools/foundation/runtime_install.py (apply+verify) and the product-image/native-lifecycle path filters. The remaining operator-controlled orjson.loads sites parse only schema-internal or on-disk trusted keys (enumerated in the delta README), so no attacker-supplied key can reach the shared key cache.",
+          "fix_path": "Replace orjson with a supported parser on untrusted paths permanently (stdlib json as applied here; upstream alternative: Trail of Bits' meteorjson fork, supported to 2027-05-31) or pin a future upstream release that fixes the key cache once published. Re-run tools/foundation/secure_frappe_orjson.py --verify after any pinned Frappe upgrade; the helper refuses unreviewed upstream bytes, so a Frappe bump forces re-anchoring and re-review. Reassess when orjson publishes a fixed release."
+        },
+        {
+          "id": "PYSEC-2026-4405",
+          "aliases": [
+            "CVE-2026-111189",
+            "GHSA-xx49-6mph-j9xm"
+          ],
+          "severity": "unrecorded at triage time (GHSA records no CVSS score; advisory text: use-after-free read of freed memory, crash or cross-request data exposure)",
+          "vulnerable_range": ">= 3.5.0, < any fixed release (fixed_in: [] on pypi.org/pypi/orjson/json; requires the caller to pass a released memoryview)",
+          "first_patched": "none as of 2026-12-11",
+          "summary": "orjson.loads reads the buffer address and length of a C-contiguous memoryview without checking whether the view has been released, so a released view whose backing storage was freed is decoded as use-after-free memory.",
+          "runtime_disposition": "NOT_REACHABLE",
+          "reviewed_installed_versions": [
+            "3.11.9"
+          ],
+          "runtime_disposition_evidence": "The vulnerable argument shape is a released memoryview. Exhaustive grep of the five pinned app trees (excluding tests) shows every orjson.loads call site passes str or bytes: request bodies (as_text=True), DB globals, module files, JSON strings from forms/filters/settings, and SAFE_ORJSON script inputs. No site constructs a memoryview at all (zero memoryview references in frappe/utils/safe_exec.py), and get_python_builtins() for the Server Script sandbox does not expose the memoryview builtin, so sandboxed scripts cannot construct the argument either. The product defines no Server Scripts. As defense in depth, the same 2026-12-11 patch that closes PYSEC-2026-4403 also routes SAFE_ORJSON.loads through the stdlib loader, leaving only the four operator-controlled orjson.loads sites (module files, installed-apps global, internal as_json round-trips) which accept str/bytes from trusted sources.",
+          "fix_path": "Re-check call sites whenever orjson is bumped or new call sites appear; keep memoryview out of every orjson.loads argument list. A future fixed orjson release removes the underlying defect (pypi.org/pypi/orjson/json fixed_in is currently empty)."
+        },
+        {
+          "id": "PYSEC-2026-4406",
+          "aliases": [
+            "CVE-2026-120506",
+            "GHSA-x24x-6cph-g679"
+          ],
+          "severity": "unrecorded at triage time (GHSA records no CVSS score; advisory text: heap out-of-bounds write of closing brackets, corruption or code execution)",
+          "vulnerable_range": ">= 3.10.6, < any fixed release (fixed_in: [] on pypi.org/pypi/orjson/json; 3.13.0 latest and affected; 3.8.x wheels listed separately by the advisory)",
+          "first_patched": "none as of 2026-12-11",
+          "summary": "orjson.dumps nested arrays in compact format can exhaust the space reserved for closing brackets; release builds skip the capacity recheck (debug_assert), so a sufficiently deep structure writes ] past the output buffer and corrupts the heap.",
+          "runtime_disposition": "MITIGATED",
+          "reviewed_installed_versions": [
+            "3.11.9"
+          ],
+          "runtime_disposition_evidence": "dumps-side depth must come from somewhere. All attacker-supplied JSON now enters through tools/foundation/secure_frappe_orjson.py's untrusted_json_loads, which refuses nesting at or beyond UNTRUSTED_JSON_MAX_DEPTH = 199 - exactly CERT/CC VU#691395 interim guidance to keep nesting under 200 levels - so hostile input can neither be stored nor echoed with a hostile depth; invalid/NaN/Infinity input is rejected the way orjson rejected it (json.JSONDecodeError, a ValueError, preserving every existing handler contract). Response serialization stays on orjson (frappe/utils/response.py orjson_dumps) for performance and therefore only ever sees input bounded at parse time plus internally built structures: Frappe documents are flat row dicts with schema-fixed keys, and no pinned app recursively embeds parsed input into structures deeper than the bound (grep of frappe, erpnext, education, hrms, payments: no recursion over attacker data builds nesting). The advisory's NumPy vector does not apply: no pinned app imports numpy and OPT_SERIALIZE_NUMPY is never passed (grep across all five pinned trees; DEFAULT_ORJSON_OPTIONS is OPT_PASSTHROUGH_DATETIME | OPT_NON_STR_KEYS only). Residual boundary stated plainly: a Server Script (System Manager trust, none defined by this product) that deliberately builds a >=200-deep structure in memory and calls SAFE_ORJSON.dumps could still reach the defect, and internal code would need to build such depth without parsing input, which no pinned call site does.",
+          "fix_path": "Keep the <200 nesting bound on every untrusted parse entry point (enforced by secure_frappe_orjson.py, which fails the build on any upstream drift) and re-review after each pinned Frappe upgrade. Move response serialization off orjson or pin a future fixed release once published (pypi.org/pypi/orjson/json fixed_in is currently empty). Do not add OPT_SERIALIZE_NUMPY or deep recursive embedding of parsed input."
+        }
+      ]
+    },
+    {
+      "package": "npm:css-what@6.1.0",
+      "advisories": [
+        {
+          "id": "1252497",
+          "aliases": [
+            "GHSA-4x64-245j-54h4",
+            "CVE-2026-141401"
+          ],
+          "severity": "moderate",
+          "vulnerable_range": ">= 3.0.0, < 8.1.0 (npm advisory bulk response, checked 2026-12-11)",
+          "first_patched": "8.1.0 (major bump across the pinned legacy consumer ranges)",
+          "summary": "css-what accepts and re-emits raw CSS structural delimiters in selectors, enabling scope escape / CSS injection in consumers (CWE-116).",
+          "runtime_disposition": "BUILD_ONLY",
+          "reviewed_installed_versions": [
+            "6.1.0"
+          ],
+          "runtime_disposition_evidence": "Exact reviewed chain in the pinned Frappe lockfiles: frappe package.json dependencies cssnano ^5.0.0 -> yarn.lock postcss-svgo ^5.1.0 -> svgo 2.8.0 -> css-select 4.3.0 -> css-what 6.1.0 (frappe yarn.lock is digest-pinned in docs/engineering/foundation-version-matrix.json, sha256 4e39da1b..). cssnano is a PostCSS minifier invoked only by the provider-side asset build (bench build / esbuild postcss toolchain) over pinned repository sources; the product runtime never loads css-what (product/web.cjs imports only Node builtins; the Desk server is Python and never requires css-what). Customer startup restores prebuilt assets and never invokes a frontend compiler (product/app.Dockerfile build comment). No other pinned app tree contains css-what (grep of erpnext/education/hrms/payments yarn.lock: absent), so the combined installed inventory is exactly 6.1.0. Selector text reaching the builder is provider-held pinned source, not student or tenant input.",
+          "fix_path": "Upgrade the pinned Frappe cssnano/svgo/css-select chain when compatible fixed versions exist; do not force a breaking major (css-what 8.1.0) across the legacy pinned consumers. Reassess upon change of build inputs, consumer graph or installed version inventory; the full-stack audit fails closed on any unreviewed version."
+        },
+        {
+          "id": "1252498",
+          "aliases": [
+            "GHSA-2xp8-p559-r942",
+            "CVE-2026-141400"
+          ],
+          "severity": "moderate",
+          "vulnerable_range": ">= 2.0.0, < 8.1.0 (npm advisory bulk response, checked 2026-12-11)",
+          "first_patched": "8.1.0 (major bump across the pinned legacy consumer ranges)",
+          "summary": "Deeply nested selectors overflow the css-what parser call stack (CWE-674).",
+          "runtime_disposition": "BUILD_ONLY",
+          "reviewed_installed_versions": [
+            "6.1.0"
+          ],
+          "runtime_disposition_evidence": "Same verified chain and boundary as npm advisory 1252497 in this record: cssnano -> postcss-svgo -> svgo 2.8.0 -> css-select 4.3.0 -> css-what 6.1.0 in the pinned Frappe asset build only. The parse input is provider-held pinned source processed at image-build time; the product runtime never loads css-what and never compiles customer-held assets.",
+          "fix_path": "Same as npm advisory 1252497 in this record: upgrade the pinned Frappe build chain when compatible fixed versions exist; no forced major across legacy consumers; reassess on graph or inventory change."
+        },
+        {
+          "id": "1252499",
+          "aliases": [
+            "GHSA-9j36-46c5-8qff",
+            "CVE-2026-141399"
+          ],
+          "severity": "moderate",
+          "vulnerable_range": ">= 3.0.0, < 8.1.0 (npm advisory bulk response, checked 2026-12-11)",
+          "first_patched": "8.1.0 (major bump across the pinned legacy consumer ranges)",
+          "summary": "Serializing deeply nested selector ASTs exhausts the css-what call stack (CWE-674).",
+          "runtime_disposition": "BUILD_ONLY",
+          "reviewed_installed_versions": [
+            "6.1.0"
+          ],
+          "runtime_disposition_evidence": "Same verified chain and boundary as npm advisory 1252497 in this record: cssnano -> postcss-svgo -> svgo 2.8.0 -> css-select 4.3.0 -> css-what 6.1.0 in the pinned Frappe asset build only. Serialization runs over ASTs built from provider-held pinned source during bench build on the provider; no attacker-shaped selector text reaches the package at build or run time.",
+          "fix_path": "Same as npm advisory 1252497 in this record: upgrade the pinned Frappe build chain when compatible fixed versions exist; no forced major across legacy consumers; reassess on graph or inventory change."
+        }
+      ]
+    }
+  ]
+}

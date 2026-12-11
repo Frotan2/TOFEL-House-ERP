@@ -36,6 +36,8 @@ on:
       - tools/foundation/banking-locks/**
       - tools/foundation/secure_weasyprint.py
       - tools/foundation/secure_frappe_python.py
+      # Untrusted-input orjson loads boundary (orjson PYSEC-2026-4403/4405/4406).
+      - tools/foundation/secure_frappe_orjson.py
       # Reviewed resolver constraints bound to every bench init/get-app.
       - tools/foundation/python-constraints.txt
       # Socket.IO realtime root overlay (GHSA-3h5v/96hv/58qx/2m8v/677m/gr94/r635), executed before build.
