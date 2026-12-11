@@ -190,3 +190,30 @@ the internally published Setup executables bound to that same SHA. This
 request grants no production authorization, signing identity, physical
 Windows acceptance, existing-site change or real-data permission; those
 remain separately controlled gates.
+
+## Exact-SHA requalification after the product-image attestation outage (2026-12-11)
+
+The request above was merged to main as `a24ef47b7cab` (PR #227, squash).
+Five of the six gates it forced passed on that exact SHA: Owned suite,
+Native lifecycle integration, Foundation runtime, Linux deployment contract
+and Windows customer package smoke. Product image run 48737946859 passed
+every build and acceptance step (image build, multi-user tailnet contract,
+upgrade/rollback rehearsal with `All gates passed`, performance baseline,
+first-run wizard, customer package assembly) and then failed in step 31,
+`Attest customer release manifest provenance`
+(`actions/attest-build-provenance@v2.2.0`), with the external service
+error `InternalError: error creating tlog entry - (500) unexpected result
+from transparency log`. No repository code, test or gate was involved;
+re-running and workflow dispatch are not available to the integration
+token (HTTP 403), so this path-filtered request is the authorized way to
+restart the chain.
+
+Requalify the next exact main SHA produced by merging this request with
+the complete release chain: Owned suite, Native lifecycle integration,
+Foundation runtime, Linux deployment contract, Windows customer package
+and Product image (Windows target), ending in the internally published
+Setup executables bound to that same SHA. If the transparency log is
+still unavailable, Product image must be re-run once the external service
+recovers; do not weaken, skip or bypass the attestation step. This
+request grants no production authorization, signing identity, physical
+Windows acceptance, existing-site change or real-data permission.
