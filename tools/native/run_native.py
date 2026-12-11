@@ -237,6 +237,7 @@ def main():
         stage_owner_decision_ledger(lab)
         run('guard-all-weasyprint-entrypoints',[benchdir/'env/bin/python',ROOT/'tools/foundation/secure_weasyprint.py',benchdir/'apps/frappe'])
         run('fix-setup-sidebar-lifecycle',[benchdir/'env/bin/python',ROOT/'tools/foundation/fix_setup_sidebar.py',benchdir/'apps/frappe'])
+        run('patch-frappe-untrusted-json-boundary',[benchdir/'env/bin/python',ROOT/'tools/foundation/secure_frappe_orjson.py',benchdir/'apps/frappe'])
         run('patch-hrms-editor-dependencies',[benchdir/'env/bin/python',ROOT/'tools/foundation/secure_hrms.py',benchdir/'apps/hrms'])
         run('lock-banking-dependencies',[benchdir/'env/bin/python',ROOT/'tools/foundation/secure_hrms.py',benchdir/'apps/erpnext','--banking'])
         run('install-education-frontend-frozen',['yarn','install','--frozen-lockfile','--non-interactive'],cwd=benchdir/'apps/education/frontend')
@@ -533,11 +534,15 @@ def main():
             assert run('final-sha-'+name,['git','-C',d,'rev-parse','HEAD'])==parts[name]['commit']
             changed=run('unchanged-'+name,['git','-C',d,'diff','--name-only']).splitlines()
             if name=='frappe':
-                # Only the hash-bound renderer guard may differ from the
-                # upstream checkout; all other tracked files must stay pinned.
-                assert changed==['frappe/public/js/frappe/ui/sidebar/sidebar.js', 'frappe/utils/weasyprint.py', 'pyproject.toml'], changed
+                # Only the hash-bound renderer guard, the untrusted-json
+                # boundary and the reviewed dependency uplifts may differ
+                # from the upstream checkout; all other tracked files must
+                # stay pinned.
+                assert changed==['frappe/app.py', 'frappe/public/js/frappe/ui/sidebar/sidebar.js', 'frappe/utils/__init__.py', 'frappe/utils/data.py', 'frappe/utils/safe_exec.py', 'frappe/utils/weasyprint.py', 'pyproject.toml'], changed
                 run('verify-final-setup-sidebar',[benchdir/'env/bin/python',
                     ROOT/'tools/foundation/fix_setup_sidebar.py',d,'--verify'])
+                run('verify-final-untrusted-json-boundary',[benchdir/'env/bin/python',
+                    ROOT/'tools/foundation/secure_frappe_orjson.py',d,'--verify'])
                 run('verify-final-weasyprint-guard',[benchdir/'env/bin/python',
                     ROOT/'tools/foundation/secure_weasyprint.py',d,'--verify'])
                 run('verify-final-frappe-python-security',[benchdir/'env/bin/python',

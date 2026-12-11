@@ -169,3 +169,24 @@ checks. Separate download-only acquisition from dpkg installation; handle
 both command errors and timeouts using the existing signed Ubuntu mirror
 fallback. Require every original library and all existing release gates.
 No product or authorization gate is weakened. Requalify the exact revision.
+
+## Principal ownership audit and final qualification request (2026-12-11)
+
+A full technical audit of the repository, its history, open pull requests,
+workflow evidence, releases and documentation was performed against the
+exact current main revision before this request. Locally, the complete
+Python test tree, the repository static analysis and every Node desk suite
+were executed and passed on the candidate; the published
+`internal-setup-f6af2b009f87` release assets, their recorded SHA-256
+digests, source revision and build attestation were cross-checked against
+the release index. The only source changes in this candidate remove dead CI
+triggers that pointed at the already-retired research branch, retire the
+completed one-shot branch-retirement workflow, and record this request.
+
+Requalify the exact resulting main SHA with the complete release chain:
+Owned suite, Native lifecycle integration, Foundation runtime, Linux
+deployment contract, Windows customer package and Product image, ending in
+the internally published Setup executables bound to that same SHA. This
+request grants no production authorization, signing identity, physical
+Windows acceptance, existing-site change or real-data permission; those
+remain separately controlled gates.

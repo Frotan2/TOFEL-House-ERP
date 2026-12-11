@@ -16,12 +16,12 @@
 # are synthetic-only variants of the product image; never publish this kit.
 name: Windows acceptance (experimental, synthetic only)
 
+# Dispatch-only: the former push trigger targeted the retired
+# arena/1165582c research branch (archived after PR #226 merged), and its
+# repeated four-hour runs only ever ended at the blocking prior-install gate.
+# Manual dispatch preserves the synthetic rehearsal without dead triggers.
 on:
   workflow_dispatch:
-  push:
-    branches: [arena/1165582c-tofel-house-erp]
-    paths-ignore:
-      - "**/*.md"
 
 permissions:
   contents: read
