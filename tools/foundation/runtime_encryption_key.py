@@ -29,12 +29,17 @@ import sys
 
 # Sites this probe may touch on a disposable hosted runner. The source site is
 # initialized before its first backup; restore/recovery sites are verified after
-# a restore into a separate database.
+# a restore into a separate database. The upgrade rehearsal uses its own source
+# (the previous-release site) and its own disposable restore target, both inside
+# the isolated upgrade bench.
 ALLOWED = {
     ("initialize", "foundation.localhost"),
     ("prepare", "foundation.localhost"),
     ("verify", "restore.localhost"),
     ("verify", "restore-recovery.localhost"),
+    ("initialize", "upgrade.localhost"),
+    ("prepare", "upgrade.localhost"),
+    ("verify", "upgrade-restore.localhost"),
 }
 
 SOURCE_SITE = "foundation.localhost"
