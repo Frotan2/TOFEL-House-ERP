@@ -411,8 +411,12 @@ class NativeHarnessAuthorityTests(unittest.TestCase):
         upgrade = (ROOT / "tools/foundation/runtime_upgrade.py").read_text(encoding="utf-8")
         for source in (native, runtime, upgrade):
             self.assertIn("tools/native/run_product_backup.py", source)
-        self.assertIn("product/restore.py", native)
-        self.assertIn("product/restore.py", runtime)
+        # The upgrade gate now composes the other half of the customer's
+        # sequence: it restores its own pre-upgrade backup through the same
+        # product adapter, as a disposable restore-named target.
+        for source in (native, runtime, upgrade):
+            self.assertIn("product/restore.py", source)
+            self.assertRegex(source, r"""["']target["']\s*:\s*["']disposable["']""")
 
     def test_product_image_workflow_uses_product_adapters_and_fd_secret_transport(self):
         workflow = (ROOT / ".github/workflows/product-image.yml").read_text(encoding="utf-8")
