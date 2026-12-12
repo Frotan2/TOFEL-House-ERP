@@ -217,3 +217,33 @@ still unavailable, Product image must be re-run once the external service
 recovers; do not weaken, skip or bypass the attestation step. This
 request grants no production authorization, signing identity, physical
 Windows acceptance, existing-site change or real-data permission.
+
+## Exact-SHA requalification retry after the transparency-log outage (2026-12-12)
+
+Product image run 48750513080 on main `f0639289b6797f0d865b3e0e6a11edee474400f8`
+failed with the identical external error as run 48737946859 on `a24ef47b7cab`:
+step 31 `Attest customer release manifest provenance`
+(`actions/attest-build-provenance@v2.2.0`) reported
+`InternalError: error creating tlog entry - (500) unexpected result from
+transparency log`. All other gates on `f0639289b679` passed (Owned suite,
+Native lifecycle integration, Foundation runtime, Linux deployment
+contract, Windows customer package smoke), and every build and acceptance
+step inside Product image passed up to the attestation. The failing
+component is the shared Sigstore Rekor transparency log; the same
+external failure is reported by unrelated public projects, and no
+repository code, test or gate is involved.
+
+Attestation must not be weakened, skipped or made non-blocking. Rerun and
+workflow dispatch remain unavailable to the integration token (HTTP 403),
+so this path-filtered request restarts the chain roughly a day after the
+second failure, when the shared log is expected to have recovered.
+
+Requalify the next exact main SHA produced by merging this request with
+the complete release chain: Owned suite, Native lifecycle integration,
+Foundation runtime, Linux deployment contract, Windows customer package
+and Product image (Windows target), ending in the internally published
+Setup executables bound to that same SHA. If the transparency log fails
+again, re-run after its recovery rather than altering the attestation
+step. This request grants no production authorization, signing identity,
+physical Windows acceptance, existing-site change or real-data
+permission.
