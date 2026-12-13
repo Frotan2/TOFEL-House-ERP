@@ -101,27 +101,52 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # The runner already ships WSL; make sure its distro plumbing is
-          # current before the Desktop backend attaches to it.
-          try { wsl --update | Out-Null } catch { Write-Host 'wsl --update unavailable; continuing with the runner''s WSL.' }
+          # Job logs are not retrievable from every client, so every failure
+          # below is also emitted as a PR-visible ::error annotation with the
+          # measured values inline.
+          function Stop-Acceptance([string]$phase, [string]$detail) {
+            $line = ($detail -replace '[\r\n]+', ' ').Trim()
+            if ($line.Length -gt 3000) { $line = $line.Substring($line.Length - 3000) }
+            Write-Output "::error title=DOCKER-DESKTOP::$phase::$line"
+            throw "$phase - $detail"
+          }
           $prerequisite = Get-Content -LiteralPath 'tools/release/windows-prerequisites.json' -Raw | ConvertFrom-Json
           $docker = $prerequisite.docker
+          if (-not $docker -or -not $docker.url -or -not $docker.sha256) {
+            Stop-Acceptance 'prerequisite' 'windows-prerequisites.json has no docker.url/docker.sha256'
+          }
           $installer = Join-Path $env:RUNNER_TEMP $docker.filename
           Write-Host "Downloading $($docker.filename) $($docker.version)"
-          Invoke-WebRequest -Uri $docker.url -OutFile $installer
+          try {
+            Invoke-WebRequest -Uri $docker.url -OutFile $installer
+          } catch {
+            Stop-Acceptance 'download' "downloading $($docker.url) failed: $($_.Exception.Message)"
+          }
           $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -cne $docker.sha256.ToLowerInvariant()) {
-            throw "The Docker Desktop installer does not match the pinned digest: $actual"
+            Stop-Acceptance 'digest' "installer digest $actual does not match pinned $($docker.sha256)"
           }
           $process = Start-Process -FilePath $installer -ArgumentList @(
             'install', '--quiet', '--accept-license', '--backend=wsl2', '--always-run-service'
-          ) -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Docker Desktop install failed with exit $($process.ExitCode)." }
+          ) -Wait -PassThru -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'docker-install.out') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'docker-install.err')
+          if ($process.ExitCode -ne 0) {
+            $captured = ''
+            foreach ($file in @('docker-install.out', 'docker-install.err')) {
+              $path = Join-Path $env:RUNNER_TEMP $file
+              if (Test-Path -LiteralPath $path) { $captured += (Get-Content -LiteralPath $path -Raw) }
+            }
+            $installerLogs = (Get-ChildItem -LiteralPath $env:TEMP -Filter '*Docker*Installer*.log' -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 2 |
+              ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 40 }) -join "`n"
+            Stop-Acceptance 'install' "exit $($process.ExitCode); stdout/err: $captured; installer log: $installerLogs"
+          }
           $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
           $env:Path = "$machinePath;$userPath"
           $dockerExe = Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe'
-          if (-not (Test-Path -LiteralPath $dockerExe)) { throw 'The Docker CLI is missing after the install.' }
+          if (-not (Test-Path -LiteralPath $dockerExe)) {
+            Stop-Acceptance 'cli' "the Docker CLI is missing at $dockerExe after the install"
+          }
           Split-Path -Parent $dockerExe | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           "TH_DOCKER=$dockerExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           # The experimental lifecycle Setup only runs under this pair.
@@ -129,14 +154,20 @@ jobs:
           Start-Process -FilePath (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe') | Out-Null
           $deadline = (Get-Date).AddMinutes(15)
           $ready = $false
+          $lastInfo = ''
           while ((Get-Date) -lt $deadline) {
-            $info = & $dockerExe info --format '{{.OSType}}' 2>$null
+            $info = & $dockerExe info --format '{{.OSType}}' 2>&1 | Out-String
             if ($LASTEXITCODE -eq 0 -and "$info".Trim() -ceq 'linux') { $ready = $true; break }
+            $lastInfo = $info
             Start-Sleep -Seconds 10
           }
-          if (-not $ready) { throw 'The Docker Desktop engine did not become ready in time.' }
+          if (-not $ready) {
+            $service = (Get-Service -Name 'com.docker.service' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Status) -join ''
+            $desktopProcs = (Get-Process -Name 'Docker Desktop','com.docker.backend','com.docker.buildx' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ','
+            Stop-Acceptance 'engine' "engine not ready in 15 minutes; service=$service; processes=$desktopProcs; last docker info: $lastInfo"
+          }
           & $dockerExe version --format 'engine={{.Server.Os}}/{{.Server.Version}}'
-          if ($LASTEXITCODE -ne 0) { throw 'The Docker engine is not answering.' }
+          if ($LASTEXITCODE -ne 0) { Stop-Acceptance 'version' 'the Docker engine is not answering docker version' }
       - name: Acquire the pinned private runtime
         shell: pwsh
         env:
@@ -174,11 +205,15 @@ jobs:
         shell: pwsh
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'TOEFL-House-ERP-Setup.exe'
-          & 'tools/release/Build Universal Setup.ps1' `
+          $out = @(& 'tools/release/Build Universal Setup.ps1' `
             -Package (Join-Path $env:RUNNER_TEMP 'kit') -AcceptanceOnly `
             -PythonEmbedZip $env:RUNTIME_PATH `
-            -OutputExe $exe -Version $env:ACCEPTANCE_VERSION -SourceRevision $env:GITHUB_SHA
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+            -OutputExe $exe -Version $env:ACCEPTANCE_VERSION -SourceRevision $env:GITHUB_SHA 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+            $tail = (($out | Select-Object -Last 40) -join ' | ')
+            Write-Output "::error title=BUILD::universal Setup build failed (exit $code, exists=$(Test-Path -LiteralPath $exe)): $tail"
             throw 'The universal Setup was not produced.'
           }
           "SETUP_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -249,37 +284,67 @@ jobs:
             Start-Sleep -Seconds 20
           }
           if (-not $installed) {
-            Write-Output '--- prior install diagnostics ---'
-            Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'TOEFL House ERP') -Recurse -Depth 3 -ErrorAction SilentlyContinue |
-              Select-Object -First 100 FullName | Format-Table -AutoSize | Out-String | Write-Output
-            & docker ps -a --format '{{.Names}} {{.Status}}' 2>$null | Write-Output
-            & docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' 2>$null | Write-Output
-            Get-ChildItem -LiteralPath (Join-Path $root 'product\data\logs') -ErrorAction SilentlyContinue |
-              ForEach-Object { Write-Output "--- $($_.Name)"; Get-Content -LiteralPath $_.FullName -Tail 60 } | Write-Output
+            $diag = @()
+            $diag += 'tree:'
+            $diag += (Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'TOEFL House ERP') -Recurse -Depth 3 -ErrorAction SilentlyContinue |
+              Select-Object -First 60 -ExpandProperty FullName)
+            $diag += 'containers:'
+            $diag += (& docker ps -a --format '{{.Names}} {{.Status}}' 2>$null)
+            $diag += 'images:'
+            $diag += (& docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' 2>$null)
+            $diag += 'setup-exit:'
+            $diag += "$($process.ExitCode) hasExited=$($process.HasExited)"
+            $diag += 'log tails:'
+            $diag += (Get-ChildItem -LiteralPath (Join-Path $root 'product\data\logs') -ErrorAction SilentlyContinue |
+              ForEach-Object { "--- $($_.Name)"; Get-Content -LiteralPath $_.FullName -Tail 40 })
+            $joined = ($diag -join "`n")
+            Write-Output $joined
+            if ($joined.Length -gt 6000) { $joined = $joined.Substring($joined.Length - 6000) }
+            $joined = $joined -replace '[\r\n]+', ' '
+            Write-Output "::error title=PRIOR-INSTALL::the prior Setup did not produce a working installation in 90 minutes: $joined"
             throw 'The prior published Setup did not produce a working installation in time.'
           }
-          if (-not $process.WaitForExit(180000)) { throw 'The prior Setup did not exit after completing the installation.' }
-          if ($process.ExitCode -ne 0) { throw "The prior Setup exited with $($process.ExitCode) after completing the installation." }
+          if (-not $process.WaitForExit(180000)) {
+            Write-Output "::error title=PRIOR-INSTALL::the prior Setup process did not exit within 120s of completing the installation"
+            throw 'The prior Setup did not exit after completing the installation.'
+          }
+          if ($process.ExitCode -ne 0) {
+            Write-Output "::error title=PRIOR-INSTALL::the prior Setup exited with $($process.ExitCode) after completing the installation"
+            throw "The prior Setup exited with $($process.ExitCode) after completing the installation."
+          }
           Write-Host 'Prior published Setup installation observed end to end.'
       - name: Seed the prior installation with synthetic records
         shell: pwsh
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
-          python tools/acceptance/legacy_install.py --root $root --seed-only
-          if ($LASTEXITCODE -ne 0) { throw 'The synthetic seeding of the prior installation failed.' }
+          $out = @(python tools/acceptance/legacy_install.py --root $root --seed-only 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0) {
+            $tail = (($out | Select-Object -Last 30) -join ' | ')
+            Write-Output "::error title=SEED::legacy_install --seed-only failed (exit $code): $tail"
+            throw 'The synthetic seeding of the prior installation failed.'
+          }
       - name: Record the observed prior installation for the gate
         shell: pwsh
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
           $oldExe = Join-Path $env:RUNNER_TEMP 'previous-official-setup\TOEFL-House-ERP-Setup.exe'
-          python tools/acceptance/record_prior_installation.py --root $root --setup $oldExe --expect-rev $env:PRIOR_REVISION --expect-digest $env:PRIOR_SETUP_SHA256
-          if ($LASTEXITCODE -ne 0) { throw 'The observed prior installation could not be evidenced for the gate.' }
+          $out = @(python tools/acceptance/record_prior_installation.py --root $root --setup $oldExe --expect-rev $env:PRIOR_REVISION --expect-digest $env:PRIOR_SETUP_SHA256 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0) {
+            $tail = (($out | Select-Object -Last 30) -join ' | ')
+            Write-Output "::error title=RECORD::record_prior_installation failed (exit $code): $tail"
+            throw 'The observed prior installation could not be evidenced for the gate.'
+          }
       - name: Prove a distinct previously published installation before upgrading
         shell: pwsh
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP/Customer'
           $receipt = Join-Path $root 'product/data/lifecycle/prior-published-installation.json'
           if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) {
+            Write-Output "::error title=GATE::the previous EXE was verified but no real prior Setup installation was performed. Release acceptance is blocked."
             throw 'The previous EXE was verified but no real prior Setup installation was performed. Release acceptance is blocked.'
           }
           $old = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
@@ -291,6 +356,7 @@ jobs:
               $old.image_id -cne $live.Id -or
               $old.setup_sha256 -cne 'fb172fcad1973afb3160b39c93e6a77a2fe05092168f1d6d7e6582f988d2c4ba' -or
               $old.setup_executed -ne $true) {
+            Write-Output "::error title=GATE::receipt=$($old | ConvertTo-Json -Compress) live=$($live.Id) liveLabel=$($live.Config.Labels.'org.toefl-house.source-revision')"
             throw 'Prior installed image and actual published Setup identity are not independently established.'
           }
       - name: Run the new Setup over the existing installation
@@ -299,22 +365,36 @@ jobs:
           $process = Start-Process -FilePath $env:SETUP_EXE -Wait -PassThru
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\\Customer'
           $log = Join-Path $root 'product\data\lifecycle\setup.log'
-          if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 300 | Write-Output }
-          if ($process.ExitCode -ne 10) { throw "Expected an actual upgrade (exit 10), not a fresh install or no-op; got $($process.ExitCode)." }
+          $tail = ''
+          if (Test-Path $log) { $tail = ((Get-Content -LiteralPath $log -Tail 60) -join ' | '); Write-Output $tail }
+          if ($process.ExitCode -ne 10) {
+            Write-Output "::error title=UPGRADE::expected exit 10, got $($process.ExitCode); setup.log tail: $tail"
+            throw "Expected an actual upgrade (exit 10), not a fresh install or no-op; got $($process.ExitCode)."
+          }
       - name: Prove the upgrade preserved every record
         shell: pwsh
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\\Customer'
-          python tools/acceptance/verify_upgrade.py --root $root --setup $env:SETUP_EXE `
-            --expect-version $env:ACCEPTANCE_VERSION
-          if ($LASTEXITCODE -ne 0) { throw 'The acceptance assertions failed.' }
+          $out = @(python tools/acceptance/verify_upgrade.py --root $root --setup $env:SETUP_EXE --expect-version $env:ACCEPTANCE_VERSION 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0) {
+            $tail = (($out | Select-Object -Last 40) -join ' | ')
+            Write-Output "::error title=VERIFY-UPGRADE::verify_upgrade failed (exit $code): $tail"
+            throw 'The acceptance assertions failed.'
+          }
       - name: Exercise repair, downgrade refusal, interruption and rollback
         shell: pwsh
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\\Customer'
-          python tools/acceptance/lifecycle_checks.py --root $root --setup $env:SETUP_EXE `
-            --engine (Join-Path $root 'product\host_lifecycle.py')
-          if ($LASTEXITCODE -ne 0) { throw 'The lifecycle checks failed.' }
+          $out = @(python tools/acceptance/lifecycle_checks.py --root $root --setup $env:SETUP_EXE --engine (Join-Path $root 'product\host_lifecycle.py') 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0) {
+            $tail = (($out | Select-Object -Last 40) -join ' | ')
+            Write-Output "::error title=LIFECYCLE::lifecycle_checks failed (exit $code): $tail"
+            throw 'The lifecycle checks failed.'
+          }
 
       # The second half of the upgrade-vs-fresh rule: the runner is reset to
       # a clean machine (no containers, no volumes, no installation folder)
@@ -345,14 +425,24 @@ jobs:
           $process = Start-Process -FilePath $env:SETUP_EXE -Wait -PassThru
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
           $log = Join-Path $root 'product\data\lifecycle\setup.log'
-          if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 400 | Write-Output }
-          if ($process.ExitCode -ne 0) { throw "Expected a clean install (exit 0); got $($process.ExitCode)." }
+          $tail = ''
+          if (Test-Path $log) { $tail = ((Get-Content -LiteralPath $log -Tail 80) -join ' | '); Write-Output $tail }
+          if ($process.ExitCode -ne 0) {
+            Write-Output "::error title=CLEAN-INSTALL::expected exit 0, got $($process.ExitCode); setup.log tail: $tail"
+            throw "Expected a clean install (exit 0); got $($process.ExitCode)."
+          }
       - name: Prove the clean install
         shell: pwsh
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
-          python tools/acceptance/verify_fresh_install.py --root $root --expect-version $env:ACCEPTANCE_VERSION --expect-rev $env:GITHUB_SHA
-          if ($LASTEXITCODE -ne 0) { throw 'The clean-install assertions failed.' }
+          $out = @(python tools/acceptance/verify_fresh_install.py --root $root --expect-version $env:ACCEPTANCE_VERSION --expect-rev $env:GITHUB_SHA 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0) {
+            $tail = (($out | Select-Object -Last 40) -join ' | ')
+            Write-Output "::error title=VERIFY-FRESH::verify_fresh_install failed (exit $code): $tail"
+            throw 'The clean-install assertions failed.'
+          }
       - name: Collect evidence
         if: always()
         shell: pwsh
