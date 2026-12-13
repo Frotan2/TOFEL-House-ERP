@@ -19,6 +19,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -71,7 +72,14 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_the_engine_is_the_products_pinned_prerequisite(self) -> None:
         self.assertIn("tools/release/windows-prerequisites.json", self.text)
-        self.assertIn("--backend=wsl2", self.text)
+        # The backend flag must be exactly the one the product's own
+        # Prepare This PC.ps1 passes to this pinned installer - an
+        # unhyphenated 'wsl2' makes the installer exit before it starts.
+        prepare = (ROOT / "product" / "windows" / "Prepare This PC.ps1").read_text(
+            encoding="utf-8")
+        backend = re.search(r"--backend=[A-Za-z0-9-]+", prepare)
+        self.assertIsNotNone(backend, "Prepare This PC.ps1 has no backend flag")
+        self.assertIn(backend.group(0), self.text)
         self.assertIn("TH_ACCEPTANCE=1", self.text)
         # The published installer refuses DOCKER_HOST overrides, so the job
         # must never export one.
