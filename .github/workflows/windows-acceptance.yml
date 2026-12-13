@@ -126,19 +126,25 @@ jobs:
           if ($actual -cne $docker.sha256.ToLowerInvariant()) {
             Stop-Acceptance 'digest' "installer digest $actual does not match pinned $($docker.sha256)"
           }
+          # The same argument shape the product's own Prepare This PC.ps1
+          # uses (install --backend=wsl-2), plus the two CI-only flags: a
+          # silent run that has already accepted the license. The backend
+          # value is hyphenated exactly as the product pins it.
           $process = Start-Process -FilePath $installer -ArgumentList @(
-            'install', '--quiet', '--accept-license', '--backend=wsl2', '--always-run-service'
-          ) -Wait -PassThru -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'docker-install.out') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'docker-install.err')
+            'install', '--quiet', '--accept-license', '--backend=wsl-2'
+          ) -Wait -PassThru
           if ($process.ExitCode -ne 0) {
-            $captured = ''
-            foreach ($file in @('docker-install.out', 'docker-install.err')) {
-              $path = Join-Path $env:RUNNER_TEMP $file
-              if (Test-Path -LiteralPath $path) { $captured += (Get-Content -LiteralPath $path -Raw) }
-            }
-            $installerLogs = (Get-ChildItem -LiteralPath $env:TEMP -Filter '*Docker*Installer*.log' -ErrorAction SilentlyContinue |
-              Sort-Object LastWriteTime -Descending | Select-Object -First 2 |
-              ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 40 }) -join "`n"
-            Stop-Acceptance 'install' "exit $($process.ExitCode); stdout/err: $captured; installer log: $installerLogs"
+            $logDirs = @(
+              (Join-Path $env:ProgramData 'Docker Desktop'),
+              (Join-Path $env:ProgramData 'Docker'),
+              $env:TEMP
+            )
+            $installerLogs = (Get-ChildItem -LiteralPath $logDirs -Include '*.log','*.txt' -File -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -match 'install|setup' } |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 3 |
+              ForEach-Object { "--- $($_.FullName)"; Get-Content -LiteralPath $_.FullName -Tail 60 }) -join "`n"
+            $state = "exit $($process.ExitCode); wsl=" + ((& wsl --version 2>&1 | Out-String) -replace '\s+', ' ')
+            Stop-Acceptance 'install' "$state; installer logs: $installerLogs"
           }
           $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
