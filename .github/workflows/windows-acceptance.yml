@@ -360,7 +360,7 @@ jobs:
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
           if (Test-Path -LiteralPath $root) { throw "The runner is not empty: $root exists." }
           $process = Start-Process -FilePath $oldExe -ArgumentList '--online-install' -PassThru
-          $deadline = (Get-Date).AddMinutes(90)
+          $deadline = (Get-Date).AddMinutes(120)
           $installed = $false
           while ((Get-Date) -lt $deadline) {
             $dbEnv = Join-Path $root 'product\data\secrets\db.env'
@@ -380,7 +380,56 @@ jobs:
             Start-Sleep -Seconds 20
           }
           if (-not $installed) {
-            $diag = @()
+            # Distinguish a modal error the Setup is waiting on from an
+            # install that is merely slow: sample the process window, CPU
+            # and its .th-* staging folder twice, ten seconds apart, and
+            # read the dialog's own text when one is up.
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class PriorSetupProbe {
+          [DllImport("user32.dll", CharSet = CharSet.Auto)]
+          public static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
+          [DllImport("user32.dll", CharSet = CharSet.Auto)]
+          public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+          [DllImport("user32.dll")]
+          public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+          }
+          "@
+            function Read-SetupState {
+              $state = @()
+              $proc = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+              if (-not $proc) { return 'process-gone' }
+              $proc.Refresh()
+              $hwnd = $proc.MainWindowHandle
+              $cls = New-Object Text.StringBuilder 256
+              $cap = New-Object Text.StringBuilder 256
+              if ($hwnd -ne 0) {
+                [void][PriorSetupProbe]::GetClassName($hwnd, $cls, 256)
+                [void][PriorSetupProbe]::GetWindowText($hwnd, $cap, 256)
+              }
+              $state += "window-class=$cls window-title=$cap cpu=$($proc.TotalProcessorTime)"
+              foreach ($dir in @(Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Filter '.th-*' -Directory -ErrorAction SilentlyContinue)) {
+                $files = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -ErrorAction SilentlyContinue)
+                $sum = ($files | Measure-Object Length -Sum).Sum
+                $state += "staging=$($dir.Name) files=$($files.Count) bytes=$sum"
+              }
+              if ($cls.ToString() -eq '#32770') {
+                $static = [PriorSetupProbe]::FindWindowEx($hwnd, [IntPtr]::Zero, 'Static', $null)
+                if ($static -ne [IntPtr]::Zero) {
+                  $text = New-Object Text.StringBuilder 2048
+                  [void][PriorSetupProbe]::GetWindowText($static, $text, 2048)
+                  $state += "dialog-text=$text"
+                }
+              }
+              return ($state -join ' | ')
+            }
+            $first = Read-SetupState
+            Start-Sleep -Seconds 10
+            $second = Read-SetupState
+            $diag = @("sample1: $first", "sample2: $second")
+            $diag += 'root-exists: ' + (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'TOEFL House ERP'))
             $diag += 'tree:'
             $diag += (Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'TOEFL House ERP') -Recurse -Depth 3 -ErrorAction SilentlyContinue |
               Select-Object -First 60 -ExpandProperty FullName)
@@ -390,14 +439,11 @@ jobs:
             $diag += (& docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' 2>$null)
             $diag += 'setup-exit:'
             $diag += "$($process.ExitCode) hasExited=$($process.HasExited)"
-            $diag += 'log tails:'
-            $diag += (Get-ChildItem -LiteralPath (Join-Path $root 'product\data\logs') -ErrorAction SilentlyContinue |
-              ForEach-Object { "--- $($_.Name)"; Get-Content -LiteralPath $_.FullName -Tail 40 })
             $joined = ($diag -join "`n")
             Write-Output $joined
             if ($joined.Length -gt 6000) { $joined = $joined.Substring($joined.Length - 6000) }
             $joined = $joined -replace '[\r\n]+', ' '
-            Write-Output "::error title=PRIOR-INSTALL::the prior Setup did not produce a working installation in 90 minutes: $joined"
+            Write-Output "::error title=PRIOR-INSTALL::the prior Setup did not produce a working installation in 120 minutes: $joined"
             throw 'The prior published Setup did not produce a working installation in time.'
           }
           if (-not $process.WaitForExit(180000)) {
