@@ -85,6 +85,12 @@ public static class Program
             if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
                 Environment.GetEnvironmentVariable("TH_ACCEPTANCE") != "1")
                 throw new Exception("Experimental lifecycle Setup: disposable CI only. No installation was changed.");
+            // Everything below is reachable only under that guard: there is no
+            // operator on the runner, so the invocation itself is the consent
+            // and the engine's exit code is the verdict. A customer Setup
+            // always shows its dialogs; this one must never wait for a click
+            // that cannot come.
+            bool interactive = false;
             if (!ExistingInstallation && Directory.Exists(InstallRoot))
                 throw new Exception("An incomplete installation folder exists. It was preserved; no fresh install was attempted.");
             string mode;
@@ -112,9 +118,9 @@ public static class Program
             {
                 // One decision: upgrade, repair, refuse a downgrade or finish
                 // an interrupted operation. Nothing is reinstalled.
-                return RunCommand(python, engine, "upgrade", InstallRoot, true);
+                return RunCommand(python, engine, "upgrade", InstallRoot, interactive);
             }
-            return RunCommand(python, engine, "install", InstallRoot, true);
+            return RunCommand(python, engine, "install", InstallRoot, interactive);
         }
         catch (Exception error)
         {
@@ -558,6 +564,16 @@ public static class Program
     {
         string summary = result.Summary;
         if (string.IsNullOrEmpty(summary)) summary = DefaultSummary(result, exitCode);
+        if (!interactive)
+        {
+            // The hosted rehearsal reads the exit code; a modal verdict window
+            // would wait for a click that never comes, and the browser tab it
+            // would open has no reader either.
+            Console.WriteLine(summary);
+            if (!string.IsNullOrEmpty(result.Code)) Console.WriteLine("Reference: " + result.Code);
+            if (exitCode != 0) Console.WriteLine("Setup failed (exit code " + exitCode + ").");
+            return exitCode;
+        }
         bool success = exitCode == 0 || exitCode == 10 || exitCode == 11;
         if (success)
         {
@@ -740,6 +756,12 @@ public static class Program
 
     static bool Confirm(string title, string message, string acceptText)
     {
+        // Reaching Confirm already implies the disposable-rehearsal guard in
+        // Main (GITHUB_ACTIONS + TH_ACCEPTANCE): the runner's own invocation
+        // is the consent, and nobody is there to click the button.
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
+            Environment.GetEnvironmentVariable("TH_ACCEPTANCE") == "1")
+            return true;
         using (Form dialog = new Form())
         {
             dialog.Text = title;

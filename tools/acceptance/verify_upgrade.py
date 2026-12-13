@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -154,10 +155,15 @@ def main() -> int:
     course.check("site files survived the upgrade",
                  any((data / "sites" / SITE).glob("private/first-run-credentials.txt"))
                  or (data / "sites" / SITE / "site_config.json").is_file())
+    # The prior Setup generates its own private database credential; what must
+    # survive the upgrade is the credential file with a real password in it
+    # (never an empty or rewritten value - it has to keep matching the live
+    # database).
+    db_env = data / "secrets" / "db.env"
+    db_env_text = db_env.read_text(encoding="utf-8") if db_env.is_file() else ""
     course.check("the database credentials survived",
-                 (data / "secrets" / "db.env").is_file()
-                 and "MARIADB_ROOT_PASSWORD=AcceptanceRootPassword1"
-                 in (data / "secrets" / "db.env").read_text(encoding="utf-8"))
+                 re.search(r"(?m)^MARIADB_ROOT_PASSWORD=\S", db_env_text) is not None,
+                 str(db_env))
 
     health = engine(data, "health")
     course.check("the migrated ERP reports healthy", health.get("ok") is True, json.dumps(health)[:300])

@@ -3,24 +3,48 @@
 # This job does not simulate the installer. It:
 #   1. builds the actual single-file Setup EXE from this exact revision,
 #   2. verifies the actual previous published Setup independently, then
-#      requires real prior-install evidence (currently a blocking gate),
-#   3. runs the NEW Setup EXE over that installation as a user would,
-#   4. proves the version changed, the records/balances/files/credentials/
+#      EXECUTES it on the empty runner and records what it really installed
+#      (the blocking prior-install gate reads that observation),
+#   3. seeds the prior installation with the release's own synthetic records,
+#   4. runs the NEW Setup EXE over that installation as a user would,
+#   5. proves the version changed, the records/balances/files/credentials/
 #      configs survived, and the ERP answers API requests,
-#   5. exercises same-version repair, interrupted upgrade, rollback and
+#   6. exercises same-version repair, interrupted upgrade, rollback and
 #      downgrade refusal on that same EXE,
-#   6. self-verifies the payload and runs the launcher self-test.
+#   7. resets the runner and repeats the NEW Setup as a genuine clean
+#      install, proving the fresh path on a machine with nothing on it,
+#   8. self-verifies the payload and runs the launcher self-test.
 #
-# The container engine is the Linux engine inside the runner's own WSL2
-# distribution (windows-2025 provides a working WSL2 kernel); the containers
-# are synthetic-only variants of the product image; never publish this kit.
-name: Windows acceptance (experimental, synthetic only)
+# The container engine is the product's own pinned prerequisite: the exact
+# Docker Desktop recorded in tools/release/windows-prerequisites.json, hash
+# verified before it runs. The published installer refuses DOCKER_HOST
+# overrides and any engine but the local Docker Desktop pipe, so every phase
+# - prior install, upgrade, clean install - runs on the same engine a
+# customer machine has. The containers are synthetic-only variants of the
+# product image; never publish this kit.
+name: Windows acceptance (prior install, upgrade and clean install)
 
-# Dispatch-only: the former push trigger targeted the retired
+# Triggers: the former push trigger targeted the retired
 # arena/1165582c research branch (archived after PR #226 merged), and its
 # repeated four-hour runs only ever ended at the blocking prior-install gate.
-# Manual dispatch preserves the synthetic rehearsal without dead triggers.
+# Now that the gate is satisfied by a real executed prior Setup, the
+# acceptance runs on pull requests and pushes that touch the installer,
+# acceptance tooling, release tooling or product files, plus manual dispatch.
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/windows-acceptance.yml"
+      - "tools/acceptance/**"
+      - "tools/release/**"
+      - "product/**"
+  pull_request:
+    paths:
+      - ".github/workflows/windows-acceptance.yml"
+      - "tools/acceptance/**"
+      - "tools/release/**"
+      - "product/**"
   workflow_dispatch:
 
 permissions:
@@ -30,6 +54,14 @@ permissions:
 env:
   ACCEPTANCE_VERSION: "2026.12.1"
   PREVIOUS_VERSION: "2026.11.1"
+  # The previous published Setup whose installation must be observed on this
+  # runner before the gate may approve the upgrade: the real internal release
+  # from 2026-12-08, its source revision and the Setup's own digest - the
+  # same values the receipt gate asserts against the installed tree, so a
+  # stale or synthetic receipt cannot pass.
+  PRIOR_TAG: "internal-setup-1c2e386e0a0d"
+  PRIOR_REVISION: "1c2e386e0a0dd132678674d5c7d1f549342cc0b6"
+  PRIOR_SETUP_SHA256: "fb172fcad1973afb3160b39c93e6a77a2fe05092168f1d6d7e6582f988d2c4ba"
 
 jobs:
   provider:
@@ -53,34 +85,58 @@ jobs:
   acceptance:
     needs: provider
     runs-on: windows-2025
-    timeout-minutes: 240
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: Start the Linux container engine
+
+      # The published installer refuses DOCKER_HOST overrides and any engine
+      # but the local Docker Desktop pipe, so this job runs the product's own
+      # pinned prerequisite: the exact Docker Desktop recorded in
+      # tools/release/windows-prerequisites.json, hash verified before it
+      # executes. Everything below - the prior install, the upgrade, the
+      # clean install - happens on the same engine a customer machine has.
+      - name: Prepare the product's pinned Docker Desktop engine
         shell: pwsh
         run: |
-          wsl --install -d Ubuntu --no-launch | Out-Null
-          $script = Join-Path (Get-Location).Path 'tools/acceptance/prepare-engine.sh'
-          $linux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) -split "`n" |
-            Where-Object { $_.Trim() })[0].Trim()
-          wsl -d Ubuntu -u root -- bash $linux | Write-Output
-          if ($LASTEXITCODE -ne 0) { throw 'The acceptance container engine could not start.' }
-          # The Windows Docker client is the same CLI the Setup uses; it speaks
-          # to the Linux engine over the runner's loopback forwarder.
-          $installer = Join-Path $env:RUNNER_TEMP 'docker-cli'
-          Invoke-WebRequest -Uri 'https://download.docker.com/win/static/stable/x86_64/docker-27.5.1.zip' `
-            -OutFile "$installer.zip"
-          Expand-Archive -LiteralPath "$installer.zip" -DestinationPath $installer -Force
-          $docker = Join-Path $installer 'docker\docker.exe'
-          $env:DOCKER_HOST = 'tcp://127.0.0.1:2375'
-          & $docker version --format 'client-to-engine={{.Server.Os}}/{{.Server.Version}}'
-          if ($LASTEXITCODE -ne 0) { throw 'The Windows Docker client cannot reach the Linux engine.' }
-          "TH_DOCKER=$docker" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "DOCKER_HOST=tcp://127.0.0.1:2375" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $ErrorActionPreference = 'Stop'
+          # The runner already ships WSL; make sure its distro plumbing is
+          # current before the Desktop backend attaches to it.
+          try { wsl --update | Out-Null } catch { Write-Host 'wsl --update unavailable; continuing with the runner''s WSL.' }
+          $prerequisite = Get-Content -LiteralPath 'tools/release/windows-prerequisites.json' -Raw | ConvertFrom-Json
+          $docker = $prerequisite.docker
+          $installer = Join-Path $env:RUNNER_TEMP $docker.filename
+          Write-Host "Downloading $($docker.filename) $($docker.version)"
+          Invoke-WebRequest -Uri $docker.url -OutFile $installer
+          $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -cne $docker.sha256.ToLowerInvariant()) {
+            throw "The Docker Desktop installer does not match the pinned digest: $actual"
+          }
+          $process = Start-Process -FilePath $installer -ArgumentList @(
+            'install', '--quiet', '--accept-license', '--backend=wsl2', '--always-run-service'
+          ) -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Docker Desktop install failed with exit $($process.ExitCode)." }
+          $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          $env:Path = "$machinePath;$userPath"
+          $dockerExe = Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe'
+          if (-not (Test-Path -LiteralPath $dockerExe)) { throw 'The Docker CLI is missing after the install.' }
+          Split-Path -Parent $dockerExe | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "TH_DOCKER=$dockerExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # The experimental lifecycle Setup only runs under this pair.
           "TH_ACCEPTANCE=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          (Split-Path -Parent $docker) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          Start-Process -FilePath (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe') | Out-Null
+          $deadline = (Get-Date).AddMinutes(15)
+          $ready = $false
+          while ((Get-Date) -lt $deadline) {
+            $info = & $dockerExe info --format '{{.OSType}}' 2>$null
+            if ($LASTEXITCODE -eq 0 -and "$info".Trim() -ceq 'linux') { $ready = $true; break }
+            Start-Sleep -Seconds 10
+          }
+          if (-not $ready) { throw 'The Docker Desktop engine did not become ready in time.' }
+          & $dockerExe version --format 'engine={{.Server.Os}}/{{.Server.Version}}'
+          if ($LASTEXITCODE -ne 0) { throw 'The Docker engine is not answering.' }
       - name: Acquire the pinned private runtime
         shell: pwsh
         env:
@@ -132,9 +188,6 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          PRIOR_TAG: internal-setup-1c2e386e0a0d
-          PRIOR_REVISION: 1c2e386e0a0dd132678674d5c7d1f549342cc0b6
-          PRIOR_SETUP_SHA256: fb172fcad1973afb3160b39c93e6a77a2fe05092168f1d6d7e6582f988d2c4ba
         run: |
           $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:PRIOR_TAG" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $release.draft -or $release.tag_name -cne $env:PRIOR_TAG -or
@@ -151,9 +204,76 @@ jobs:
           $probe = Start-Process -FilePath $oldExe -ArgumentList '--verify-payload' -Wait -PassThru
           if ($probe.ExitCode -ne 0) { throw 'Prior Setup payload verification failed.' }
           # Verification is not execution of an actual installation. The next
-          # gate deliberately refuses absent independent installation evidence.
-          # Never synthesize an installation receipt or load the candidate as old.
-          'Previously published package digest and payload verified; no site was installed.'
+          # steps deliberately perform the real installation and record only
+          # what was observed. Never synthesize an installation receipt.
+          'Previously published package digest and payload verified; no site was installed yet.'
+
+      # The upgrade starts only after the prior published Setup has really
+      # installed on this empty machine. Nothing is written by this job into
+      # product\data before that: the receipt records what was *observed*,
+      # so the repository's own gate approves a real prior installation
+      # instead of a synthetic receipt.
+      - name: Install the prior published Setup on an empty PC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $oldExe = Join-Path $env:RUNNER_TEMP 'previous-official-setup\TOEFL-House-ERP-Setup.exe'
+          if (-not (Test-Path -LiteralPath $oldExe)) { throw 'The verified prior Setup is missing.' }
+          # The prior Setup answers an unknown action with a modal error
+          # dialog that would wait forever on this runner. Prove the headless
+          # fresh-install action is compiled in before executing it (the
+          # literal lives in the .NET string heap, so search UTF-16 as well
+          # as ASCII).
+          python -c "import sys; data = open(sys.argv[1], 'rb').read(); needle = 'online-install'.encode('utf-16-le'); sys.exit(0 if (needle in data or b'online-install' in data) else 1)" $oldExe
+          if ($LASTEXITCODE -ne 0) { throw 'The prior Setup does not carry the headless install action.' }
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          if (Test-Path -LiteralPath $root) { throw "The runner is not empty: $root exists." }
+          $process = Start-Process -FilePath $oldExe -ArgumentList '--online-install' -PassThru
+          $deadline = (Get-Date).AddMinutes(90)
+          $installed = $false
+          while ((Get-Date) -lt $deadline) {
+            $dbEnv = Join-Path $root 'product\data\secrets\db.env'
+            $site = Join-Path $root 'product\data\sites\toeflhouse.localhost\site_config.json'
+            if ((Test-Path -LiteralPath $dbEnv) -and (Test-Path -LiteralPath $site)) {
+              $label = & docker image inspect toefl-house-erp-app:local --format '{{index .Config.Labels "org.toefl-house.source-revision"}}' 2>$null
+              if ($LASTEXITCODE -eq 0 -and "$label".Trim() -ceq $env:PRIOR_REVISION) {
+                $web = & docker ps --filter name=toefl-house-erp-web --format '{{.Names}}' 2>$null
+                if ($LASTEXITCODE -eq 0 -and ("$web" -match 'toefl-house-erp-web')) {
+                  try {
+                    $reply = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/method/ping' -UseBasicParsing -TimeoutSec 10
+                    if ($reply.StatusCode -eq 200) { $installed = $true; break }
+                  } catch { }
+                }
+              }
+            }
+            Start-Sleep -Seconds 20
+          }
+          if (-not $installed) {
+            Write-Output '--- prior install diagnostics ---'
+            Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'TOEFL House ERP') -Recurse -Depth 3 -ErrorAction SilentlyContinue |
+              Select-Object -First 100 FullName | Format-Table -AutoSize | Out-String | Write-Output
+            & docker ps -a --format '{{.Names}} {{.Status}}' 2>$null | Write-Output
+            & docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' 2>$null | Write-Output
+            Get-ChildItem -LiteralPath (Join-Path $root 'product\data\logs') -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Output "--- $($_.Name)"; Get-Content -LiteralPath $_.FullName -Tail 60 } | Write-Output
+            throw 'The prior published Setup did not produce a working installation in time.'
+          }
+          if (-not $process.WaitForExit(180000)) { throw 'The prior Setup did not exit after completing the installation.' }
+          if ($process.ExitCode -ne 0) { throw "The prior Setup exited with $($process.ExitCode) after completing the installation." }
+          Write-Host 'Prior published Setup installation observed end to end.'
+      - name: Seed the prior installation with synthetic records
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          python tools/acceptance/legacy_install.py --root $root --seed-only
+          if ($LASTEXITCODE -ne 0) { throw 'The synthetic seeding of the prior installation failed.' }
+      - name: Record the observed prior installation for the gate
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $oldExe = Join-Path $env:RUNNER_TEMP 'previous-official-setup\TOEFL-House-ERP-Setup.exe'
+          python tools/acceptance/record_prior_installation.py --root $root --setup $oldExe --expect-rev $env:PRIOR_REVISION --expect-digest $env:PRIOR_SETUP_SHA256
+          if ($LASTEXITCODE -ne 0) { throw 'The observed prior installation could not be evidenced for the gate.' }
       - name: Prove a distinct previously published installation before upgrading
         shell: pwsh
         run: |
@@ -177,24 +297,62 @@ jobs:
         shell: pwsh
         run: |
           $process = Start-Process -FilePath $env:SETUP_EXE -Wait -PassThru
-          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\\Customer'
           $log = Join-Path $root 'product\data\lifecycle\setup.log'
           if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 300 | Write-Output }
           if ($process.ExitCode -ne 10) { throw "Expected an actual upgrade (exit 10), not a fresh install or no-op; got $($process.ExitCode)." }
       - name: Prove the upgrade preserved every record
         shell: pwsh
         run: |
-          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\\Customer'
           python tools/acceptance/verify_upgrade.py --root $root --setup $env:SETUP_EXE `
             --expect-version $env:ACCEPTANCE_VERSION
           if ($LASTEXITCODE -ne 0) { throw 'The acceptance assertions failed.' }
       - name: Exercise repair, downgrade refusal, interruption and rollback
         shell: pwsh
         run: |
-          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\\Customer'
           python tools/acceptance/lifecycle_checks.py --root $root --setup $env:SETUP_EXE `
-            --engine "$env:RUNNER_TEMP\engine"
+            --engine (Join-Path $root 'product\host_lifecycle.py')
           if ($LASTEXITCODE -ne 0) { throw 'The lifecycle checks failed.' }
+
+      # The second half of the upgrade-vs-fresh rule: the runner is reset to
+      # a clean machine (no containers, no volumes, no installation folder)
+      # and the same Setup performs a genuine clean install, which is then
+      # verified as fresh - empty of business records, with its own marker
+      # and no upgrade backup.
+      - name: Reset the runner for the clean-install rehearsal
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The prior Setup's launcher and worker are still idle on the
+          # desktop; only the -File launched product processes are stopped
+          # (this step itself runs as -Command and must not match).
+          Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+            Where-Object { $_.CommandLine -like '*-File*TOEFL House ERP.ps1*' -or $_.CommandLine -like '*-File*Run TOEFL House ERP*' } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          & docker system prune -af --volumes --force | Write-Output
+          if ($LASTEXITCODE -ne 0) { throw 'Could not reset the container engine.' }
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+          if (Test-Path -LiteralPath $root) { throw 'The installation folder could not be reset.' }
+          $left = & docker ps -aq 2>$null
+          if ("$left".Trim()) { throw "Containers remain after the reset: $left" }
+          Write-Host 'Runner reset for the clean-install rehearsal.'
+      - name: Run the new Setup as a clean install on an empty PC
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:SETUP_EXE -Wait -PassThru
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $log = Join-Path $root 'product\data\lifecycle\setup.log'
+          if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 400 | Write-Output }
+          if ($process.ExitCode -ne 0) { throw "Expected a clean install (exit 0); got $($process.ExitCode)." }
+      - name: Prove the clean install
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          python tools/acceptance/verify_fresh_install.py --root $root --expect-version $env:ACCEPTANCE_VERSION --expect-rev $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'The clean-install assertions failed.' }
       - name: Collect evidence
         if: always()
         shell: pwsh
