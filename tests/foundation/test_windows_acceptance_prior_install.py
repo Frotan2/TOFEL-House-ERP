@@ -160,6 +160,24 @@ class SetupVerdictTests(unittest.TestCase):
         self.assertIn("TH_ACCEPTANCE", confirm)
         self.assertIn("return true;", confirm)
 
+    def test_failures_reach_the_build_step_instead_of_a_dialog(self) -> None:
+        # Main's catch used to unconditionally MessageBox.Show, so the
+        # build's -Wait on --verify-payload/--self-test hung forever the
+        # first time anything threw. Under the rehearsal guard the cause is
+        # now written next to the EXE and the exit code is returned.
+        catch = self.text[self.text.index("catch (Exception error)"):
+                          self.text.index("MessageBox.Show(error.Message")]
+        self.assertIn("GITHUB_ACTIONS", catch)
+        self.assertIn("TH_ACCEPTANCE", catch)
+        self.assertIn(".error.txt", catch)
+        self.assertIn("return 1;", catch)
+
+    def test_self_test_footer_expectation_matches_the_body_it_writes(self) -> None:
+        # The self-test wrote a 21-byte body but asserted FindFooter
+        # returned 20, so every self-test threw and hung the build.
+        self.assertNotIn("!= 20", self.text)
+        self.assertIn("FindFooter(stream) != bodyLength", self.text)
+
 
 class LegacySeedingTests(unittest.TestCase):
     """--seed-only refuses to invent an installation and never writes one."""

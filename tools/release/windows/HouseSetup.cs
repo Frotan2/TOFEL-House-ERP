@@ -125,6 +125,21 @@ public static class Program
         catch (Exception error)
         {
             Environment.ExitCode = 1;
+            // The hosted rehearsal has no operator to dismiss an error
+            // dialog: the build's -Wait on --verify-payload/--self-test would
+            // never return. Record the cause next to the EXE so the invoking
+            // step can report it, and return the failure code.
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
+                Environment.GetEnvironmentVariable("TH_ACCEPTANCE") == "1")
+            {
+                Console.Error.WriteLine("Setup failed: " + error.Message);
+                try
+                {
+                    File.WriteAllText(Application.ExecutablePath + ".error.txt", error.ToString());
+                }
+                catch (Exception) { }
+                return 1;
+            }
             MessageBox.Show(error.Message, ProductName + " Setup",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
@@ -820,9 +835,11 @@ public static class Program
             ExtractArchive(archive, extracted);
             if (!File.Exists(Path.Combine(extracted, "product", "version.txt")))
                 throw new Exception("self-test: extraction failed");
+            int bodyLength;
             using (FileStream stream = File.Create(Path.Combine(folder, "footer.txt")))
             {
                 byte[] body = Encoding.ASCII.GetBytes("stub-bytes-0123456789");
+                bodyLength = body.Length;
                 stream.Write(body, 0, body.Length);
                 BinaryWriter writer = new BinaryWriter(stream);
                 writer.Write(Encoding.ASCII.GetBytes("THSETUP1"));
@@ -832,7 +849,9 @@ public static class Program
             }
             using (FileStream stream = File.OpenRead(Path.Combine(folder, "footer.txt")))
             {
-                if (FindFooter(stream) != 20) throw new Exception("self-test: footer discovery failed");
+                // FindFooter returns the offset where the magic sits, i.e.
+                // exactly the body length that was written above.
+                if (FindFooter(stream) != bodyLength) throw new Exception("self-test: footer discovery failed");
             }
             Result parsed = ParseResult("{\"status\":\"upgraded\",\"version\":\"2026.12.01\"," +
                 "\"from_version\":\"2026.11.01\",\"summary\":\"Upgraded \\\"safely\\\" now\"}");
