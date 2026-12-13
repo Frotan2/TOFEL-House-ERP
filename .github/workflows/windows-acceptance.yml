@@ -3,24 +3,50 @@
 # This job does not simulate the installer. It:
 #   1. builds the actual single-file Setup EXE from this exact revision,
 #   2. verifies the actual previous published Setup independently, then
-#      requires real prior-install evidence (currently a blocking gate),
-#   3. runs the NEW Setup EXE over that installation as a user would,
-#   4. proves the version changed, the records/balances/files/credentials/
+#      EXECUTES it on the empty runner and records what it really installed
+#      (the blocking prior-install gate reads that observation),
+#   3. seeds the prior installation with the release's own synthetic records,
+#   4. runs the NEW Setup EXE over that installation as a user would,
+#   5. proves the version changed, the records/balances/files/credentials/
 #      configs survived, and the ERP answers API requests,
-#   5. exercises same-version repair, interrupted upgrade, rollback and
+#   6. exercises same-version repair, interrupted upgrade, rollback and
 #      downgrade refusal on that same EXE,
-#   6. self-verifies the payload and runs the launcher self-test.
+#   7. resets the runner and repeats the NEW Setup as a genuine clean
+#      install, proving the fresh path on a machine with nothing on it,
+#   8. self-verifies the payload and runs the launcher self-test.
 #
-# The container engine is the Linux engine inside the runner's own WSL2
-# distribution (windows-2025 provides a working WSL2 kernel); the containers
-# are synthetic-only variants of the product image; never publish this kit.
-name: Windows acceptance (experimental, synthetic only)
+# The published installer refuses DOCKER_HOST/DOCKER_CONTEXT overrides and
+# accepts only the local Windows Docker pipes (its guards allow
+# \\.\pipe\docker_engine explicitly). Hosted runners cannot start Docker
+# Desktop's own engine, so this job runs the proven WSL2 engine from
+# prepare-engine.sh and relays \\.\pipe\docker_engine onto it: every phase
+# - prior install, upgrade, clean install - talks to one Linux engine
+# through the exact endpoint a customer machine's default docker context
+# uses, with no override variable exported. The containers are
+# synthetic-only variants of the product image; never publish this kit.
+name: Windows acceptance (prior install, upgrade and clean install)
 
-# Dispatch-only: the former push trigger targeted the retired
+# Triggers: the former push trigger targeted the retired
 # arena/1165582c research branch (archived after PR #226 merged), and its
 # repeated four-hour runs only ever ended at the blocking prior-install gate.
-# Manual dispatch preserves the synthetic rehearsal without dead triggers.
+# Now that the gate is satisfied by a real executed prior Setup, the
+# acceptance runs on pull requests and pushes that touch the installer,
+# acceptance tooling, release tooling or product files, plus manual dispatch.
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/windows-acceptance.yml"
+      - "tools/acceptance/**"
+      - "tools/release/**"
+      - "product/**"
+  pull_request:
+    paths:
+      - ".github/workflows/windows-acceptance.yml"
+      - "tools/acceptance/**"
+      - "tools/release/**"
+      - "product/**"
   workflow_dispatch:
 
 permissions:
@@ -30,6 +56,14 @@ permissions:
 env:
   ACCEPTANCE_VERSION: "2026.12.1"
   PREVIOUS_VERSION: "2026.11.1"
+  # The previous published Setup whose installation must be observed on this
+  # runner before the gate may approve the upgrade: the real internal release
+  # from 2026-12-08, its source revision and the Setup's own digest - the
+  # same values the receipt gate asserts against the installed tree, so a
+  # stale or synthetic receipt cannot pass.
+  PRIOR_TAG: "internal-setup-1c2e386e0a0d"
+  PRIOR_REVISION: "1c2e386e0a0dd132678674d5c7d1f549342cc0b6"
+  PRIOR_SETUP_SHA256: "fb172fcad1973afb3160b39c93e6a77a2fe05092168f1d6d7e6582f988d2c4ba"
 
 jobs:
   provider:
@@ -53,32 +87,170 @@ jobs:
   acceptance:
     needs: provider
     runs-on: windows-2025
-    timeout-minutes: 240
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: Start the Linux container engine
+
+      # The published installer refuses DOCKER_HOST/DOCKER_CONTEXT/DOCKER_CONFIG
+      # overrides and accepts only the local Windows Docker pipes, so this step
+      # runs the proven WSL2 engine (prepare-engine.sh) behind a named-pipe
+      # relay on \\.\pipe\docker_engine - the endpoint its guards explicitly
+      # allow for the default docker context. The prior install, the upgrade
+      # and the clean install all reach the same Linux engine through it.
+      - name: Start the Linux container engine behind the local Windows pipe
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          function Stop-Acceptance([string]$phase, [string]$detail) {
+            $line = ($detail -replace '[\r\n]+', ' ').Trim()
+            if ($line.Length -gt 3000) { $line = $line.Substring($line.Length - 3000) }
+            Write-Output "::error title=ENGINE::$phase::$line"
+            throw "$phase - $detail"
+          }
           wsl --install -d Ubuntu --no-launch | Out-Null
           $script = Join-Path (Get-Location).Path 'tools/acceptance/prepare-engine.sh'
           $linux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) -split "`n" |
             Where-Object { $_.Trim() })[0].Trim()
           wsl -d Ubuntu -u root -- bash $linux | Write-Output
-          if ($LASTEXITCODE -ne 0) { throw 'The acceptance container engine could not start.' }
-          # The Windows Docker client is the same CLI the Setup uses; it speaks
-          # to the Linux engine over the runner's loopback forwarder.
-          $installer = Join-Path $env:RUNNER_TEMP 'docker-cli'
+          if ($LASTEXITCODE -ne 0) { Stop-Acceptance 'prepare' 'the acceptance container engine could not start' }
+          # The Windows Docker client is the same CLI the Setup uses; it
+          # reaches the engine through the relay below, never through an
+          # override variable.
+          $cli = Join-Path $env:RUNNER_TEMP 'docker-cli'
           Invoke-WebRequest -Uri 'https://download.docker.com/win/static/stable/x86_64/docker-27.5.1.zip' `
-            -OutFile "$installer.zip"
-          Expand-Archive -LiteralPath "$installer.zip" -DestinationPath $installer -Force
-          $docker = Join-Path $installer 'docker\docker.exe'
-          $env:DOCKER_HOST = 'tcp://127.0.0.1:2375'
+            -OutFile "$cli.zip"
+          Expand-Archive -LiteralPath "$cli.zip" -DestinationPath $cli -Force
+          $docker = Join-Path $cli 'docker\docker.exe'
+          if (-not (Test-Path -LiteralPath $docker)) { Stop-Acceptance 'client' "docker.exe missing after extracting $cli.zip" }
+          # A byte relay from the local named pipe onto the loopback engine.
+          # Thread-per-connection, so parallel CLI invocations both work.
+          $relaySource = @"
+          using System;
+          using System.IO;
+          using System.IO.Pipes;
+          using System.Net.Sockets;
+          using System.Threading;
+          using System.Threading.Tasks;
+          public static class DockerEngineRelay {
+              public static int Main(string[] args) {
+                  if (args.Length < 3) { return 2; }
+                  Serve(args[0], args[1], int.Parse(args[2]));
+                  return 0;
+              }
+              public static void Serve(string pipeName, string host, int port) {
+                  while (true) {
+                      NamedPipeServerStream server = null;
+                      try {
+                          server = new NamedPipeServerStream(pipeName, PipeDirection.InOut,
+                              32, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                          server.WaitForConnection();
+                          NamedPipeServerStream accepted = server;
+                          server = null;
+                          NamedPipeServerStream capture = accepted;
+                          ThreadPool.QueueUserWorkItem(_ => Handle(capture, host, port));
+                      } catch (Exception) {
+                          try { if (server != null) server.Dispose(); } catch {}
+                          Thread.Sleep(500);
+                      }
+                  }
+              }
+              private static void Handle(NamedPipeServerStream pipe, string host, int port) {
+                  TcpClient tcp = null;
+                  try {
+                      tcp = new TcpClient();
+                      tcp.Connect(host, port);
+                      NetworkStream net = tcp.GetStream();
+                      Task.WaitAll(
+                          Task.Run(() => Copy(pipe, net)),
+                          Task.Run(() => Copy(net, pipe)));
+                  } catch (Exception) {
+                  } finally {
+                      try { pipe.Dispose(); } catch {}
+                      try { if (tcp != null) tcp.Close(); } catch {}
+                  }
+              }
+              private static void Copy(Stream from, Stream to) {
+                  byte[] buffer = new byte[81920];
+                  try {
+                      int read;
+                      while ((read = from.Read(buffer, 0, buffer.Length)) > 0) {
+                          to.Write(buffer, 0, read);
+                          to.Flush();
+                      }
+                  } catch (Exception) {
+                  }
+                  try { to.Close(); } catch {}
+              }
+          }
+          "@
+          # PowerShell 7's Add-Type cannot emit an executable, so the relay
+          # is compiled with the in-box .NET Framework compiler.
+          $relaySourcePath = Join-Path $env:RUNNER_TEMP 'docker-engine-relay.cs'
+          Set-Content -LiteralPath $relaySourcePath -Value $relaySource -Encoding UTF8
+          $relayExe = Join-Path $env:RUNNER_TEMP 'docker-engine-relay.exe'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path -LiteralPath $csc)) {
+            Stop-Acceptance 'relay-compile' "the in-box C# compiler is missing at $csc"
+          }
+          $cscOut = @(& $csc /nologo /optimize+ /target:exe "/out:$relayExe" /r:System.dll /r:System.Core.dll $relaySourcePath 2>&1)
+          $cscCode = $LASTEXITCODE
+          $cscOut | Write-Output
+          if ($cscCode -ne 0 -or -not (Test-Path -LiteralPath $relayExe)) {
+            Stop-Acceptance 'relay-compile' "the pipe relay did not compile (exit $cscCode): $($cscOut -join ' ')"
+          }
+          Start-Process -FilePath $relayExe -ArgumentList @('docker_engine', '127.0.0.1', '2375') -WindowStyle Hidden
+          # Prove the pipe itself answers before any later step depends on it.
+          Start-Sleep -Seconds 2
+          $probe = & $docker context inspect --format '{{.Endpoints.docker.Host}}' 2>$null
+          if ($LASTEXITCODE -ne 0 -or "$probe".Trim() -cne 'npipe:////./pipe/docker_engine') {
+            Stop-Acceptance 'context' "the default docker context is not the local pipe (got: $probe)"
+          }
+          # `docker compose` (the form both the product and the prior Setup
+          # use) needs the compose plugin next to the user's docker config.
+          $pluginDir = Join-Path $env:USERPROFILE '.docker\cli-plugins'
+          New-Item -ItemType Directory -Path $pluginDir -Force | Out-Null
+          $composePlugin = Join-Path $pluginDir 'docker-compose.exe'
+          $downloaded = $false
+          try {
+            Invoke-WebRequest -Uri 'https://github.com/docker/compose/releases/download/v2.40.3/docker-compose-windows-x86_64.exe' -OutFile $composePlugin
+            $downloaded = Test-Path -LiteralPath $composePlugin
+          } catch {
+            Write-Host "compose download failed, trying the client's bundled copy: $($_.Exception.Message)"
+          }
+          if (-not $downloaded) {
+            $bundled = Get-ChildItem -LiteralPath (Join-Path $cli 'docker') -Filter 'docker-compose*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($bundled) {
+              Copy-Item -LiteralPath $bundled.FullName -Destination $composePlugin -Force
+            } else {
+              Stop-Acceptance 'compose' 'the docker compose plugin could not be downloaded or found in the client archive'
+            }
+          }
+          # The client must see exactly what the published installer's guards
+          # check: the default context pointing at the local Windows pipe.
+          $endpoint = & $docker context inspect --format '{{.Endpoints.docker.Host}}' 2>$null
+          if ($LASTEXITCODE -ne 0 -or "$endpoint".Trim() -cne 'npipe:////./pipe/docker_engine') {
+            Stop-Acceptance 'context' "the default docker context is not the local pipe (got: $endpoint)"
+          }
+          $deadline = (Get-Date).AddMinutes(3)
+          $engineType = ''
+          $lastInfo = ''
+          while ((Get-Date) -lt $deadline) {
+            $info = & $docker info --format '{{.OSType}}' 2>&1 | Out-String
+            if ($LASTEXITCODE -eq 0 -and "$info".Trim() -ceq 'linux') { $engineType = 'linux'; break }
+            $lastInfo = $info
+            Start-Sleep -Seconds 5
+          }
+          if ($engineType -cne 'linux') {
+            Stop-Acceptance 'engine' "the relayed engine is not answering (last: $lastInfo)"
+          }
+          & $docker compose version
+          if ($LASTEXITCODE -ne 0) { Stop-Acceptance 'compose' 'docker compose is not available through the relayed client' }
           & $docker version --format 'client-to-engine={{.Server.Os}}/{{.Server.Version}}'
-          if ($LASTEXITCODE -ne 0) { throw 'The Windows Docker client cannot reach the Linux engine.' }
+          if ($LASTEXITCODE -ne 0) { Stop-Acceptance 'version' 'the Windows Docker client cannot reach the Linux engine' }
           "TH_DOCKER=$docker" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "DOCKER_HOST=tcp://127.0.0.1:2375" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # The experimental lifecycle Setup only runs under this pair.
           "TH_ACCEPTANCE=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           (Split-Path -Parent $docker) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: Acquire the pinned private runtime
@@ -108,21 +280,36 @@ jobs:
             if ($LASTEXITCODE -eq 0) { $downloaded = $true; break }
             Start-Sleep -Seconds (10*$attempt)
           }
-          if (-not $downloaded) { throw 'Exact-source provider kit transfer failed.' }
+          if (-not $downloaded) { Write-Output "::error title=KIT::Exact-source provider kit transfer failed."; throw 'Exact-source provider kit transfer failed.' }
           $release = Join-Path $kit 'product/release'
           $manifest = Get-Content -LiteralPath (Join-Path $release 'release-manifest.json') -Raw | ConvertFrom-Json
-          if ($manifest.source_revision -cne $env:GITHUB_SHA -or $manifest.version -cne $env:ACCEPTANCE_VERSION -or $manifest.production_authorization -cne 'REJECT' -or $manifest.image.labels.'org.toefl-house.experimental-lifecycle' -cne 'synthetic-only') { throw 'Unexpected experimental provider identity.' }
+          if ($manifest.source_revision -cne $env:GITHUB_SHA -or $manifest.version -cne $env:ACCEPTANCE_VERSION -or $manifest.production_authorization -cne 'REJECT' -or $manifest.image.labels.'org.toefl-house.experimental-lifecycle' -cne 'synthetic-only') { Write-Output "::error title=KIT::Unexpected experimental provider identity: $($manifest | ConvertTo-Json -Compress)"; throw 'Unexpected experimental provider identity.' }
           $hash = (Get-FileHash -LiteralPath (Join-Path $release 'toefl-house-erp-app.tar')).Hash.ToLowerInvariant()
-          if ($hash -cne $manifest.image.sha256) { throw 'Provider archive transfer failed integrity check.' }
+          if ($hash -cne $manifest.image.sha256) { Write-Output "::error title=KIT::Provider archive hash $($hash) does not match the manifest."; throw 'Provider archive transfer failed integrity check.' }
       - name: Build the one universal Setup EXE
         shell: pwsh
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'TOEFL-House-ERP-Setup.exe'
-          & 'tools/release/Build Universal Setup.ps1' `
-            -Package (Join-Path $env:RUNNER_TEMP 'kit') -AcceptanceOnly `
-            -PythonEmbedZip $env:RUNTIME_PATH `
-            -OutputExe $exe -Version $env:ACCEPTANCE_VERSION -SourceRevision $env:GITHUB_SHA
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+          # The runner sets $ErrorActionPreference = 'stop', so a throw from
+          # the build script would skip the diagnostics below; catch it and
+          # fold the message into the annotation instead.
+          $out = @()
+          $code = 0
+          try {
+            $out = @(& 'tools/release/Build Universal Setup.ps1' `
+              -Package (Join-Path $env:RUNNER_TEMP 'kit') -AcceptanceOnly `
+              -PythonEmbedZip $env:RUNTIME_PATH `
+              -OutputExe $exe -Version $env:ACCEPTANCE_VERSION -SourceRevision $env:GITHUB_SHA 2>&1)
+            $code = $LASTEXITCODE
+          } catch {
+            $out += $_.Exception.Message
+            if ($_.Exception.InnerException) { $out += $_.Exception.InnerException.Message }
+            $code = 1
+          }
+          $out | Write-Output
+          if ($code -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+            $tail = (($out | Select-Object -Last 40) -join ' | ')
+            Write-Output "::error title=BUILD::universal Setup build failed (exit $code, exists=$(Test-Path -LiteralPath $exe)): $tail"
             throw 'The universal Setup was not produced.'
           }
           "SETUP_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -132,34 +319,174 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          PRIOR_TAG: internal-setup-1c2e386e0a0d
-          PRIOR_REVISION: 1c2e386e0a0dd132678674d5c7d1f549342cc0b6
-          PRIOR_SETUP_SHA256: fb172fcad1973afb3160b39c93e6a77a2fe05092168f1d6d7e6582f988d2c4ba
         run: |
           $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:PRIOR_TAG" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $release.draft -or $release.tag_name -cne $env:PRIOR_TAG -or
               $release.target_commitish -cne $env:PRIOR_REVISION -or $env:PRIOR_REVISION -ceq $env:GITHUB_SHA) {
-            throw 'The pinned previous published release identity could not be established.'
+            Write-Output "::error title=PRIOR-VERIFY::release identity could not be established for $env:PRIOR_TAG"; throw 'The pinned previous published release identity could not be established.'
           }
           $dir = Join-Path $env:RUNNER_TEMP 'previous-official-setup'
           New-Item -ItemType Directory -Path $dir -Force | Out-Null
           gh release download $env:PRIOR_TAG --repo $env:GITHUB_REPOSITORY --pattern 'TOEFL-House-ERP-Setup.exe' --dir $dir
-          if ($LASTEXITCODE -ne 0) { throw 'The previously published EXE could not be downloaded.' }
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=PRIOR-VERIFY::gh release download failed (exit $LASTEXITCODE)"; throw 'The previously published EXE could not be downloaded.' }
           $oldExe = Join-Path $dir 'TOEFL-House-ERP-Setup.exe'
           $digest = (Get-FileHash -LiteralPath $oldExe -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($digest -cne $env:PRIOR_SETUP_SHA256) { throw 'Prior published EXE digest mismatch.' }
+          if ($digest -cne $env:PRIOR_SETUP_SHA256) { Write-Output "::error title=PRIOR-VERIFY::digest $digest does not match pinned $env:PRIOR_SETUP_SHA256"; throw 'Prior published EXE digest mismatch.' }
           $probe = Start-Process -FilePath $oldExe -ArgumentList '--verify-payload' -Wait -PassThru
-          if ($probe.ExitCode -ne 0) { throw 'Prior Setup payload verification failed.' }
+          if ($probe.ExitCode -ne 0) { Write-Output "::error title=PRIOR-VERIFY::prior Setup --verify-payload exited $($probe.ExitCode)"; throw 'Prior Setup payload verification failed.' }
           # Verification is not execution of an actual installation. The next
-          # gate deliberately refuses absent independent installation evidence.
-          # Never synthesize an installation receipt or load the candidate as old.
-          'Previously published package digest and payload verified; no site was installed.'
+          # steps deliberately perform the real installation and record only
+          # what was observed. Never synthesize an installation receipt.
+          'Previously published package digest and payload verified; no site was installed yet.'
+
+      # The upgrade starts only after the prior published Setup has really
+      # installed on this empty machine. Nothing is written by this job into
+      # product\data before that: the receipt records what was *observed*,
+      # so the repository's own gate approves a real prior installation
+      # instead of a synthetic receipt.
+      - name: Install the prior published Setup on an empty PC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $oldExe = Join-Path $env:RUNNER_TEMP 'previous-official-setup\TOEFL-House-ERP-Setup.exe'
+          if (-not (Test-Path -LiteralPath $oldExe)) { throw 'The verified prior Setup is missing.' }
+          # The prior Setup answers an unknown action with a modal error
+          # dialog that would wait forever on this runner. Prove the headless
+          # fresh-install action is compiled in before executing it (the
+          # literal lives in the .NET string heap, so search UTF-16 as well
+          # as ASCII).
+          python -c "import sys; data = open(sys.argv[1], 'rb').read(); needle = 'online-install'.encode('utf-16-le'); sys.exit(0 if (needle in data or b'online-install' in data) else 1)" $oldExe
+          if ($LASTEXITCODE -ne 0) { throw 'The prior Setup does not carry the headless install action.' }
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          if (Test-Path -LiteralPath $root) { throw "The runner is not empty: $root exists." }
+          $process = Start-Process -FilePath $oldExe -ArgumentList '--online-install' -PassThru
+          $deadline = (Get-Date).AddMinutes(120)
+          $installed = $false
+          while ((Get-Date) -lt $deadline) {
+            $dbEnv = Join-Path $root 'product\data\secrets\db.env'
+            $site = Join-Path $root 'product\data\sites\toeflhouse.localhost\site_config.json'
+            if ((Test-Path -LiteralPath $dbEnv) -and (Test-Path -LiteralPath $site)) {
+              $label = & docker image inspect toefl-house-erp-app:local --format '{{index .Config.Labels "org.toefl-house.source-revision"}}' 2>$null
+              if ($LASTEXITCODE -eq 0 -and "$label".Trim() -ceq $env:PRIOR_REVISION) {
+                $web = & docker ps --filter name=toefl-house-erp-web --format '{{.Names}}' 2>$null
+                if ($LASTEXITCODE -eq 0 -and ("$web" -match 'toefl-house-erp-web')) {
+                  try {
+                    $reply = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/method/ping' -UseBasicParsing -TimeoutSec 10
+                    if ($reply.StatusCode -eq 200) { $installed = $true; break }
+                  } catch { }
+                }
+              }
+            }
+            Start-Sleep -Seconds 20
+          }
+          if (-not $installed) {
+            # Distinguish a modal error the Setup is waiting on from an
+            # install that is merely slow: sample the process window, CPU
+            # and its .th-* staging folder twice, ten seconds apart, and
+            # read the dialog's own text when one is up.
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class PriorSetupProbe {
+          [DllImport("user32.dll", CharSet = CharSet.Auto)]
+          public static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
+          [DllImport("user32.dll", CharSet = CharSet.Auto)]
+          public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+          [DllImport("user32.dll")]
+          public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+          }
+          "@
+            function Read-SetupState {
+              $state = @()
+              $proc = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+              if (-not $proc) { return 'process-gone' }
+              $proc.Refresh()
+              $hwnd = $proc.MainWindowHandle
+              $cls = New-Object Text.StringBuilder 256
+              $cap = New-Object Text.StringBuilder 256
+              if ($hwnd -ne 0) {
+                [void][PriorSetupProbe]::GetClassName($hwnd, $cls, 256)
+                [void][PriorSetupProbe]::GetWindowText($hwnd, $cap, 256)
+              }
+              $state += "window-class=$cls window-title=$cap cpu=$($proc.TotalProcessorTime)"
+              foreach ($dir in @(Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Filter '.th-*' -Directory -ErrorAction SilentlyContinue)) {
+                $files = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -ErrorAction SilentlyContinue)
+                $sum = ($files | Measure-Object Length -Sum).Sum
+                $state += "staging=$($dir.Name) files=$($files.Count) bytes=$sum"
+              }
+              if ($cls.ToString() -eq '#32770') {
+                $static = [PriorSetupProbe]::FindWindowEx($hwnd, [IntPtr]::Zero, 'Static', $null)
+                if ($static -ne [IntPtr]::Zero) {
+                  $text = New-Object Text.StringBuilder 2048
+                  [void][PriorSetupProbe]::GetWindowText($static, $text, 2048)
+                  $state += "dialog-text=$text"
+                }
+              }
+              return ($state -join ' | ')
+            }
+            $first = Read-SetupState
+            Start-Sleep -Seconds 10
+            $second = Read-SetupState
+            $diag = @("sample1: $first", "sample2: $second")
+            $diag += 'root-exists: ' + (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'TOEFL House ERP'))
+            $diag += 'tree:'
+            $diag += (Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'TOEFL House ERP') -Recurse -Depth 3 -ErrorAction SilentlyContinue |
+              Select-Object -First 60 -ExpandProperty FullName)
+            $diag += 'containers:'
+            $diag += (& docker ps -a --format '{{.Names}} {{.Status}}' 2>$null)
+            $diag += 'images:'
+            $diag += (& docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' 2>$null)
+            $diag += 'setup-exit:'
+            $diag += "$($process.ExitCode) hasExited=$($process.HasExited)"
+            $joined = ($diag -join "`n")
+            Write-Output $joined
+            if ($joined.Length -gt 6000) { $joined = $joined.Substring($joined.Length - 6000) }
+            $joined = $joined -replace '[\r\n]+', ' '
+            Write-Output "::error title=PRIOR-INSTALL::the prior Setup did not produce a working installation in 120 minutes: $joined"
+            throw 'The prior published Setup did not produce a working installation in time.'
+          }
+          if (-not $process.WaitForExit(180000)) {
+            Write-Output "::error title=PRIOR-INSTALL::the prior Setup process did not exit within 120s of completing the installation"
+            throw 'The prior Setup did not exit after completing the installation.'
+          }
+          if ($process.ExitCode -ne 0) {
+            Write-Output "::error title=PRIOR-INSTALL::the prior Setup exited with $($process.ExitCode) after completing the installation"
+            throw "The prior Setup exited with $($process.ExitCode) after completing the installation."
+          }
+          Write-Host 'Prior published Setup installation observed end to end.'
+      - name: Seed the prior installation with synthetic records
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $out = @(python tools/acceptance/legacy_install.py --root $root --seed-only 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0) {
+            $tail = (($out | Select-Object -Last 30) -join ' | ')
+            Write-Output "::error title=SEED::legacy_install --seed-only failed (exit $code): $tail"
+            throw 'The synthetic seeding of the prior installation failed.'
+          }
+      - name: Record the observed prior installation for the gate
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $oldExe = Join-Path $env:RUNNER_TEMP 'previous-official-setup\TOEFL-House-ERP-Setup.exe'
+          $out = @(python tools/acceptance/record_prior_installation.py --root $root --setup $oldExe --expect-rev $env:PRIOR_REVISION --expect-digest $env:PRIOR_SETUP_SHA256 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0) {
+            $tail = (($out | Select-Object -Last 30) -join ' | ')
+            Write-Output "::error title=RECORD::record_prior_installation failed (exit $code): $tail"
+            throw 'The observed prior installation could not be evidenced for the gate.'
+          }
       - name: Prove a distinct previously published installation before upgrading
         shell: pwsh
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP/Customer'
           $receipt = Join-Path $root 'product/data/lifecycle/prior-published-installation.json'
           if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) {
+            Write-Output "::error title=GATE::the previous EXE was verified but no real prior Setup installation was performed. Release acceptance is blocked."
             throw 'The previous EXE was verified but no real prior Setup installation was performed. Release acceptance is blocked.'
           }
           $old = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
@@ -171,30 +498,93 @@ jobs:
               $old.image_id -cne $live.Id -or
               $old.setup_sha256 -cne 'fb172fcad1973afb3160b39c93e6a77a2fe05092168f1d6d7e6582f988d2c4ba' -or
               $old.setup_executed -ne $true) {
+            Write-Output "::error title=GATE::receipt=$($old | ConvertTo-Json -Compress) live=$($live.Id) liveLabel=$($live.Config.Labels.'org.toefl-house.source-revision')"
             throw 'Prior installed image and actual published Setup identity are not independently established.'
           }
       - name: Run the new Setup over the existing installation
         shell: pwsh
         run: |
           $process = Start-Process -FilePath $env:SETUP_EXE -Wait -PassThru
-          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\\Customer'
           $log = Join-Path $root 'product\data\lifecycle\setup.log'
-          if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 300 | Write-Output }
-          if ($process.ExitCode -ne 10) { throw "Expected an actual upgrade (exit 10), not a fresh install or no-op; got $($process.ExitCode)." }
+          $tail = ''
+          if (Test-Path $log) { $tail = ((Get-Content -LiteralPath $log -Tail 60) -join ' | '); Write-Output $tail }
+          if ($process.ExitCode -ne 10) {
+            Write-Output "::error title=UPGRADE::expected exit 10, got $($process.ExitCode); setup.log tail: $tail"
+            throw "Expected an actual upgrade (exit 10), not a fresh install or no-op; got $($process.ExitCode)."
+          }
       - name: Prove the upgrade preserved every record
         shell: pwsh
         run: |
-          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
-          python tools/acceptance/verify_upgrade.py --root $root --setup $env:SETUP_EXE `
-            --expect-version $env:ACCEPTANCE_VERSION
-          if ($LASTEXITCODE -ne 0) { throw 'The acceptance assertions failed.' }
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\\Customer'
+          $out = @(python tools/acceptance/verify_upgrade.py --root $root --setup $env:SETUP_EXE --expect-version $env:ACCEPTANCE_VERSION 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0) {
+            $tail = (($out | Select-Object -Last 40) -join ' | ')
+            Write-Output "::error title=VERIFY-UPGRADE::verify_upgrade failed (exit $code): $tail"
+            throw 'The acceptance assertions failed.'
+          }
       - name: Exercise repair, downgrade refusal, interruption and rollback
         shell: pwsh
         run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\\Customer'
+          $out = @(python tools/acceptance/lifecycle_checks.py --root $root --setup $env:SETUP_EXE --engine (Join-Path $root 'product\host_lifecycle.py') 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0) {
+            $tail = (($out | Select-Object -Last 40) -join ' | ')
+            Write-Output "::error title=LIFECYCLE::lifecycle_checks failed (exit $code): $tail"
+            throw 'The lifecycle checks failed.'
+          }
+
+      # The second half of the upgrade-vs-fresh rule: the runner is reset to
+      # a clean machine (no containers, no volumes, no installation folder)
+      # and the same Setup performs a genuine clean install, which is then
+      # verified as fresh - empty of business records, with its own marker
+      # and no upgrade backup.
+      - name: Reset the runner for the clean-install rehearsal
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The prior Setup's launcher and worker are still idle on the
+          # desktop; only the -File launched product processes are stopped
+          # (this step itself runs as -Command and must not match).
+          Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+            Where-Object { $_.CommandLine -like '*-File*TOEFL House ERP.ps1*' -or $_.CommandLine -like '*-File*Run TOEFL House ERP*' } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          & docker system prune -af --volumes --force | Write-Output
+          if ($LASTEXITCODE -ne 0) { throw 'Could not reset the container engine.' }
           $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
-          python tools/acceptance/lifecycle_checks.py --root $root --setup $env:SETUP_EXE `
-            --engine "$env:RUNNER_TEMP\engine"
-          if ($LASTEXITCODE -ne 0) { throw 'The lifecycle checks failed.' }
+          if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+          if (Test-Path -LiteralPath $root) { throw 'The installation folder could not be reset.' }
+          $left = & docker ps -aq 2>$null
+          if ("$left".Trim()) { throw "Containers remain after the reset: $left" }
+          Write-Host 'Runner reset for the clean-install rehearsal.'
+      - name: Run the new Setup as a clean install on an empty PC
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:SETUP_EXE -Wait -PassThru
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $log = Join-Path $root 'product\data\lifecycle\setup.log'
+          $tail = ''
+          if (Test-Path $log) { $tail = ((Get-Content -LiteralPath $log -Tail 80) -join ' | '); Write-Output $tail }
+          if ($process.ExitCode -ne 0) {
+            Write-Output "::error title=CLEAN-INSTALL::expected exit 0, got $($process.ExitCode); setup.log tail: $tail"
+            throw "Expected a clean install (exit 0); got $($process.ExitCode)."
+          }
+      - name: Prove the clean install
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'TOEFL House ERP\Customer'
+          $out = @(python tools/acceptance/verify_fresh_install.py --root $root --expect-version $env:ACCEPTANCE_VERSION --expect-rev $env:GITHUB_SHA 2>&1)
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          if ($code -ne 0) {
+            $tail = (($out | Select-Object -Last 40) -join ' | ')
+            Write-Output "::error title=VERIFY-FRESH::verify_fresh_install failed (exit $code): $tail"
+            throw 'The clean-install assertions failed.'
+          }
       - name: Collect evidence
         if: always()
         shell: pwsh

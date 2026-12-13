@@ -371,15 +371,27 @@ try {
     } finally { $stream.Dispose() }
 
     # Verify the ACTUAL assembled executable, including footer and payload.
+    # The assembled Setup is a windowed EXE: under the acceptance guard it
+    # records its failure beside itself instead of showing a dialog, so the
+    # cause can be folded into this build's own error.
+    function Read-SetupFailure([string]$ExePath, [int]$ExitCode) {
+        $detail = ''
+        $errorFile = $ExePath + '.error.txt'
+        if (Test-Path -LiteralPath $errorFile) {
+            $detail = ' ' + ((Get-Content -LiteralPath $errorFile -Raw) -replace '\s+', ' ').Trim()
+            Remove-Item -LiteralPath $errorFile -Force
+        }
+        return ('exit ' + $ExitCode + '.' + $detail)
+    }
     $verification = Start-Process -FilePath $partial -ArgumentList '--verify-payload' -Wait -PassThru -WindowStyle Hidden
     try {
         if ($verification.ExitCode -ne 0) {
-            throw ('The assembled Setup failed self-verification (exit ' + $verification.ExitCode + ').')
+            throw ('The assembled Setup failed self-verification (' + (Read-SetupFailure $partial $verification.ExitCode) + ')')
         }
     } finally { $verification.Dispose() }
     $selfTest = Start-Process -FilePath $partial -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden
     try {
-        if ($selfTest.ExitCode -ne 0) { throw ('The assembled Setup failed its launcher self-test (exit ' + $selfTest.ExitCode + ').') }
+        if ($selfTest.ExitCode -ne 0) { throw ('The assembled Setup failed its launcher self-test (' + (Read-SetupFailure $partial $selfTest.ExitCode) + ')') }
     } finally { $selfTest.Dispose() }
     Publish-VerifiedInstaller $partial $output
     $partial = $null

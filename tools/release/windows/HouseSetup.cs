@@ -85,6 +85,12 @@ public static class Program
             if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
                 Environment.GetEnvironmentVariable("TH_ACCEPTANCE") != "1")
                 throw new Exception("Experimental lifecycle Setup: disposable CI only. No installation was changed.");
+            // Everything below is reachable only under that guard: there is no
+            // operator on the runner, so the invocation itself is the consent
+            // and the engine's exit code is the verdict. A customer Setup
+            // always shows its dialogs; this one must never wait for a click
+            // that cannot come.
+            bool interactive = false;
             if (!ExistingInstallation && Directory.Exists(InstallRoot))
                 throw new Exception("An incomplete installation folder exists. It was preserved; no fresh install was attempted.");
             string mode;
@@ -112,13 +118,28 @@ public static class Program
             {
                 // One decision: upgrade, repair, refuse a downgrade or finish
                 // an interrupted operation. Nothing is reinstalled.
-                return RunCommand(python, engine, "upgrade", InstallRoot, true);
+                return RunCommand(python, engine, "upgrade", InstallRoot, interactive);
             }
-            return RunCommand(python, engine, "install", InstallRoot, true);
+            return RunCommand(python, engine, "install", InstallRoot, interactive);
         }
         catch (Exception error)
         {
             Environment.ExitCode = 1;
+            // The hosted rehearsal has no operator to dismiss an error
+            // dialog: the build's -Wait on --verify-payload/--self-test would
+            // never return. Record the cause next to the EXE so the invoking
+            // step can report it, and return the failure code.
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
+                Environment.GetEnvironmentVariable("TH_ACCEPTANCE") == "1")
+            {
+                Console.Error.WriteLine("Setup failed: " + error.Message);
+                try
+                {
+                    File.WriteAllText(Application.ExecutablePath + ".error.txt", error.ToString());
+                }
+                catch (Exception) { }
+                return 1;
+            }
             MessageBox.Show(error.Message, ProductName + " Setup",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
@@ -558,6 +579,16 @@ public static class Program
     {
         string summary = result.Summary;
         if (string.IsNullOrEmpty(summary)) summary = DefaultSummary(result, exitCode);
+        if (!interactive)
+        {
+            // The hosted rehearsal reads the exit code; a modal verdict window
+            // would wait for a click that never comes, and the browser tab it
+            // would open has no reader either.
+            Console.WriteLine(summary);
+            if (!string.IsNullOrEmpty(result.Code)) Console.WriteLine("Reference: " + result.Code);
+            if (exitCode != 0) Console.WriteLine("Setup failed (exit code " + exitCode + ").");
+            return exitCode;
+        }
         bool success = exitCode == 0 || exitCode == 10 || exitCode == 11;
         if (success)
         {
@@ -740,6 +771,12 @@ public static class Program
 
     static bool Confirm(string title, string message, string acceptText)
     {
+        // Reaching Confirm already implies the disposable-rehearsal guard in
+        // Main (GITHUB_ACTIONS + TH_ACCEPTANCE): the runner's own invocation
+        // is the consent, and nobody is there to click the button.
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
+            Environment.GetEnvironmentVariable("TH_ACCEPTANCE") == "1")
+            return true;
         using (Form dialog = new Form())
         {
             dialog.Text = title;
@@ -798,9 +835,11 @@ public static class Program
             ExtractArchive(archive, extracted);
             if (!File.Exists(Path.Combine(extracted, "product", "version.txt")))
                 throw new Exception("self-test: extraction failed");
+            int bodyLength;
             using (FileStream stream = File.Create(Path.Combine(folder, "footer.txt")))
             {
                 byte[] body = Encoding.ASCII.GetBytes("stub-bytes-0123456789");
+                bodyLength = body.Length;
                 stream.Write(body, 0, body.Length);
                 BinaryWriter writer = new BinaryWriter(stream);
                 writer.Write(Encoding.ASCII.GetBytes("THSETUP1"));
@@ -810,7 +849,9 @@ public static class Program
             }
             using (FileStream stream = File.OpenRead(Path.Combine(folder, "footer.txt")))
             {
-                if (FindFooter(stream) != 20) throw new Exception("self-test: footer discovery failed");
+                // FindFooter returns the offset where the magic sits, i.e.
+                // exactly the body length that was written above.
+                if (FindFooter(stream) != bodyLength) throw new Exception("self-test: footer discovery failed");
             }
             Result parsed = ParseResult("{\"status\":\"upgraded\",\"version\":\"2026.12.01\"," +
                 "\"from_version\":\"2026.11.01\",\"summary\":\"Upgraded \\\"safely\\\" now\"}");
@@ -819,6 +860,9 @@ public static class Program
                 throw new Exception("self-test: result parsing failed");
             foreach (string name in new string[] { "a/../b.txt", "..\\x.txt", "con.txt", "trail. " })
             {
+                // ZipFile.Open(..., Create) refuses an existing file; the
+                // archive from the previous step is still on disk here.
+                if (File.Exists(archive)) File.Delete(archive);
                 using (ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Create))
                     zip.CreateEntry(name);
                 string destination = Path.Combine(folder, "unsafe");
