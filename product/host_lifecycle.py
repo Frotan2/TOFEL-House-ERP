@@ -897,6 +897,13 @@ def command_upgrade(arguments) -> dict:
     if volume is not True:
         raise Refusal("upgrade.database_unverified",
                       "The existing ERP database could not be verified. Nothing was started or changed.")
+    if disk_free(root) < DATA_FREE_FLOOR:
+        # The verified backup and the migrated database both need room on this
+        # volume; fail before any image, code or journal mutation instead of
+        # discovering ENOSPC halfway through the upgrade.
+        raise Refusal("upgrade.disk_full",
+                      "There is not enough free space on this computer. Free at least 10 GB, "
+                      "then open Setup again. Nothing was upgraded.")
     verify_payload()
     # The previous application keeps running until the new release is staged.
     load_application_image(root)
@@ -1173,8 +1180,20 @@ def classify_release_transition(state: dict, release: dict) -> str:
         return (isinstance(value, str) and re.fullmatch(r"[a-f0-9]{40}", value)
                 and value != "0" * 40)
 
-    if (old_sequence is None or new_sequence is None
-            or not valid_revision(old_revision) or not valid_revision(new_revision)):
+    if new_sequence is None or not valid_revision(new_revision):
+        raise Refusal("upgrade.identity_unverified",
+                      "The installed or candidate release identity is incomplete. Nothing was changed.")
+    if old_sequence is None:
+        # An adopted legacy installation (no marker at all) has no version to
+        # compare, so it takes the guarded adoption/update path this function
+        # documents: never guess its version, just move it to the verified
+        # candidate. A marker that exists but cannot be parsed keeps the
+        # refusal - that identity is claimed and unverifiable, not absent.
+        if state.get("adopted") and old is None and old_revision is None:
+            return "upgrade"
+        raise Refusal("upgrade.identity_unverified",
+                      "The installed or candidate release identity is incomplete. Nothing was changed.")
+    if not valid_revision(old_revision):
         raise Refusal("upgrade.identity_unverified",
                       "The installed or candidate release identity is incomplete. Nothing was changed.")
     if new_sequence < old_sequence:
