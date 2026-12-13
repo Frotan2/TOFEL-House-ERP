@@ -115,6 +115,14 @@ jobs:
           if (-not $docker -or -not $docker.url -or -not $docker.sha256) {
             Stop-Acceptance 'prerequisite' 'windows-prerequisites.json has no docker.url/docker.sha256'
           }
+          # Docker Desktop's WSL2 backend needs a current WSL: the runner's
+          # copy may be the Store stub or an older kernel that the Desktop
+          # backend will not start on. Update it first (existing distros are
+          # preserved), and report exactly what the runner had.
+          $wslVersion = ((& wsl --version 2>&1 | Out-String) -replace '\s+', ' ').Trim()
+          Write-Host "wsl --version: $wslVersion"
+          $wslUpdate = & wsl --update 2>&1 | Out-String
+          Write-Host "wsl --update (exit $LASTEXITCODE): $wslUpdate"
           $installer = Join-Path $env:RUNNER_TEMP $docker.filename
           Write-Host "Downloading $($docker.filename) $($docker.version)"
           try {
@@ -158,19 +166,30 @@ jobs:
           # The experimental lifecycle Setup only runs under this pair.
           "TH_ACCEPTANCE=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Start-Process -FilePath (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe') | Out-Null
-          $deadline = (Get-Date).AddMinutes(15)
+          # First start on a cold runner downloads the WSL kernel and boots
+          # the docker-desktop distro; allow a generous window before
+          # declaring the engine dead.
+          $deadline = (Get-Date).AddMinutes(30)
           $ready = $false
           $lastInfo = ''
           while ((Get-Date) -lt $deadline) {
             $info = & $dockerExe info --format '{{.OSType}}' 2>&1 | Out-String
             if ($LASTEXITCODE -eq 0 -and "$info".Trim() -ceq 'linux') { $ready = $true; break }
             $lastInfo = $info
-            Start-Sleep -Seconds 10
+            Start-Sleep -Seconds 15
           }
           if (-not $ready) {
-            $service = (Get-Service -Name 'com.docker.service' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Status) -join ''
-            $desktopProcs = (Get-Process -Name 'Docker Desktop','com.docker.backend','com.docker.buildx' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ','
-            Stop-Acceptance 'engine' "engine not ready in 15 minutes; service=$service; processes=$desktopProcs; last docker info: $lastInfo"
+            $service = ((Get-Service -Name 'com.docker.service' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Status) -join '')
+            $desktopProcs = ((Get-Process -Name 'Docker Desktop','com.docker.backend','com.docker.buildx' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ',')
+            $distros = ((& wsl -l -v 2>&1 | Out-String) -replace "\0", '' -replace '\s+', ' ').Trim()
+            $wslNow = ((& wsl --version 2>&1 | Out-String) -replace '\s+', ' ').Trim()
+            $dockerLogs = (Get-ChildItem -LiteralPath @(
+                (Join-Path $env:LOCALAPPDATA 'Docker\log\host'),
+                (Join-Path $env:LOCALAPPDATA 'Docker\log\vm')
+              ) -File -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 3 |
+              ForEach-Object { "--- $($_.Name)"; Get-Content -LiteralPath $_.FullName -Tail 30 }) -join "`n"
+            Stop-Acceptance 'engine' "engine not ready in 30 minutes; service=$service; processes=$desktopProcs; wsl: $wslNow; distros: $distros; last docker info: $lastInfo; docker logs: $dockerLogs"
           }
           & $dockerExe version --format 'engine={{.Server.Os}}/{{.Server.Version}}'
           if ($LASTEXITCODE -ne 0) { Stop-Acceptance 'version' 'the Docker engine is not answering docker version' }
