@@ -178,6 +178,11 @@ class SetupVerdictTests(unittest.TestCase):
         self.assertNotIn("!= 20", self.text)
         self.assertIn("FindFooter(stream) != bodyLength", self.text)
 
+    def test_self_test_recreates_each_probe_archive(self) -> None:
+        # ZipFile.Open(..., Create) refuses an existing file; the loop's
+        # probe archive must be removed before every recreation.
+        self.assertIn("if (File.Exists(archive)) File.Delete(archive);", self.text)
+
 
 class LegacySeedingTests(unittest.TestCase):
     """--seed-only refuses to invent an installation and never writes one."""

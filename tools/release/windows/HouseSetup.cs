@@ -860,6 +860,9 @@ public static class Program
                 throw new Exception("self-test: result parsing failed");
             foreach (string name in new string[] { "a/../b.txt", "..\\x.txt", "con.txt", "trail. " })
             {
+                // ZipFile.Open(..., Create) refuses an existing file; the
+                // archive from the previous step is still on disk here.
+                if (File.Exists(archive)) File.Delete(archive);
                 using (ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Create))
                     zip.CreateEntry(name);
                 string destination = Path.Combine(folder, "unsafe");
