@@ -185,11 +185,20 @@ jobs:
               }
           }
           "@
+          # PowerShell 7's Add-Type cannot emit an executable, so the relay
+          # is compiled with the in-box .NET Framework compiler.
+          $relaySourcePath = Join-Path $env:RUNNER_TEMP 'docker-engine-relay.cs'
+          Set-Content -LiteralPath $relaySourcePath -Value $relaySource -Encoding UTF8
           $relayExe = Join-Path $env:RUNNER_TEMP 'docker-engine-relay.exe'
-          try {
-            Add-Type -TypeDefinition $relaySource -OutputAssembly $relayExe -OutputType ConsoleApplication
-          } catch {
-            Stop-Acceptance 'relay-compile' "the pipe relay did not compile: $($_.Exception.Message)"
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path -LiteralPath $csc)) {
+            Stop-Acceptance 'relay-compile' "the in-box C# compiler is missing at $csc"
+          }
+          $cscOut = @(& $csc /nologo /optimize+ /target:exe "/out:$relayExe" /r:System.dll /r:System.Core.dll $relaySourcePath 2>&1)
+          $cscCode = $LASTEXITCODE
+          $cscOut | Write-Output
+          if ($cscCode -ne 0 -or -not (Test-Path -LiteralPath $relayExe)) {
+            Stop-Acceptance 'relay-compile' "the pipe relay did not compile (exit $cscCode): $($cscOut -join ' ')"
           }
           Start-Process -FilePath $relayExe -ArgumentList @('docker_engine', '127.0.0.1', '2375') -WindowStyle Hidden
           # Prove the pipe itself answers before any later step depends on it.
