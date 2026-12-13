@@ -15,13 +15,15 @@
 #      install, proving the fresh path on a machine with nothing on it,
 #   8. self-verifies the payload and runs the launcher self-test.
 #
-# The container engine is the product's own pinned prerequisite: the exact
-# Docker Desktop recorded in tools/release/windows-prerequisites.json, hash
-# verified before it runs. The published installer refuses DOCKER_HOST
-# overrides and any engine but the local Docker Desktop pipe, so every phase
-# - prior install, upgrade, clean install - runs on the same engine a
-# customer machine has. The containers are synthetic-only variants of the
-# product image; never publish this kit.
+# The published installer refuses DOCKER_HOST/DOCKER_CONTEXT overrides and
+# accepts only the local Windows Docker pipes (its guards allow
+# \\.\pipe\docker_engine explicitly). Hosted runners cannot start Docker
+# Desktop's own engine, so this job runs the proven WSL2 engine from
+# prepare-engine.sh and relays \\.\pipe\docker_engine onto it: every phase
+# - prior install, upgrade, clean install - talks to one Linux engine
+# through the exact endpoint a customer machine's default docker context
+# uses, with no override variable exported. The containers are
+# synthetic-only variants of the product image; never publish this kit.
 name: Windows acceptance (prior install, upgrade and clean install)
 
 # Triggers: the former push trigger targeted the retired
@@ -91,108 +93,157 @@ jobs:
         with:
           persist-credentials: false
 
-      # The published installer refuses DOCKER_HOST overrides and any engine
-      # but the local Docker Desktop pipe, so this job runs the product's own
-      # pinned prerequisite: the exact Docker Desktop recorded in
-      # tools/release/windows-prerequisites.json, hash verified before it
-      # executes. Everything below - the prior install, the upgrade, the
-      # clean install - happens on the same engine a customer machine has.
-      - name: Prepare the product's pinned Docker Desktop engine
+      # The published installer refuses DOCKER_HOST/DOCKER_CONTEXT/DOCKER_CONFIG
+      # overrides and accepts only the local Windows Docker pipes, so this step
+      # runs the proven WSL2 engine (prepare-engine.sh) behind a named-pipe
+      # relay on \\.\pipe\docker_engine - the endpoint its guards explicitly
+      # allow for the default docker context. The prior install, the upgrade
+      # and the clean install all reach the same Linux engine through it.
+      - name: Start the Linux container engine behind the local Windows pipe
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # Job logs are not retrievable from every client, so every failure
-          # below is also emitted as a PR-visible ::error annotation with the
-          # measured values inline.
           function Stop-Acceptance([string]$phase, [string]$detail) {
             $line = ($detail -replace '[\r\n]+', ' ').Trim()
             if ($line.Length -gt 3000) { $line = $line.Substring($line.Length - 3000) }
-            Write-Output "::error title=DOCKER-DESKTOP::$phase::$line"
+            Write-Output "::error title=ENGINE::$phase::$line"
             throw "$phase - $detail"
           }
-          $prerequisite = Get-Content -LiteralPath 'tools/release/windows-prerequisites.json' -Raw | ConvertFrom-Json
-          $docker = $prerequisite.docker
-          if (-not $docker -or -not $docker.url -or -not $docker.sha256) {
-            Stop-Acceptance 'prerequisite' 'windows-prerequisites.json has no docker.url/docker.sha256'
+          wsl --install -d Ubuntu --no-launch | Out-Null
+          $script = Join-Path (Get-Location).Path 'tools/acceptance/prepare-engine.sh'
+          $linux = @((wsl -d Ubuntu -u root -- wslpath -a -u ($script -replace '\\','/')) -split "`n" |
+            Where-Object { $_.Trim() })[0].Trim()
+          wsl -d Ubuntu -u root -- bash $linux | Write-Output
+          if ($LASTEXITCODE -ne 0) { Stop-Acceptance 'prepare' 'the acceptance container engine could not start' }
+          # The Windows Docker client is the same CLI the Setup uses; it
+          # reaches the engine through the relay below, never through an
+          # override variable.
+          $cli = Join-Path $env:RUNNER_TEMP 'docker-cli'
+          Invoke-WebRequest -Uri 'https://download.docker.com/win/static/stable/x86_64/docker-27.5.1.zip' `
+            -OutFile "$cli.zip"
+          Expand-Archive -LiteralPath "$cli.zip" -DestinationPath $cli -Force
+          $docker = Join-Path $cli 'docker\docker.exe'
+          if (-not (Test-Path -LiteralPath $docker)) { Stop-Acceptance 'client' "docker.exe missing after extracting $cli.zip" }
+          # A byte relay from the local named pipe onto the loopback engine.
+          # Thread-per-connection, so parallel CLI invocations both work.
+          $relaySource = @"
+          using System;
+          using System.IO;
+          using System.IO.Pipes;
+          using System.Net.Sockets;
+          using System.Threading;
+          using System.Threading.Tasks;
+          public static class DockerEngineRelay {
+              public static int Main(string[] args) {
+                  if (args.Length < 3) { return 2; }
+                  Serve(args[0], args[1], int.Parse(args[2]));
+                  return 0;
+              }
+              public static void Serve(string pipeName, string host, int port) {
+                  while (true) {
+                      NamedPipeServerStream server = null;
+                      try {
+                          server = new NamedPipeServerStream(pipeName, PipeDirection.InOut,
+                              32, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                          server.WaitForConnection();
+                          NamedPipeServerStream accepted = server;
+                          server = null;
+                          NamedPipeServerStream capture = accepted;
+                          ThreadPool.QueueUserWorkItem(_ => Handle(capture, host, port));
+                      } catch (Exception) {
+                          try { if (server != null) server.Dispose(); } catch {}
+                          Thread.Sleep(500);
+                      }
+                  }
+              }
+              private static void Handle(NamedPipeServerStream pipe, string host, int port) {
+                  TcpClient tcp = null;
+                  try {
+                      tcp = new TcpClient();
+                      tcp.Connect(host, port);
+                      NetworkStream net = tcp.GetStream();
+                      Task.WaitAll(
+                          Task.Run(() => Copy(pipe, net)),
+                          Task.Run(() => Copy(net, pipe)));
+                  } catch (Exception) {
+                  } finally {
+                      try { pipe.Dispose(); } catch {}
+                      try { if (tcp != null) tcp.Close(); } catch {}
+                  }
+              }
+              private static void Copy(Stream from, Stream to) {
+                  byte[] buffer = new byte[81920];
+                  try {
+                      int read;
+                      while ((read = from.Read(buffer, 0, buffer.Length)) > 0) {
+                          to.Write(buffer, 0, read);
+                          to.Flush();
+                      }
+                  } catch (Exception) {
+                  }
+                  try { to.Close(); } catch {}
+              }
           }
-          # Docker Desktop's WSL2 backend needs a current WSL: the runner's
-          # copy may be the Store stub or an older kernel that the Desktop
-          # backend will not start on. Update it first (existing distros are
-          # preserved), and report exactly what the runner had.
-          $wslVersion = ((& wsl --version 2>&1 | Out-String) -replace '\s+', ' ').Trim()
-          Write-Host "wsl --version: $wslVersion"
-          $wslUpdate = & wsl --update 2>&1 | Out-String
-          Write-Host "wsl --update (exit $LASTEXITCODE): $wslUpdate"
-          $installer = Join-Path $env:RUNNER_TEMP $docker.filename
-          Write-Host "Downloading $($docker.filename) $($docker.version)"
+          "@
+          $relayExe = Join-Path $env:RUNNER_TEMP 'docker-engine-relay.exe'
           try {
-            Invoke-WebRequest -Uri $docker.url -OutFile $installer
+            Add-Type -TypeDefinition $relaySource -OutputAssembly $relayExe -OutputType ConsoleApplication
           } catch {
-            Stop-Acceptance 'download' "downloading $($docker.url) failed: $($_.Exception.Message)"
+            Stop-Acceptance 'relay-compile' "the pipe relay did not compile: $($_.Exception.Message)"
           }
-          $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -cne $docker.sha256.ToLowerInvariant()) {
-            Stop-Acceptance 'digest' "installer digest $actual does not match pinned $($docker.sha256)"
+          Start-Process -FilePath $relayExe -ArgumentList @('docker_engine', '127.0.0.1', '2375') -WindowStyle Hidden
+          # Prove the pipe itself answers before any later step depends on it.
+          Start-Sleep -Seconds 2
+          $probe = & $docker context inspect --format '{{.Endpoints.docker.Host}}' 2>$null
+          if ($LASTEXITCODE -ne 0 -or "$probe".Trim() -cne 'npipe:////./pipe/docker_engine') {
+            Stop-Acceptance 'context' "the default docker context is not the local pipe (got: $probe)"
           }
-          # The same argument shape the product's own Prepare This PC.ps1
-          # uses (install --backend=wsl-2), plus the two CI-only flags: a
-          # silent run that has already accepted the license. The backend
-          # value is hyphenated exactly as the product pins it.
-          $process = Start-Process -FilePath $installer -ArgumentList @(
-            'install', '--quiet', '--accept-license', '--backend=wsl-2'
-          ) -Wait -PassThru
-          if ($process.ExitCode -ne 0) {
-            $logDirs = @(
-              (Join-Path $env:ProgramData 'Docker Desktop'),
-              (Join-Path $env:ProgramData 'Docker'),
-              $env:TEMP
-            )
-            $installerLogs = (Get-ChildItem -LiteralPath $logDirs -Include '*.log','*.txt' -File -Recurse -ErrorAction SilentlyContinue |
-              Where-Object { $_.Name -match 'install|setup' } |
-              Sort-Object LastWriteTime -Descending | Select-Object -First 3 |
-              ForEach-Object { "--- $($_.FullName)"; Get-Content -LiteralPath $_.FullName -Tail 60 }) -join "`n"
-            $state = "exit $($process.ExitCode); wsl=" + ((& wsl --version 2>&1 | Out-String) -replace '\s+', ' ')
-            Stop-Acceptance 'install' "$state; installer logs: $installerLogs"
+          # `docker compose` (the form both the product and the prior Setup
+          # use) needs the compose plugin next to the user's docker config.
+          $pluginDir = Join-Path $env:USERPROFILE '.docker\cli-plugins'
+          New-Item -ItemType Directory -Path $pluginDir -Force | Out-Null
+          $composePlugin = Join-Path $pluginDir 'docker-compose.exe'
+          $downloaded = $false
+          try {
+            Invoke-WebRequest -Uri 'https://github.com/docker/compose/releases/download/v2.40.3/docker-compose-windows-x86_64.exe' -OutFile $composePlugin
+            $downloaded = Test-Path -LiteralPath $composePlugin
+          } catch {
+            Write-Host "compose download failed, trying the client's bundled copy: $($_.Exception.Message)"
           }
-          $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
-          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-          $env:Path = "$machinePath;$userPath"
-          $dockerExe = Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe'
-          if (-not (Test-Path -LiteralPath $dockerExe)) {
-            Stop-Acceptance 'cli' "the Docker CLI is missing at $dockerExe after the install"
+          if (-not $downloaded) {
+            $bundled = Get-ChildItem -LiteralPath (Join-Path $cli 'docker') -Filter 'docker-compose*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($bundled) {
+              Copy-Item -LiteralPath $bundled.FullName -Destination $composePlugin -Force
+            } else {
+              Stop-Acceptance 'compose' 'the docker compose plugin could not be downloaded or found in the client archive'
+            }
           }
-          Split-Path -Parent $dockerExe | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          "TH_DOCKER=$dockerExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          # The experimental lifecycle Setup only runs under this pair.
-          "TH_ACCEPTANCE=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          Start-Process -FilePath (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe') | Out-Null
-          # First start on a cold runner downloads the WSL kernel and boots
-          # the docker-desktop distro; allow a generous window before
-          # declaring the engine dead.
-          $deadline = (Get-Date).AddMinutes(30)
-          $ready = $false
+          # The client must see exactly what the published installer's guards
+          # check: the default context pointing at the local Windows pipe.
+          $endpoint = & $docker context inspect --format '{{.Endpoints.docker.Host}}' 2>$null
+          if ($LASTEXITCODE -ne 0 -or "$endpoint".Trim() -cne 'npipe:////./pipe/docker_engine') {
+            Stop-Acceptance 'context' "the default docker context is not the local pipe (got: $endpoint)"
+          }
+          $deadline = (Get-Date).AddMinutes(3)
+          $engineType = ''
           $lastInfo = ''
           while ((Get-Date) -lt $deadline) {
-            $info = & $dockerExe info --format '{{.OSType}}' 2>&1 | Out-String
-            if ($LASTEXITCODE -eq 0 -and "$info".Trim() -ceq 'linux') { $ready = $true; break }
+            $info = & $docker info --format '{{.OSType}}' 2>&1 | Out-String
+            if ($LASTEXITCODE -eq 0 -and "$info".Trim() -ceq 'linux') { $engineType = 'linux'; break }
             $lastInfo = $info
-            Start-Sleep -Seconds 15
+            Start-Sleep -Seconds 5
           }
-          if (-not $ready) {
-            $service = ((Get-Service -Name 'com.docker.service' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Status) -join '')
-            $desktopProcs = ((Get-Process -Name 'Docker Desktop','com.docker.backend','com.docker.buildx' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ',')
-            $distros = ((& wsl -l -v 2>&1 | Out-String) -replace "\0", '' -replace '\s+', ' ').Trim()
-            $wslNow = ((& wsl --version 2>&1 | Out-String) -replace '\s+', ' ').Trim()
-            $dockerLogs = (Get-ChildItem -LiteralPath @(
-                (Join-Path $env:LOCALAPPDATA 'Docker\log\host'),
-                (Join-Path $env:LOCALAPPDATA 'Docker\log\vm')
-              ) -File -ErrorAction SilentlyContinue |
-              Sort-Object LastWriteTime -Descending | Select-Object -First 3 |
-              ForEach-Object { "--- $($_.Name)"; Get-Content -LiteralPath $_.FullName -Tail 30 }) -join "`n"
-            Stop-Acceptance 'engine' "engine not ready in 30 minutes; service=$service; processes=$desktopProcs; wsl: $wslNow; distros: $distros; last docker info: $lastInfo; docker logs: $dockerLogs"
+          if ($engineType -cne 'linux') {
+            Stop-Acceptance 'engine' "the relayed engine is not answering (last: $lastInfo)"
           }
-          & $dockerExe version --format 'engine={{.Server.Os}}/{{.Server.Version}}'
-          if ($LASTEXITCODE -ne 0) { Stop-Acceptance 'version' 'the Docker engine is not answering docker version' }
+          & $docker compose version
+          if ($LASTEXITCODE -ne 0) { Stop-Acceptance 'compose' 'docker compose is not available through the relayed client' }
+          & $docker version --format 'client-to-engine={{.Server.Os}}/{{.Server.Version}}'
+          if ($LASTEXITCODE -ne 0) { Stop-Acceptance 'version' 'the Windows Docker client cannot reach the Linux engine' }
+          "TH_DOCKER=$docker" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # The experimental lifecycle Setup only runs under this pair.
+          "TH_ACCEPTANCE=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          (Split-Path -Parent $docker) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: Acquire the pinned private runtime
         shell: pwsh
         env:

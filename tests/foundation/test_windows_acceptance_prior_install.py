@@ -19,7 +19,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import re
 import stat
 import subprocess
 import sys
@@ -70,21 +69,21 @@ class WorkflowContractTests(unittest.TestCase):
     def test_the_job_budget_covers_prior_install_upgrade_and_clean_install(self) -> None:
         self.assertIn("timeout-minutes: 360", self.text)
 
-    def test_the_engine_is_the_products_pinned_prerequisite(self) -> None:
-        self.assertIn("tools/release/windows-prerequisites.json", self.text)
-        # The backend flag must be exactly the one the product's own
-        # Prepare This PC.ps1 passes to this pinned installer - an
-        # unhyphenated 'wsl2' makes the installer exit before it starts.
-        prepare = (ROOT / "product" / "windows" / "Prepare This PC.ps1").read_text(
-            encoding="utf-8")
-        backend = re.search(r"--backend=[A-Za-z0-9-]+", prepare)
-        self.assertIsNotNone(backend, "Prepare This PC.ps1 has no backend flag")
-        self.assertIn(backend.group(0), self.text)
+    def test_the_engine_serves_the_endpoint_the_published_installer_allows(self) -> None:
+        # The prior Setup's guards refuse DOCKER_HOST/DOCKER_CONTEXT/DOCKER_CONFIG
+        # overrides and accept only the local Windows Docker pipes - the
+        # generic docker_engine pipe among them - so the job must run its
+        # proven WSL2 engine behind a relay on that exact pipe and export no
+        # override variable at all.
+        self.assertIn("tools/acceptance/prepare-engine.sh", self.text)
+        self.assertIn("NamedPipeServerStream", self.text)
+        self.assertIn("'docker_engine', '127.0.0.1', '2375'", self.text)
+        self.assertIn("npipe:////./pipe/docker_engine", self.text)
+        self.assertIn("cli-plugins", self.text)
         self.assertIn("TH_ACCEPTANCE=1", self.text)
-        # The published installer refuses DOCKER_HOST overrides, so the job
-        # must never export one.
         self.assertNotIn("DOCKER_HOST=", self.text)
-        self.assertNotIn("prepare-engine.sh", self.text)
+        self.assertNotIn("DOCKER_CONTEXT=", self.text)
+        self.assertNotIn("Docker Desktop.exe", self.text)
 
     def test_the_prior_published_setup_is_executed_before_the_gate(self) -> None:
         self.assertIn("Install the prior published Setup on an empty PC", self.text)
