@@ -280,21 +280,32 @@ jobs:
             if ($LASTEXITCODE -eq 0) { $downloaded = $true; break }
             Start-Sleep -Seconds (10*$attempt)
           }
-          if (-not $downloaded) { throw 'Exact-source provider kit transfer failed.' }
+          if (-not $downloaded) { Write-Output "::error title=KIT::Exact-source provider kit transfer failed."; throw 'Exact-source provider kit transfer failed.' }
           $release = Join-Path $kit 'product/release'
           $manifest = Get-Content -LiteralPath (Join-Path $release 'release-manifest.json') -Raw | ConvertFrom-Json
-          if ($manifest.source_revision -cne $env:GITHUB_SHA -or $manifest.version -cne $env:ACCEPTANCE_VERSION -or $manifest.production_authorization -cne 'REJECT' -or $manifest.image.labels.'org.toefl-house.experimental-lifecycle' -cne 'synthetic-only') { throw 'Unexpected experimental provider identity.' }
+          if ($manifest.source_revision -cne $env:GITHUB_SHA -or $manifest.version -cne $env:ACCEPTANCE_VERSION -or $manifest.production_authorization -cne 'REJECT' -or $manifest.image.labels.'org.toefl-house.experimental-lifecycle' -cne 'synthetic-only') { Write-Output "::error title=KIT::Unexpected experimental provider identity: $($manifest | ConvertTo-Json -Compress)"; throw 'Unexpected experimental provider identity.' }
           $hash = (Get-FileHash -LiteralPath (Join-Path $release 'toefl-house-erp-app.tar')).Hash.ToLowerInvariant()
-          if ($hash -cne $manifest.image.sha256) { throw 'Provider archive transfer failed integrity check.' }
+          if ($hash -cne $manifest.image.sha256) { Write-Output "::error title=KIT::Provider archive hash $($hash) does not match the manifest."; throw 'Provider archive transfer failed integrity check.' }
       - name: Build the one universal Setup EXE
         shell: pwsh
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'TOEFL-House-ERP-Setup.exe'
-          $out = @(& 'tools/release/Build Universal Setup.ps1' `
-            -Package (Join-Path $env:RUNNER_TEMP 'kit') -AcceptanceOnly `
-            -PythonEmbedZip $env:RUNTIME_PATH `
-            -OutputExe $exe -Version $env:ACCEPTANCE_VERSION -SourceRevision $env:GITHUB_SHA 2>&1)
-          $code = $LASTEXITCODE
+          # The runner sets $ErrorActionPreference = 'stop', so a throw from
+          # the build script would skip the diagnostics below; catch it and
+          # fold the message into the annotation instead.
+          $out = @()
+          $code = 0
+          try {
+            $out = @(& 'tools/release/Build Universal Setup.ps1' `
+              -Package (Join-Path $env:RUNNER_TEMP 'kit') -AcceptanceOnly `
+              -PythonEmbedZip $env:RUNTIME_PATH `
+              -OutputExe $exe -Version $env:ACCEPTANCE_VERSION -SourceRevision $env:GITHUB_SHA 2>&1)
+            $code = $LASTEXITCODE
+          } catch {
+            $out += $_.Exception.Message
+            if ($_.Exception.InnerException) { $out += $_.Exception.InnerException.Message }
+            $code = 1
+          }
           $out | Write-Output
           if ($code -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
             $tail = (($out | Select-Object -Last 40) -join ' | ')
@@ -312,17 +323,17 @@ jobs:
           $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:PRIOR_TAG" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $release.draft -or $release.tag_name -cne $env:PRIOR_TAG -or
               $release.target_commitish -cne $env:PRIOR_REVISION -or $env:PRIOR_REVISION -ceq $env:GITHUB_SHA) {
-            throw 'The pinned previous published release identity could not be established.'
+            Write-Output "::error title=PRIOR-VERIFY::release identity could not be established for $env:PRIOR_TAG"; throw 'The pinned previous published release identity could not be established.'
           }
           $dir = Join-Path $env:RUNNER_TEMP 'previous-official-setup'
           New-Item -ItemType Directory -Path $dir -Force | Out-Null
           gh release download $env:PRIOR_TAG --repo $env:GITHUB_REPOSITORY --pattern 'TOEFL-House-ERP-Setup.exe' --dir $dir
-          if ($LASTEXITCODE -ne 0) { throw 'The previously published EXE could not be downloaded.' }
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=PRIOR-VERIFY::gh release download failed (exit $LASTEXITCODE)"; throw 'The previously published EXE could not be downloaded.' }
           $oldExe = Join-Path $dir 'TOEFL-House-ERP-Setup.exe'
           $digest = (Get-FileHash -LiteralPath $oldExe -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($digest -cne $env:PRIOR_SETUP_SHA256) { throw 'Prior published EXE digest mismatch.' }
+          if ($digest -cne $env:PRIOR_SETUP_SHA256) { Write-Output "::error title=PRIOR-VERIFY::digest $digest does not match pinned $env:PRIOR_SETUP_SHA256"; throw 'Prior published EXE digest mismatch.' }
           $probe = Start-Process -FilePath $oldExe -ArgumentList '--verify-payload' -Wait -PassThru
-          if ($probe.ExitCode -ne 0) { throw 'Prior Setup payload verification failed.' }
+          if ($probe.ExitCode -ne 0) { Write-Output "::error title=PRIOR-VERIFY::prior Setup --verify-payload exited $($probe.ExitCode)"; throw 'Prior Setup payload verification failed.' }
           # Verification is not execution of an actual installation. The next
           # steps deliberately perform the real installation and record only
           # what was observed. Never synthesize an installation receipt.
